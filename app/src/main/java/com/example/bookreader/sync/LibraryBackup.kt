@@ -1,0 +1,378 @@
+package com.example.bookreader.sync
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Log
+import com.example.bookreader.data.AppDatabase
+import com.example.bookreader.data.BookDao
+import com.example.bookreader.data.BookEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/**
+ * Sao lưu / khôi phục toàn bộ thư viện để mất app vẫn lấy lại được sách.
+ *
+ * Bản sao lưu là một tệp zip duy nhất, ghi vào `Download/BookReader/` qua
+ * MediaStore nên không cần quyền bộ nhớ và vẫn còn sau khi gỡ app:
+ *  - `books.db`  : danh sách sách (đã checkpoint WAL trước khi nén),
+ *  - `progress.json` : tiến độ đọc, vị trí từng trang/sách,
+ *  - `files/Books`, `files/Covers` : sách và ảnh bìa.
+ *
+ * Khôi phục đọc lại zip do người dùng chọn, gộp sách vào thư viện hiện tại
+ * (trùng id thì bản sao lưu thắng) và chỉ nhập sách có tệp đi kèm.
+ */
+class LibraryBackup(
+    private val context: Context,
+    private val database: AppDatabase,
+    private val bookDao: BookDao
+) {
+
+    data class BackupInfo(
+        val name: String,
+        val sizeBytes: Long,
+        val timeMillis: Long,
+        val bookCount: Int
+    )
+
+    sealed interface RestoreResult {
+        data class Success(val restored: Int, val skipped: Int) : RestoreResult
+        data object InvalidArchive : RestoreResult
+        data class Failed(val message: String) : RestoreResult
+    }
+
+    private val prefs =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Có tự sao lưu sau mỗi lần thêm sách mới hay không (mặc định bật). */
+    var autoBackup: Boolean
+        get() = prefs.getBoolean(KEY_AUTO, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AUTO, value).apply()
+        }
+
+    suspend fun backupNow(): Result<BackupInfo> = withContext(Dispatchers.IO) {
+        try {
+            File(context.cacheDir, TEMP_ZIP).delete()
+
+            // Room ghi vào WAL; checkpoint để tệp .db đứng một mình là đủ dữ liệu.
+            runCatching {
+                database.openHelper.writableDatabase
+                    .query("PRAGMA wal_checkpoint(FULL)")
+                    .use { it.moveToFirst() }
+            }
+
+            val books = bookDao.getAllBooks()
+            val temp = File(context.cacheDir, TEMP_ZIP)
+            val bytes = zipLibrary(temp, books)
+
+            val uri = writeToDownloads(temp)
+            val info = BackupInfo(
+                name = FILE_NAME,
+                sizeBytes = bytes,
+                timeMillis = System.currentTimeMillis(),
+                bookCount = books.size
+            )
+            prefs.edit()
+                .putLong(KEY_LAST_TIME, info.timeMillis)
+                .putLong(KEY_LAST_SIZE, info.sizeBytes)
+                .putInt(KEY_LAST_COUNT, info.bookCount)
+                .apply()
+            Log.i(TAG, "backup ok: ${books.size} books, $bytes bytes, $uri")
+            temp.delete()
+            Result.success(info)
+        } catch (e: Exception) {
+            Log.w(TAG, "backup failed: ${e.javaClass.simpleName}")
+            Result.failure(e)
+        }
+    }
+
+    /** Thông tin lần sao lưu gần nhất (kể cả sau khi cài lại app, nếu còn tệp). */
+    fun lastBackup(): BackupInfo? {
+        val time = prefs.getLong(KEY_LAST_TIME, 0L)
+        if (time <= 0L) return null
+        return BackupInfo(
+            name = FILE_NAME,
+            sizeBytes = prefs.getLong(KEY_LAST_SIZE, 0L),
+            timeMillis = time,
+            bookCount = prefs.getInt(KEY_LAST_COUNT, 0)
+        )
+    }
+
+    suspend fun restoreFrom(uri: Uri): RestoreResult = withContext(Dispatchers.IO) {
+        val work = File(context.cacheDir, "restore-" + System.currentTimeMillis())
+        return@withContext try {
+            if (!work.mkdirs()) return@withContext RestoreResult.Failed("Không tạo được thư mục tạm.")
+            val extracted = extract(uri, work)
+            if (!extracted) {
+                RestoreResult.InvalidArchive
+            } else {
+                val dbFile = File(work, "books.db")
+                if (!dbFile.isFile) return@withContext RestoreResult.InvalidArchive
+
+                val imported = readBackupBooks(dbFile)
+                copyFileTree(File(work, "files/Books"), File(context.filesDir, "Books"))
+                copyFileTree(File(work, "files/Covers"), File(context.filesDir, "Covers"))
+                restoreProgress(File(work, "progress.json"))
+
+                var restored = 0
+                var skipped = 0
+                val valid = imported.filter { book ->
+                    val exists = File(book.filePath).isFile
+                    if (!exists) skipped++ else restored++
+                    exists
+                }
+                if (valid.isNotEmpty()) {
+                    bookDao.insertBooks(valid)
+                }
+                Log.i(TAG, "restore: $restored books, $skipped skipped")
+                RestoreResult.Success(restored, skipped)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "restore failed: ${e.javaClass.simpleName}")
+            RestoreResult.Failed(e.message ?: "Không đọc được bản sao lưu.")
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
+    // ------------------------------------------------------------- ghi zip
+
+    private fun zipLibrary(target: File, books: List<BookEntity>): Long {
+        ZipOutputStream(FileOutputStream(target).buffered()).use { zip ->
+            val manifest = JSONObject().apply {
+                put("version", 1)
+                put("createdAt", System.currentTimeMillis())
+                put("books", books.size)
+            }
+            zip.putText("manifest.json", manifest.toString())
+
+            val dbPath = database.openHelper.writableDatabase.path
+            if (dbPath != null) {
+                val db = File(dbPath)
+                if (db.isFile) zip.putFile("books.db", db)
+            }
+
+            zip.putText("progress.json", progressJson())
+
+            listOf("Books", "Covers").forEach { folder ->
+                val dir = File(context.filesDir, folder)
+                dir.listFiles()?.forEach { file ->
+                    if (!file.isFile) return@forEach
+                    if (file.name.endsWith(".part", ignoreCase = true)) return@forEach
+                    zip.putFile("files/$folder/${file.name}", file)
+                }
+            }
+        }
+        return target.length()
+    }
+
+    private fun ZipOutputStream.putText(path: String, text: String) {
+        putNextEntry(ZipEntry(path))
+        write(text.toByteArray(Charsets.UTF_8))
+        closeEntry()
+    }
+
+    private fun ZipOutputStream.putFile(path: String, file: File) {
+        putNextEntry(ZipEntry(path))
+        file.inputStream().buffered().use { input -> input.copyTo(this) }
+        closeEntry()
+    }
+
+    private fun progressJson(): String {
+        val all = context.getSharedPreferences("reading_progress", Context.MODE_PRIVATE).all
+        val floats = JSONObject()
+        val ints = JSONObject()
+        val strings = JSONObject()
+        all.forEach { (key, value) ->
+            when (value) {
+                is Float -> floats.put(key, value.toDouble())
+                is Int -> ints.put(key, value)
+                is Long -> ints.put(key, value)
+                is String -> strings.put(key, value)
+            }
+        }
+        return JSONObject().apply {
+            put("floats", floats)
+            put("ints", ints)
+            put("strings", strings)
+        }.toString()
+    }
+
+    private fun restoreProgress(file: File) {
+        if (!file.isFile) return
+        val json = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return
+        val editor =
+            context.getSharedPreferences("reading_progress", Context.MODE_PRIVATE).edit()
+        json.optJSONObject("floats")?.let { floats ->
+            floats.keys().forEach { key -> editor.putFloat(key, floats.optDouble(key).toFloat()) }
+        }
+        json.optJSONObject("ints")?.let { ints ->
+            ints.keys().forEach { key -> editor.putInt(key, ints.optInt(key)) }
+        }
+        json.optJSONObject("strings")?.let { strings ->
+            strings.keys().forEach { key ->
+                strings.optString(key).takeIf { it.isNotEmpty() }?.let { editor.putString(key, it) }
+            }
+        }
+        editor.apply()
+    }
+
+    // --------------------------------------------------------- MediaStore
+
+    private fun writeToDownloads(temp: File): Uri {
+        val resolver = context.contentResolver
+        val collection =
+            MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val relative = Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER + "/"
+
+        // Xoá bản cũ cùng tên để chỉ giữ một bản mới nhất.
+        runCatching {
+            resolver.query(
+                collection,
+                arrayOf(MediaStore.Downloads._ID),
+                "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.RELATIVE_PATH}=?",
+                arrayOf(FILE_NAME, relative),
+                null
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
+                    runCatching {
+                        resolver.delete(
+                            android.content.ContentUris.withAppendedId(collection, id),
+                            null,
+                            null
+                        )
+                    }
+                }
+            }
+        }
+
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, FILE_NAME)
+            put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+            put(MediaStore.Downloads.RELATIVE_PATH, relative)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(collection, values)
+            ?: error("Không tạo được tệp trong Download/$FOLDER")
+        resolver.openOutputStream(uri)?.use { output ->
+            temp.inputStream().buffered().use { it.copyTo(output) }
+        } ?: error("Không ghi được bản sao lưu")
+
+        values.clear()
+        values.put(MediaStore.Downloads.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+        return uri
+    }
+
+    // ------------------------------------------------------------ giải nén
+
+    private fun extract(uri: Uri, target: File): Boolean {
+        val input = context.contentResolver.openInputStream(uri) ?: return false
+        ZipInputStream(input.buffered()).use { zip ->
+            var entry: ZipEntry? = zip.nextEntry
+            var files = 0
+            while (entry != null) {
+                val name = entry.name
+                // Chặn đường dẫn thoát khỏi thư mục tạm (zip slip).
+                if (!entry.isDirectory && !name.contains("..")) {
+                    val out = File(target, name)
+                    out.parentFile?.mkdirs()
+                    out.outputStream().buffered().use { zip.copyTo(it) }
+                    files++
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+            return files > 0
+        }
+    }
+
+    private fun readBackupBooks(dbFile: File): List<BookEntity> {
+        val db = SQLiteDatabase.openDatabase(
+            dbFile.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        )
+        val result = mutableListOf<BookEntity>()
+        try {
+            db.rawQuery("SELECT * FROM books", null).use { cursor ->
+                val idIndex = cursor.getColumnIndexOrThrow("id")
+                val titleIndex = cursor.getColumnIndexOrThrow("title")
+                val authorIndex = cursor.getColumnIndexOrThrow("author")
+                val pathIndex = cursor.getColumnIndexOrThrow("filePath")
+                val coverIndex = cursor.getColumnIndexOrThrow("coverPath")
+                val formatIndex = cursor.getColumnIndexOrThrow("format")
+                val titleNormIndex = cursor.getColumnIndexOrThrow("titleNormalized")
+                val authorNormIndex = cursor.getColumnIndexOrThrow("authorNormalized")
+                val sizeIndex = cursor.getColumnIndexOrThrow("fileSize")
+                val addedIndex = cursor.getColumnIndexOrThrow("addedAt")
+                while (cursor.moveToNext()) {
+                    result.add(
+                        BookEntity(
+                            id = cursor.getString(idIndex),
+                            title = cursor.getString(titleIndex),
+                            author = cursor.getString(authorIndex),
+                            filePath = remap(cursor.getString(pathIndex)),
+                            coverPath = cursor.getString(coverIndex)
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let(::remap),
+                            format = cursor.getString(formatIndex),
+                            titleNormalized = cursor.getString(titleNormIndex),
+                            authorNormalized = cursor.getString(authorNormIndex),
+                            fileSize = cursor.getLong(sizeIndex),
+                            addedAt = cursor.getLong(addedIndex)
+                        )
+                    )
+                }
+            }
+        } finally {
+            db.close()
+        }
+        return result
+    }
+
+    /** Đường dẫn trong bản sao lưu trỏ về thư mục files hiện tại của app. */
+    private fun remap(path: String?): String {
+        if (path.isNullOrBlank()) return ""
+        val marker = "/files/"
+        val index = path.indexOf(marker)
+        return if (index >= 0) {
+            context.filesDir.absolutePath + path.substring(index + "/files".length)
+        } else {
+            path
+        }
+    }
+
+    private fun copyFileTree(from: File, to: File) {
+        if (!from.isDirectory) return
+        to.mkdirs()
+        from.listFiles()?.forEach { file ->
+            if (file.isFile) {
+                runCatching { file.copyTo(File(to, file.name), overwrite = true) }
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "BRSYNC"
+        const val FOLDER = "BookReader"
+        const val FILE_NAME = "BookReader-backup.zip"
+        const val TEMP_ZIP = "bookreader-backup-tmp.zip"
+        const val PREFS = "library_backup"
+        const val KEY_AUTO = "auto"
+        const val KEY_LAST_TIME = "last_time"
+        const val KEY_LAST_SIZE = "last_size"
+        const val KEY_LAST_COUNT = "last_count"
+    }
+}

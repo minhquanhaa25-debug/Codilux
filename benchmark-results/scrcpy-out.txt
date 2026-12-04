@@ -1,0 +1,8 @@
+scrcpy 5.0.1 <https://github.com/Genymobile/scrcpy>
+INFO: ADB device found:
+INFO:     -->   (usb)  10CF910QKA001GL                 device  V2453A
+[server] INFO: Device: [vivo] vivo V2453A (Android 16)
+INFO: Renderer: direct3d11
+INFO: Interop: d3d11va
+INFO: Video decoding: d3d11va
+INFO: Texture (D3D11VA): 464x1024

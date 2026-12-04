@@ -1,0 +1,709 @@
+package com.example.bookreader.reader
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.HapticFeedbackConstants
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.webkit.WebView
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.commitNow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.example.bookreader.BookReaderApp
+import com.example.bookreader.R
+import com.example.bookreader.data.ReadingProgressStore
+import com.example.bookreader.ui.theme.BookReaderTheme
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import org.json.JSONTokener
+import org.readium.r2.navigator.epub.EpubNavigatorFactory
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.pager.R2ViewPager
+import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.InternalReadiumApi
+import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.util.AbsoluteUrl
+import kotlin.math.abs
+
+@OptIn(InternalReadiumApi::class, ExperimentalReadiumApi::class)
+class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
+
+    private var bookId: String = ""
+    private var slideLayout: AppleBooksCardSlideLayout? = null
+    private var navigatorRoot: View? = null
+    private var configuredPager: R2ViewPager? = null
+    private var pagerWatcher: ViewTreeObserver.OnGlobalLayoutListener? = null
+
+    /**
+     * Thanh điều khiển đang hiện hay ẩn. Giữ ở Fragment (không phải trong
+     * Compose) vì cử chỉ chạm được xử lý ở lớp View native bên dưới — nếu để
+     * Compose phủ một lớp click toàn màn hình thì mọi cú vuốt sẽ bị nuốt và
+     * pager không bao giờ nhận được.
+     */
+    private val chromeVisible = MutableStateFlow(false)
+
+    /** Sách nói chạy nền trong lúc đọc; trạng thái đẩy xuống Compose overlay. */
+    private var tts: TtsController? = null
+    private val ttsState = MutableStateFlow(TtsState())
+    private var ttsCollector: Job? = null
+
+    /** Vùng thanh nghe sách (px) do Compose báo lên; xem AppleBooksCardSlideLayout. */
+    private var ttsBarBounds: android.graphics.Rect? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        bookId = requireArguments().getString(ARG_BOOK_ID) ?: ""
+        val publication = ReaderRepository.get(bookId)
+
+        if (publication == null) {
+            childFragmentManager.fragmentFactory = EpubNavigatorFragment.createDummyFactory()
+            super.onCreate(savedInstanceState)
+            requireActivity().finish()
+            return
+        }
+
+        childFragmentManager.fragmentFactory =
+            EpubNavigatorFactory(publication).createFragmentFactory(
+                initialLocator = readInitialLocator(publication),
+                listener = this
+            )
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        val root = AppleBooksCardSlideLayout(requireContext())
+        val navigatorContainer = FrameLayout(requireContext()).apply {
+            id = R.id.navigator_container
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        root.addView(navigatorContainer)
+        root.probeTapTarget = { x, y, onResult -> probeTapTarget(x, y, onResult) }
+        root.composeTapTarget = { x, y ->
+            ttsState.value.status != TtsStatus.IDLE &&
+                ttsBarBounds?.contains(x.toInt(), y.toInt()) == true
+        }
+        root.onTap = { if (chromeVisible.value) chromeVisible.value = false }
+        root.onLongPressBlank = { chromeVisible.value = true }
+        slideLayout = root
+
+        if (savedInstanceState == null) {
+            childFragmentManager.commitNow {
+                add(R.id.navigator_container, EpubNavigatorFragment::class.java, Bundle(), TAG)
+            }
+        }
+        return root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+
+        // Lớp điều khiển Liquid Glass nằm trên Readium. Không đặt vùng chạm
+        // toàn màn hình ở đây để vuốt trang vẫn đi thẳng xuống ViewPager.
+        val overlay = ComposeView(requireContext()).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setViewCompositionStrategy(
+                ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
+            )
+        }
+        (view as FrameLayout).addView(overlay)
+
+        view.post {
+            val navigator = childFragmentManager
+                .findFragmentByTag(TAG) as? EpubNavigatorFragment ?: return@post
+            val publication = ReaderRepository.get(bookId) ?: return@post
+
+            setupTts()
+
+            overlay.setContent {
+                BookReaderTheme {
+                    val chrome by chromeVisible.collectAsState()
+                    val speech by ttsState.collectAsState()
+                    LaunchedEffect(chrome) {
+                        slideLayout?.chromeVisible = chrome
+                    }
+                    EpubReaderOverlay(
+                        navigator = navigator,
+                        publication = publication,
+                        controlsVisible = chrome,
+                        onControlsVisibleChange = { chromeVisible.value = it },
+                        onControlsVisible = { visible ->
+                            slideLayout?.locked = visible
+                        },
+                        onReadingBackground = { color ->
+                            slideLayout?.setBackgroundColor(color)
+                        },
+                        fetchPassage = { callback -> readVisiblePassage(callback) },
+                        ttsState = speech,
+                        onTtsStart = { startListening() },
+                        onTtsToggle = { toggleListening() },
+                        onTtsStop = { stopListening() },
+                        onTtsSpeed = { cycleTtsSpeed() },
+                        onTtsLang = { lang -> tts?.setLang(lang) },
+                        onTtsBarBounds = { bounds ->
+                            ttsBarBounds = android.graphics.Rect(
+                                bounds.left.toInt(),
+                                bounds.top.toInt(),
+                                bounds.right.toInt(),
+                                bounds.bottom.toInt()
+                            )
+                        }
+                    )
+                }
+            }
+
+            setupPageCurl(navigator.view)
+            injectReadingStyleGuard()
+            view.postDelayed({ injectReadingStyleGuard() }, 600L)
+
+            // Lưu vị trí sau khi Readium ổn định vị trí trang (nó debounce
+            // 100ms), nhờ vậy thoát app đột ngột vẫn không mất chỗ đọc.
+            viewLifecycleOwner.lifecycleScope.launch {
+                viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    navigator.currentLocator
+                        .drop(1)
+                        .collectLatest { locator ->
+                            delay(300L)
+                            saveLocator(locator)
+                        }
+                }
+            }
+        }
+    }
+
+    /**
+     * Lật trang kiểu thẻ Apple Books: tấm thẻ đang đọc trượt theo ngón tay,
+     * đổ bóng sang phải; trang kế tiếp nằm yên bên dưới, phóng nhẹ từ 0.95
+     * lên 1 và sáng dần. Khi lùi, trang trước trượt từ trái vào đè lên trang
+     * hiện tại đang thu 1 → 0.95 và tối dần 0 → 0.16. Không dùng rotationX/Y
+     * nên không còn cảm giác "xoay như cánh quạt".
+     */
+    private fun setupPageCurl(navigatorView: View?) {
+        val host = navigatorView ?: return
+        navigatorRoot = host
+        configuredPager = null
+
+        val slide = slideLayout
+        slide?.onNextPage = {
+            // goForward đi đúng một trang trong WebView, chỉ sang resource kế
+            // tiếp khi đã hết trang — khác setCurrentItem (nhảy cả chương).
+            val navigator = childFragmentManager
+                .findFragmentByTag(TAG) as? EpubNavigatorFragment
+            navigator?.goForward(animated = true)
+        }
+        slide?.onPreviousPage = {
+            val navigator = childFragmentManager
+                .findFragmentByTag(TAG) as? EpubNavigatorFragment
+            navigator?.goBackward(animated = true)
+        }
+
+        fun attachPager() {
+            val pager = findPager(host) ?: return
+            if (pager === configuredPager) return
+            configuredPager = pager
+            attachPageTransformer(pager)
+            // Đổi theme/cỡ chữ tạo WebView mới: phải chèn lại guard CSS.
+            injectReadingStyleGuard()
+        }
+
+        attachPager()
+        // Đổi cỡ chữ / màu nền khiến Readium tạo R2ViewPager mới; theo dõi
+        // layout để gắn lại transformer thay vì giữ tham chiếu pager cũ.
+        val watcher = ViewTreeObserver.OnGlobalLayoutListener { attachPager() }
+        pagerWatcher = watcher
+        host.viewTreeObserver.addOnGlobalLayoutListener(watcher)
+    }
+
+    private fun attachPageTransformer(pager: R2ViewPager) {
+        val shadows = mutableMapOf<View, PageHingeShadow>()
+        val layered = mutableSetOf<View>()
+
+        pager.setPageTransformer(true) { page, position ->
+            val pageWidth = page.width.toFloat()
+            if (pageWidth <= 0f) return@setPageTransformer
+            val distance = abs(position).coerceIn(0f, 1f)
+            val shadow = shadows.getOrPut(page) {
+                PageHingeShadow().also { page.foreground = it }
+            }
+
+            // Bật hardware layer đúng lúc trang di chuyển để chữ không nhoè,
+            // và trả về NONE khi trang đã đứng yên.
+            if (distance > 0.001f && distance < 0.999f) {
+                if (layered.add(page)) {
+                    page.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                }
+            } else if (layered.remove(page)) {
+                page.setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+
+            if (position > 0f) {
+                // Tấm thẻ nằm dưới: huỷ phần trượt mặc định của ViewPager,
+                // thu 1 → 0.95 và tối dần 0 → 0.16.
+                page.translationX = -position * pageWidth
+                val scale = 1f - 0.05f * distance
+                page.scaleX = scale
+                page.scaleY = scale
+                page.alpha = 1f
+                shadow.onRightEdge = false
+                shadow.strength = 0f
+                shadow.backside = 0f
+                shadow.dim = 0.16f * distance
+            } else {
+                // Tấm thẻ trên cùng: trượt tự nhiên theo ngón tay và đổ bóng
+                // mềm sang mép phải (khi lùi, đây là trang trước trượt vào).
+                page.translationX = 0f
+                page.scaleX = 1f
+                page.scaleY = 1f
+                page.alpha = 1f
+                shadow.onRightEdge = true
+                shadow.strength = 0.85f * distance
+                shadow.backside = 0.10f * distance
+                shadow.dim = 0f
+            }
+            shadow.invalidateSelf()
+        }
+
+        pager.addOnPageChangeListener(
+            object : androidx.viewpager.widget.ViewPager.SimpleOnPageChangeListener() {
+                override fun onPageSelected(position: Int) {
+                    pager.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    injectReadingStyleGuard()
+                }
+            }
+        )
+    }
+
+    /**
+     * Dò loại nội dung dưới cú chạm: link/nút, chữ, hay giấy trắng.
+     *
+     * Toạ độ được quy về tỷ lệ 0..1 của WebView rồi để JavaScript tự nhân với
+     * `window.innerWidth/innerHeight`, nhờ vậy không phụ thuộc mật độ màn hình
+     * hay tỷ lệ thu phóng. `caretRangeFromPoint` cho biết điểm chạm có nằm
+     * đúng trên một ký tự hay không.
+     */
+    /**
+     * CSS của sách thường đặt `body { background: #fff }` và đè nền Dark/Sepia.
+     * Chèn stylesheet cuối `<head>` với `!important` để nền luôn trong suốt,
+     * nhường màu cho Readium; ảnh quá khổ được thu về bề rộng trang.
+     */
+    private fun injectReadingStyleGuard() {
+        val root = view ?: return
+        val script = """
+            (function() {
+              try {
+                var id = 'br-reader-guard';
+                var style = document.getElementById(id);
+                if (!style) {
+                  style = document.createElement('style');
+                  style.id = id;
+                  (document.head || document.documentElement).appendChild(style);
+                }
+                style.textContent = [
+                  'html, body {',
+                  '  background-color: transparent !important;',
+                  '  background-image: none !important;',
+                  '}',
+                  'body { -webkit-text-size-adjust: 100% !important; }',
+                  'img, svg, video { max-width: 100% !important; height: auto !important; }',
+                  'table, pre { max-width: 100% !important; }'
+                ].join('\n');
+              } catch (e) {}
+            })()
+        """.trimIndent()
+        findWebViews(root).forEach { web ->
+            if (web.width > 0) web.evaluateJavascript(script, null)
+        }
+    }
+
+    private fun probeTapTarget(x: Float, y: Float, onResult: (TapTarget) -> Unit) {
+        val layout = slideLayout
+        val web = layout?.let { findWebViewAt(it, x, y) }
+        if (layout == null || web == null || web.width <= 0 || web.height <= 0) {
+            // Không dò được (WebView chưa sẵn sàng): coi như giấy trắng để
+            // nhấn giữ vẫn mở được thanh điều khiển.
+            onResult(TapTarget.BLANK)
+            return
+        }
+        val rootLocation = IntArray(2)
+        val webLocation = IntArray(2)
+        layout.getLocationOnScreen(rootLocation)
+        web.getLocationOnScreen(webLocation)
+        val fx = ((x + rootLocation[0] - webLocation[0]) / web.width.toFloat())
+            .coerceIn(0f, 1f)
+        val fy = ((y + rootLocation[1] - webLocation[1]) / web.height.toFloat())
+            .coerceIn(0f, 1f)
+
+        val script = """
+            (function() {
+              try {
+                var w = window.innerWidth || document.documentElement.clientWidth;
+                var h = window.innerHeight || document.documentElement.clientHeight;
+                var px = w * $fx;
+                var py = h * $fy;
+                var el = document.elementFromPoint(px, py);
+                if (!el) return 'blank';
+                if (el.isContentEditable) return 'link';
+                // Link, nút, ô nhập, media: phải để WebView xử lý.
+                if (el.closest && el.closest(
+                  'a, button, input, textarea, select, label, summary, ' +
+                  '[role="button"], [role="link"], [contenteditable="true"], ' +
+                  'video, audio, iframe, object, embed'
+                )) return 'link';
+                var range = document.caretRangeFromPoint
+                  ? document.caretRangeFromPoint(px, py)
+                  : null;
+                if (!range) return 'blank';
+                var textNode = range.startContainer;
+                if (!textNode || textNode.nodeType !== 3) return 'blank';
+                var text = textNode.textContent || '';
+                var offset = Math.min(range.startOffset, Math.max(0, text.length - 1));
+                var ch = text.charAt(offset);
+                if (!ch || /\s/.test(ch)) return 'blank';
+                var glyph = document.createRange();
+                glyph.setStart(textNode, offset);
+                glyph.setEnd(textNode, Math.min(offset + 1, text.length));
+                var box = glyph.getBoundingClientRect();
+                var onGlyph = px >= box.left - 4 && px <= box.right + 4 &&
+                              py >= box.top - 4 && py <= box.bottom + 4;
+                return onGlyph ? 'text' : 'blank';
+              } catch (e) {
+                return 'text';
+              }
+            })()
+        """.trimIndent()
+
+        web.evaluateJavascript(script) { result ->
+            val cleaned = result?.trim('"')
+            val target = when (cleaned) {
+                "link" -> TapTarget.LINK
+                "blank" -> TapTarget.BLANK
+                // null = WebView chưa chạy được JS: coi như giấy trắng để
+                // nhấn giữ vẫn mở được thanh điều khiển.
+                else -> TapTarget.BLANK
+            }
+            onResult(target)
+        }
+    }
+
+    override fun onPause() {
+        // TTS không chạy foreground service: rời app thì dừng đọc, quay lại bấm tiếp.
+        tts?.pause()
+        saveReadingLocation()
+        super.onPause()
+    }
+
+    /** Readium báo vị trí đích ngay khi nhảy chương/link nội bộ. */
+    override fun onJumpToLocator(locator: Locator) {
+        saveLocator(locator)
+    }
+
+    /** Lưu locator hiện tại; gọi từ onPause và khi ReaderActivity đóng. */
+    internal fun saveReadingLocation() {
+        if (bookId.isBlank()) return
+        val navigator = childFragmentManager
+            .findFragmentByTag(TAG) as? EpubNavigatorFragment ?: return
+        saveLocator(navigator.currentLocator.value)
+    }
+
+    private fun saveLocator(locator: Locator) {
+        val store = progressStore() ?: return
+        if (bookId.isBlank()) return
+        val progress = locator.locations.totalProgression
+            ?: locator.locations.progression
+        store.setLocator(
+            key = bookId,
+            locatorJson = locator.toJSON().toString(),
+            progress = progress?.toFloat()
+        )
+    }
+
+    private fun progressStore(): ReadingProgressStore? {
+        val ctx = context ?: return null
+        return (ctx.applicationContext as? BookReaderApp)?.container?.progressStore
+    }
+
+    /**
+     * Locator truyền từ ReaderActivity (đã phân giải từ JSON hoặc float cũ),
+     * hoặc đọc lại JSON đã lưu nếu fragment được tạo trực tiếp.
+     */
+    private fun readInitialLocator(publication: Publication): Locator? {
+        val raw = arguments?.getString(ARG_LOCATOR_JSON)?.takeIf { it.isNotBlank() }
+            ?: progressStore()?.getLocator(bookId)
+        val locator = raw?.let {
+            runCatching { Locator.fromJSON(JSONObject(it)) }.getOrNull()
+        } ?: return null
+        // Bỏ locator trỏ tới resource không còn trong sách để tránh kẹt
+        // trạng thái Loading của navigator.
+        return locator.takeIf { publication.linkWithHref(it.href) != null }
+    }
+
+    override fun onDestroyView() {
+        pagerWatcher?.let { watcher ->
+            val observer = navigatorRoot?.viewTreeObserver
+            if (observer != null && observer.isAlive) {
+                observer.removeOnGlobalLayoutListener(watcher)
+            }
+        }
+        ttsCollector?.cancel()
+        ttsCollector = null
+        tts?.shutdown()
+        tts = null
+        ttsState.value = TtsState()
+        pagerWatcher = null
+        navigatorRoot = null
+        configuredPager = null
+        slideLayout = null
+        super.onDestroyView()
+    }
+
+    /** Tìm WebView đang hiển thị dưới toạ độ chạm (hệ của layout). */
+    private fun findWebViewAt(container: View, x: Float, y: Float): WebView? {
+        val rootLocation = IntArray(2)
+        container.getLocationOnScreen(rootLocation)
+        return findWebViews(container).firstOrNull { web ->
+            if (!web.isShown || web.width <= 0 || web.height <= 0) return@firstOrNull false
+            val loc = IntArray(2)
+            web.getLocationOnScreen(loc)
+            val vx = x + rootLocation[0] - loc[0]
+            val vy = y + rootLocation[1] - loc[1]
+            vx >= 0f && vy >= 0f && vx <= web.width && vy <= web.height
+        }
+    }
+
+    private fun findWebViews(view: View): List<WebView> {
+        val found = mutableListOf<WebView>()
+        if (view is WebView) {
+            found.add(view)
+        } else if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                found.addAll(findWebViews(view.getChildAt(i)))
+            }
+        }
+        return found
+    }
+
+    private fun findPager(view: View): R2ViewPager? {
+        if (view is R2ViewPager) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findPager(view.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Trích chữ của trang WebView đang hiển thị để trợ lý AI đọc cùng.
+     *
+     * Chỉ lấy phần nội dung nhìn thấy (innerText) và cắt ngắn, đủ làm ngữ cảnh
+     * cho một câu hỏi — không gửi cả chương lên API.
+     */
+    internal fun readVisiblePassage(onText: (String) -> Unit) {
+        val root = view ?: return onText("")
+        val web = findWebViews(root).firstOrNull {
+            it.isShown && it.width > 0 && it.height > 0
+        } ?: return onText("")
+
+        val script = """
+            (function() {
+              try {
+                var body = document.body;
+                if (!body) return '';
+                var text = body.innerText || body.textContent || '';
+                text = text.replace(/\s+/g, ' ').trim();
+                return text.substring(0, 2500);
+              } catch (e) {
+                return '';
+              }
+            })()
+        """.trimIndent()
+
+        web.evaluateJavascript(script) { result ->
+            val text = runCatching {
+                org.json.JSONTokener(result).nextValue() as? String
+            }.getOrNull().orEmpty()
+            onText(text.trim())
+        }
+    }
+
+    /**
+     * Khởi tạo engine TTS một lần cho mỗi view. Engine của vài hãng (vivo/iQOO)
+     * nạp giọng đọc bất đồng bộ nên text gửi sớm được xếp hàng trong controller.
+     */
+    private fun setupTts() {
+        ttsCollector?.cancel()
+        tts?.shutdown()
+        val controller = TtsController(requireContext(), viewLifecycleOwner.lifecycleScope)
+        controller.onChapterFinished = { view?.post { playNextChapter() } }
+        controller.onError = { message ->
+            view?.post {
+                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+            }
+        }
+        tts = controller
+        ttsCollector = viewLifecycleOwner.lifecycleScope.launch {
+            controller.state.collect { ttsState.value = it }
+        }
+    }
+
+    internal fun startListening() {
+        val controller = tts ?: return
+        readChapterForSpeech(attempt = 0) { text, chapter ->
+            if (text.isBlank()) {
+                Toast.makeText(requireContext(), "Trang này không có chữ để đọc.", Toast.LENGTH_SHORT).show()
+            } else {
+                controller.play(text, chapter)
+            }
+        }
+    }
+
+    internal fun toggleListening() {
+        val controller = tts ?: return
+        when (controller.state.value.status) {
+            TtsStatus.PLAYING -> controller.pause()
+            TtsStatus.PAUSED -> controller.resume()
+            TtsStatus.IDLE, TtsStatus.PREPARING -> startListening()
+        }
+    }
+
+    internal fun stopListening() {
+        tts?.stop()
+    }
+
+    internal fun cycleTtsSpeed() {
+        val controller = tts ?: return
+        val current = controller.state.value.speed
+        val presets = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+        val next = presets.firstOrNull { it > current + 0.01f } ?: presets.first()
+        controller.setSpeed(next)
+    }
+
+    /**
+     * Lấy toàn bộ chữ của chương đang mở (innerText của WebView hiện tại).
+     * Readium phân trang bằng CSS columns nên innerText trả cả chương — đúng ý
+     * "nghe cả chương" thay vì đọc nhỏ giọt từng trang.
+     */
+    private fun readChapterForSpeech(attempt: Int, onText: (String, String) -> Unit) {
+        val root = view
+        if (root == null) {
+            onText("", "")
+            return
+        }
+        val web = findWebViews(root).firstOrNull {
+            it.isShown && it.width > 0 && it.height > 0
+        }
+        if (web == null) {
+            if (attempt >= 8) {
+                onText("", "")
+            } else {
+                view?.postDelayed({ readChapterForSpeech(attempt + 1, onText) }, 300L)
+            }
+            return
+        }
+        val navigator = childFragmentManager
+            .findFragmentByTag(TAG) as? EpubNavigatorFragment
+        val chapter = navigator?.currentLocator?.value?.title?.takeIf { it.isNotBlank() }
+            ?: ReaderRepository.get(bookId)?.metadata?.title.orEmpty()
+
+        web.evaluateJavascript(CHAPTER_TEXT_SCRIPT) { result ->
+            val text = runCatching {
+                JSONTokener(result).nextValue() as? String
+            }.getOrNull().orEmpty()
+            onText(text.trim(), chapter)
+        }
+    }
+
+    /** Hết chương: sang reading-order kế tiếp rồi đọc tiếp, hết sách thì dừng. */
+    private fun playNextChapter() {
+        val controller = tts ?: return
+        val navigator = childFragmentManager
+            .findFragmentByTag(TAG) as? EpubNavigatorFragment
+        val publication = ReaderRepository.get(bookId)
+        if (navigator == null || publication == null) {
+            controller.stop()
+            return
+        }
+        val href = navigator.currentLocator.value.href.toString().substringBefore('#')
+        val index = publication.readingOrder.indexOfFirst {
+            it.href.toString().substringBefore('#') == href
+        }
+        val next = publication.readingOrder.getOrNull(index + 1)
+        if (next == null) {
+            controller.stop()
+            Toast.makeText(requireContext(), "Đã nghe hết cuốn sách.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        navigator.go(next, animated = false)
+        view?.postDelayed({
+            readChapterForSpeech(attempt = 0) { text, chapter ->
+                if (text.isBlank()) {
+                    playNextChapter()
+                } else {
+                    controller.play(text, chapter)
+                }
+            }
+        }, 700L)
+    }
+
+    override fun onExternalLinkActivated(url: AbsoluteUrl) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url.toString())))
+        } catch (_: Exception) {
+        }
+    }
+
+    companion object {
+        const val ARG_BOOK_ID = "book_id"
+        const val ARG_LOCATOR_JSON = "locator_json"
+        const val TAG = "EpubNavigatorFragment"
+
+        private val CHAPTER_TEXT_SCRIPT = """
+            (function() {
+              try {
+                var b = document.body;
+                var t = (b && (b.innerText || b.textContent)) || '';
+                t = t.replace(/\s+/g, ' ').trim();
+                return t.substring(0, 120000);
+              } catch (e) {
+                return '';
+              }
+            })()
+        """.trimIndent()
+
+        fun newInstance(bookId: String, locatorJson: String? = null): EpubReaderFragment =
+            EpubReaderFragment().apply {
+                arguments = Bundle().apply {
+                    putString(ARG_BOOK_ID, bookId)
+                    if (locatorJson != null) {
+                        putString(ARG_LOCATOR_JSON, locatorJson)
+                    }
+                }
+            }
+    }
+}
