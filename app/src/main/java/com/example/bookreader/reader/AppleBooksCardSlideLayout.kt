@@ -58,6 +58,13 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
     var probeTapTarget: ((x: Float, y: Float, onResult: (TapTarget) -> Unit) -> Unit)? = null
 
     /**
+     * Vùng do Compose vẽ đè lên (ví dụ thanh nghe sách nổi ở đáy). Chạm trong
+     * vùng này phải đi thẳng vào Compose; lớp native tuyệt đối không được nuốt
+     * ACTION_UP, nếu không các chip giọng đọc/tốc độ sẽ không bấm được.
+     */
+    var composeTapTarget: ((x: Float, y: Float) -> Boolean)? = null
+
+    /**
      * Thanh điều khiển (nút ≡, tiêu đề chương, %) đang hiện.
      *
      * Khi hiện, vùng góc dưới phải thuộc về nút menu của lớp Compose. Lớp này
@@ -210,9 +217,12 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
         // Vùng nút (≡) / menu popup thuộc về Compose. Lớp native phải đứng
         // ngoài hoàn toàn, nếu không nó sẽ nuốt ACTION_UP và cú bấm nút bị
         // huỷ (đây chính là lỗi "bấm nút tuỳ chỉnh không được").
-        startedOnChrome = chromeVisible &&
+        // Thanh nghe sách nằm ngoài vùng nút menu nên phải khoanh riêng; đây là
+        // lỗi khiến các chip VI/EN và tốc độ "bấm như không bấm".
+        val onComposeSurface = composeTapTarget?.invoke(ev.x, ev.y) == true
+        startedOnChrome = onComposeSurface || (chromeVisible &&
             ev.x >= width - chromeZoneWidth &&
-            ev.y >= height - chromeZoneHeight
+            ev.y >= height - chromeZoneHeight)
         if (startedOnChrome) {
             pressed = false
             return

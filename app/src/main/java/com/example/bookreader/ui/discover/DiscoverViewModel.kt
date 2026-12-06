@@ -198,7 +198,9 @@ class DiscoverViewModel(
                 totalSources = base?.totalSources?.takeIf { it > 0 }
                     ?: extra?.totalSources
                     ?: _state.value.sourceCount,
-                error = error
+                error = error,
+                diagnostics = base?.diagnostics?.takeIf { it.isNotEmpty() }
+                    ?: extra?.diagnostics.orEmpty()
             )
 
             _state.update { current ->
@@ -491,15 +493,17 @@ object DiscoverFilters {
         SourceOption(OnlineSource.WIKISOURCE.name, "Wikisource"),
         SourceOption(OnlineSource.STANDARD_EBOOKS.name, "Standard Ebooks"),
         SourceOption(OnlineSource.OPENSTAX.name, "OpenStax"),
-        SourceOption(OnlineSource.OPDS.name, "OPDS"),
-        SourceOption(OnlineSource.WEB_SCRAPER.name, "Web tiếng Việt")
+        SourceOption(OnlineSource.ANILIST.name, "AniList"),
+        SourceOption(OnlineSource.NCBI_BOOKSHELF.name, "NCBI"),
+        SourceOption(OnlineSource.WIKIBOOKS.name, "Wikibooks"),
+        SourceOption(OnlineSource.OPEN_TEXTBOOK_LIBRARY.name, "Open Textbook")
     )
 
-    /** Phạm vi: tất cả / chỉ trong máy / chỉ online miễn phí. */
+    /** Phạm vi: tất cả / chỉ trong máy / chỉ kết quả online. */
     val ScopeOptions: List<FilterOption> = listOf(
         FilterOption("", "Tất cả"),
         FilterOption("LOCAL", "Trong máy"),
-        FilterOption("ONLINE", "Online miễn phí")
+        FilterOption("ONLINE", "Online")
     )
 
     data class FilterOption(val value: String, val label: String)

@@ -9,9 +9,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Toc
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
@@ -26,9 +28,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.preferences.FontFamily as ReadiumFontFamily
@@ -62,7 +68,16 @@ fun EpubReaderOverlay(
     onControlsVisible: (Boolean) -> Unit,
     onReadingBackground: (Int) -> Unit,
     /** Trích chữ trang đang đọc cho trợ lý AI (callback chạy trên main thread). */
-    fetchPassage: ((String) -> Unit) -> Unit
+    fetchPassage: ((String) -> Unit) -> Unit,
+    /** Trạng thái "sách nói" (TTS) hiện tại. */
+    ttsState: TtsState,
+    onTtsStart: () -> Unit,
+    onTtsToggle: () -> Unit,
+    onTtsStop: () -> Unit,
+    onTtsSpeed: () -> Unit,
+    onTtsLang: (VoiceLang) -> Unit,
+    /** Vị trí thanh nghe sách (px, so với gốc overlay) để lớp native không nuốt chạm. */
+    onTtsBarBounds: (androidx.compose.ui.geometry.Rect) -> Unit
 ) {
     val activity = LocalContext.current.findActivity()
     val locator by navigator.currentLocator.collectAsState()
@@ -254,6 +269,14 @@ fun EpubReaderOverlay(
                         "Dấu trang"
                     ) { popoverOpen = false; sheet = EpubSheet.BOOKMARKS },
                     ReaderMenuAction(
+                        Icons.Filled.Headphones,
+                        if (ttsState.status == TtsStatus.IDLE) "Nghe sách (TTS)"
+                        else "Tạm dừng / tiếp tục nghe"
+                    ) {
+                        popoverOpen = false
+                        if (ttsState.status == TtsStatus.IDLE) onTtsStart() else onTtsToggle()
+                    },
+                    ReaderMenuAction(
                         Icons.Filled.Palette,
                         "Giao diện & Cài đặt",
                         dividerBefore = true
@@ -352,6 +375,24 @@ fun EpubReaderOverlay(
                     passage = passage,
                     onDismiss = { aiOpen = false }
                 )
+            }
+
+            // Thanh nghe sách nằm trên thanh điều khiển, luôn hiện khi đang đọc.
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 84.dp)
+            ) {
+                Box(Modifier.onGloballyPositioned { onTtsBarBounds(it.boundsInRoot()) }) {
+                    TtsPlayerBar(
+                        state = ttsState,
+                        dark = dark,
+                        onToggle = onTtsToggle,
+                        onStop = onTtsStop,
+                        onSpeed = onTtsSpeed,
+                        onLang = onTtsLang
+                    )
+                }
             }
         }
     }

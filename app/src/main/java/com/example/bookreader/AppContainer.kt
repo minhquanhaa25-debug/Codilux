@@ -8,6 +8,7 @@ import com.example.bookreader.data.BookDao
 import com.example.bookreader.data.FullTextIndex
 import com.example.bookreader.data.ReadingProgressStore
 import com.example.bookreader.search.SearchManager
+import com.example.bookreader.search.engine.HttpResilienceInterceptor
 import com.example.bookreader.settings.AiSettingsStore
 import com.example.bookreader.sync.BookDownloadManager
 import com.example.bookreader.sync.LibraryBackup
@@ -31,6 +32,7 @@ class AppContainer(context: Context) {
 
     val okHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .addInterceptor(HttpResilienceInterceptor(maxRequestsPerSecond = 3))
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(120, TimeUnit.SECONDS)

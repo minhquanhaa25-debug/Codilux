@@ -322,11 +322,13 @@ object BookConverter {
      */
     private fun decodeLegacy(bytes: ByteArray): String {
         val sample = if (bytes.size > MAX_SAMPLE) bytes.copyOf(MAX_SAMPLE) else bytes
+        // Cắt mẫu có thể rơi giữa ký tự UTF-8 nhiều byte: bỏ 3 byte cuối khi thử.
+        val probe = if (sample.size > 3) sample.copyOf(sample.size - 3) else sample
         val strictUtf8 = runCatching {
             Charsets.UTF_8.newDecoder()
                 .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
                 .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-                .decode(java.nio.ByteBuffer.wrap(sample)).toString()
+                .decode(java.nio.ByteBuffer.wrap(probe)).toString()
         }.getOrNull()
         if (strictUtf8 != null) return String(bytes, Charsets.UTF_8)
 
@@ -357,17 +359,19 @@ object BookConverter {
         if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
             return Charsets.UTF_16BE
         }
+        val probe = if (bytes.size > 3) bytes.copyOf(bytes.size - 3) else bytes
         val strictUtf8 = runCatching {
             Charsets.UTF_8.newDecoder()
                 .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
                 .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-                .decode(java.nio.ByteBuffer.wrap(bytes))
+                .decode(java.nio.ByteBuffer.wrap(probe))
         }.isSuccess
         if (strictUtf8) return Charsets.UTF_8
 
         return LEGACY_CHARSETS.maxByOrNull { name ->
             runCatching { vietnameseScore(String(bytes, Charset.forName(name))) }.getOrDefault(0)
-        }?.let { Charset.forName(it) } ?: Charset.forName("windows-1252")
+        }?.let { runCatching { Charset.forName(it) }.getOrNull() }
+            ?: Charset.forName("windows-1252")
     }
 
     private fun vietnameseScore(text: String): Int {

@@ -30,8 +30,8 @@ class OpenStaxProviderTest {
     )
 
     @Test
-    fun `live book with pdf is mapped to a downloadable pdf result`() {
-        val item = provider.mapBook(book())
+    fun `live book with pdf matching a token is mapped to a downloadable pdf result`() {
+        val item = provider.mapBook(book(), tokens = listOf("physics"))
 
         assertNotNull(item)
         item ?: return
@@ -43,27 +43,48 @@ class OpenStaxProviderTest {
         assertEquals("https://openstax.org/details/books/college-physics-2e", item.webUrl)
         assertTrue(item.isDownloadable)
         assertTrue(item.authors.contains("OpenStax"))
+        assertEquals("title", item.matchedBy)
     }
 
     @Test
     fun `book without pdf is skipped`() {
-        assertNull(provider.mapBook(book(pdf = null)))
-        assertNull(provider.mapBook(book(pdf = "  ")))
+        assertNull(provider.mapBook(book(pdf = null), listOf("physics")))
+        assertNull(provider.mapBook(book(pdf = "  "), listOf("physics")))
     }
 
     @Test
     fun `book without slug is skipped`() {
-        assertNull(provider.mapBook(book(slug = "")))
+        assertNull(provider.mapBook(book(slug = ""), listOf("physics")))
     }
 
     @Test
     fun `book without title is skipped`() {
-        assertNull(provider.mapBook(book(title = "  ")))
+        assertNull(provider.mapBook(book(title = "  "), listOf("physics")))
+    }
+
+    @Test
+    fun `retired book is skipped`() {
+        assertNull(provider.mapBook(book(state = "retired"), listOf("physics")))
+    }
+
+    @Test
+    fun `book not matching any token is skipped`() {
+        assertNull(provider.mapBook(book(title = "Microbiology 2e"), listOf("astronomy")))
+    }
+
+    @Test
+    fun `author token can match`() {
+        val item = provider.mapBook(
+            book(title = "Biology 2e", authors = listOf("Mary Ann Clark")),
+            tokens = listOf("clark")
+        )
+        assertNotNull(item)
+        assertEquals("author", item?.matchedBy)
     }
 
     @Test
     fun `missing html url falls back to details page`() {
-        val item = provider.mapBook(book(html = ""))
+        val item = provider.mapBook(book(html = ""), listOf("physics"))
 
         assertNotNull(item)
         assertEquals(
@@ -74,7 +95,7 @@ class OpenStaxProviderTest {
 
     @Test
     fun `blank author names are dropped`() {
-        val item = provider.mapBook(book(authors = listOf("Jane Doe", " ", "")))
+        val item = provider.mapBook(book(authors = listOf("Jane Doe", " ", "")), listOf("physics"))
 
         assertNotNull(item)
         assertEquals(listOf("Jane Doe"), item?.authors)

@@ -44,7 +44,11 @@ object GenreCatalog {
         BookGenre("Hồi ký", "memoir"),
         BookGenre("Kinh điển", "classics"),
         BookGenre("Y học", "medicine"),
-        BookGenre("Thiên nhiên", "nature")
+        BookGenre("Thiên nhiên", "nature"),
+        BookGenre("Manga", "manga"),
+        BookGenre("Manhwa", "manhwa"),
+        BookGenre("Manhua", "manhua"),
+        BookGenre("Light novel", "light novel")
     )
 
     /** Trả về từ khoá tiếng Anh nếu [query] là một thể loại đã biết. */

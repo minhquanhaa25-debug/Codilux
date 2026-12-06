@@ -1,6 +1,10 @@
 package com.example.bookreader.search
 
 import com.example.bookreader.data.OnlineSource
+import com.example.bookreader.search.academic.OpenTextbookLibraryProvider
+import com.example.bookreader.search.academic.WikibooksProvider
+import com.example.bookreader.search.engine.QueryNormalizer
+import com.example.bookreader.search.vi.VietnameseWorkIndex
 
 /**
  * Kế hoạch truy vấn đã chuẩn hoá: phần tiêu đề/tác giả, thể loại mở rộng và
@@ -17,19 +21,35 @@ internal data class SearchQueryPlan(
     val authorPlain: String,
     val genreKeyword: String?,
     val isGenre: Boolean,
-    val languageHint: String?
+    val languageHint: String?,
+    val isbn: String? = null
 ) {
     fun probesFor(provider: BookSearchProvider): List<String> {
-        val englishOnly = provider.source == OnlineSource.STANDARD_EBOOKS ||
-            provider.source == OnlineSource.OPENSTAX
-        val vietnameseSource = provider is WikisourceProvider && provider.language == "vi"
+        // ISBN is only meaningful for catalogues that index it; other providers
+        // would waste a request and return unrelated titles.
+        isbn?.let { value ->
+            return if (provider.source in ISBN_SOURCES) listOf(value) else emptyList()
+        }
+
+        val englishOnlySource = provider.source == OnlineSource.STANDARD_EBOOKS ||
+            provider.source == OnlineSource.OPENSTAX ||
+            provider.source == OnlineSource.NCBI_BOOKSHELF ||
+            provider.source == OnlineSource.OPEN_TEXTBOOK_LIBRARY ||
+            (provider is WikibooksProvider && provider.language == "en")
+        val vietnameseSource =
+            (provider is WikisourceProvider && provider.language == "vi") ||
+                (provider is WikibooksProvider && provider.language == "vi")
 
         // Kho quốc tế nhận bản bỏ dấu khi truy vấn có dấu tiếng Việt, nhưng giữ
         // nguyên chữ hoa/thường cho câu tiếng Anh ("Online Book").
         val internationalTitle = unaccentedIfNeeded(titleText, titlePlain)
         val internationalAuthor = unaccentedIfNeeded(authorText, authorPlain)
 
-        if (englishOnly) {
+        // Tên tiếng Anh của tác phẩm khi truy vấn khớp VietnameseWorkIndex:
+        // "Đồi gió hú" -> "Wuthering Heights" để nguồn quốc tế tìm được bản dịch.
+        val englishAliases = VietnameseWorkIndex.internationalNames(titlePlain)
+
+        if (englishOnlySource) {
             val query = if (isGenre) {
                 genreKeyword
             } else {
@@ -37,7 +57,18 @@ internal data class SearchQueryPlan(
                     .ifBlank { internationalAuthor }
                     .ifBlank { authorPlain }
             }
-            return listOfNotNull(query?.trim()?.takeIf { it.isNotBlank() })
+            val base = query?.trim()?.takeIf { it.isNotBlank() }
+            if (base == null) return emptyList()
+            // SE/OpenStax chỉ có sách tiếng Anh: nếu truy vấn đã là tên tiếng
+            // Anh của tác phẩm thì giữ nguyên; còn là tựa Việt thì đổi sang tên
+            // tiếng Anh ("Đồi gió hú" -> "Wuthering Heights").
+            val englishName = VietnameseWorkIndex.englishName(titlePlain)
+            val better = when {
+                englishName == null -> base
+                SearchRelevance.clean(englishName) == SearchRelevance.clean(base) -> base
+                else -> englishName
+            }
+            return listOf(better)
         }
 
         val authorProbe = if (vietnameseSource) {
@@ -58,6 +89,16 @@ internal data class SearchQueryPlan(
             if (authorProbe.isNotBlank()) probes.add(authorProbe)
         } else {
             if (primaryTitle.isNotBlank()) probes.add(primaryTitle)
+            // Nguồn quốc tế: thêm tên tiếng Anh của tác phẩm Việt (nếu có) để
+            // không bỏ sót bản dịch ("Đồi gió hú" -> OL/IA/Google tìm thêm
+            // "Wuthering Heights").
+            if (!vietnameseSource) {
+                englishAliases.forEach { alias ->
+                    if (probes.none { SearchRelevance.clean(it) == SearchRelevance.clean(alias) }) {
+                        probes.add(alias)
+                    }
+                }
+            }
             if (authorProbe.isNotBlank()) {
                 probes.add(authorProbe)
             } else if (secondaryTitle.isNotBlank() &&
@@ -71,6 +112,14 @@ internal data class SearchQueryPlan(
             .filter { it.isNotBlank() }
             .distinct()
             .take(2)
+    }
+
+    private companion object {
+        val ISBN_SOURCES = setOf(
+            OnlineSource.OPEN_LIBRARY,
+            OnlineSource.INTERNET_ARCHIVE,
+            OnlineSource.GOOGLE_BOOKS
+        )
     }
 }
 
@@ -87,7 +136,9 @@ internal object SearchQueryPlanner {
 
     fun plan(query: String): SearchQueryPlan {
         val raw = query.trim().replace(WHITESPACE, " ")
-        val prepared = SearchRelevance.preprocessQuery(raw)
+        val normalized = QueryNormalizer.normalize(raw)
+        val isbn = normalized.isbn
+        val prepared = if (isbn != null) isbn else SearchRelevance.preprocessQuery(raw)
         val parsed = SearchRelevance.parse(prepared)
 
         val exactGenre = GenreCatalog.onlineQuery(raw) ?: GenreCatalog.onlineQuery(prepared)
@@ -109,7 +160,8 @@ internal object SearchQueryPlanner {
             authorPlain = SearchRelevance.clean(parsed.authorText),
             genreKeyword = genreKeyword,
             isGenre = isGenre,
-            languageHint = SearchRelevance.detectQueryLanguage(raw)
+            languageHint = SearchRelevance.detectQueryLanguage(raw),
+            isbn = isbn
         )
     }
 }

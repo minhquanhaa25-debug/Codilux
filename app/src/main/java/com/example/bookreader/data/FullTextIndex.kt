@@ -42,6 +42,22 @@ class FullTextIndex(private val db: AppDatabase) {
     suspend fun remove(bookId: String) = withContext(Dispatchers.IO) {
         runCatching { FtsStore.delete(db.openHelper.writableDatabase, bookId) }
     }
+
+    /**
+     * Sách nhập trước khi có FTS5 (bản 1.5.x) được đánh chỉ mục bù một lần,
+     * giới hạn số lượng để không làm chậm lần mở app đầu tiên.
+     */
+    suspend fun backfill(books: List<BookEntity>, limit: Int = 30) = withContext(Dispatchers.IO) {
+        val existing = runCatching {
+            db.openHelper.writableDatabase
+                .query("SELECT book_id FROM books_fts")
+                .use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+        }.getOrDefault(emptySet())
+        books.asSequence()
+            .filter { it.format == BookFormat.EPUB.name && it.id !in existing }
+            .take(limit)
+            .forEach { index(it) }
+    }
 }
 
 /** Bóc chữ thô từ EPUB bằng cách đọc các tệp XHTML trong zip. */

@@ -1,6 +1,7 @@
 package com.example.bookreader.search
 
 import android.util.Log
+import com.example.bookreader.data.OnlineAccess
 import com.example.bookreader.data.OnlineBookItem
 import com.example.bookreader.data.OnlineSource
 import kotlinx.coroutines.CancellationException
@@ -73,6 +74,15 @@ class OpenStaxProvider(
     companion object {
         private const val TAG = "OpenStaxProvider"
         private const val USER_AGENT = "Codilux/1.0 (Android; open-source-ebook-reader)"
+        private const val CATALOG_TTL_MS = 6L * 60 * 60 * 1000
+
+        @Volatile
+        private var cachedCatalog: Pair<List<OpenStaxBook>, Long>? = null
+
+        val LOCAL_STOPWORDS = setOf(
+            "the", "and", "of", "for", "introduction", "intro", "to", "a", "an",
+            "book", "guide", "concepts", "principles", "fundamentals", "basics"
+        )
     }
 
     private val client = okHttpClient.newBuilder()
@@ -91,46 +101,44 @@ class OpenStaxProvider(
         val trimmed = query.trim()
         if (trimmed.isBlank()) return@withContext emptyList()
 
-        val url = HttpUrl.Builder()
-            .scheme("https")
-            .host("openstax.org")
-            .addPathSegments("apps/cms/api/v2/pages/")
-            .addQueryParameter("type", "books.Book")
-            .addQueryParameter("search", trimmed)
-            .addQueryParameter("fields", "title,book_state,pdf_url,cover_url,authors,book_subjects")
-            .addQueryParameter("limit", "20")
-            .build()
+        // Toàn kho chỉ có ~129 sách; tải cả catalogue một lần rồi lọc local sẽ
+        // cho recall tốt hơn nhiều so với `search=` của CMS (chỉ khớp nội dung
+        // trang, "Introduction to Psychology" không ra "Psychology 2e").
+        val catalog = loadCatalog()
+        if (catalog.isEmpty()) return@withContext emptyList()
 
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", USER_AGENT)
-            .header("Accept", "application/json")
-            .build()
+        val tokens = SearchRelevance.clean(trimmed)
+            .split(' ')
+            .map { it.trim() }
+            .filter { it.length >= 3 && it !in LOCAL_STOPWORDS }
 
-        try {
-            val response = client.fetchText(request)
-            if (!response.isSuccessful) {
-                Log.w(TAG, "OpenStax HTTP error: ${response.code}")
-                return@withContext emptyList()
-            }
-            val parsed = json.decodeFromString<OpenStaxResponse>(response.body)
-            parsed.items.mapNotNull { mapBook(it) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: IOException) {
-            Log.w(TAG, "Network error querying OpenStax: ${e.message}")
-            emptyList()
-        } catch (e: Exception) {
-            Log.w(TAG, "Unexpected error parsing OpenStax response: ${e.message}", e)
-            emptyList()
-        }
+        catalog.mapNotNull { book -> mapBook(book, tokens) }
     }
 
-    internal fun mapBook(book: OpenStaxBook): OnlineBookItem? {
+    /**
+     * Lọc + map một cuốn catalogue thành [OnlineBookItem]. Trả null khi cuốn
+     * không hợp lệ (thiếu tựa/PDF/slug), đã retired/deprecated, hoặc không khớp
+     * token nào (title/author/subject).
+     */
+    internal fun mapBook(book: OpenStaxBook, tokens: List<String>): OnlineBookItem? {
         val title = book.title.trim()
         val pdf = book.pdf_url?.trim()?.takeIf { it.startsWith("http") }
         val slug = book.meta.slug.trim()
         if (title.isBlank() || pdf == null || slug.isBlank()) return null
+        if (book.book_state == "retired" || book.book_state == "deprecated") return null
+
+        val titleNorm = SearchRelevance.clean(title)
+        val subjectText = book.book_subjects.joinToString(" ") { it.subject_name }
+        val subjectNorm = SearchRelevance.clean(subjectText)
+        val authorText = book.authors.mapNotNull { it.value.name.trim() }.joinToString(" ")
+        val authorNorm = SearchRelevance.clean(authorText)
+
+        val matchedBy = when {
+            tokens.any { titleNorm.contains(it) } -> "title"
+            tokens.any { authorNorm.contains(it) } -> "author"
+            tokens.any { subjectNorm.contains(it) } -> "subject"
+            else -> null
+        } ?: return null
 
         return OnlineBookItem(
             id = "openstax:$slug",
@@ -144,7 +152,48 @@ class OpenStaxProvider(
             source = OnlineSource.OPENSTAX.name,
             sourceDisplayName = OnlineSource.OPENSTAX.displayName,
             language = "en",
-            ebookAccess = "public"
+            ebookAccess = OnlineAccess.OPEN,
+            license = "CC BY",
+            matchedBy = matchedBy
         )
+    }
+
+    /** Lấy toàn bộ sách OpenStax, cache 6 giờ trong bộ nhớ. */
+    private suspend fun loadCatalog(): List<OpenStaxBook> {
+        cachedCatalog?.let { if (System.currentTimeMillis() - it.second < CATALOG_TTL_MS) return it.first }
+        val pages = mutableListOf<OpenStaxBook>()
+        var offset = 0
+        while (true) {
+            val url = HttpUrl.Builder()
+                .scheme("https")
+                .host("openstax.org")
+                .addPathSegments("apps/cms/api/v2/pages/")
+                .addQueryParameter("type", "books.Book")
+                .addQueryParameter(
+                    "fields",
+                    "title,book_state,pdf_url,authors,book_subjects"
+                )
+                .addQueryParameter("limit", "100")
+                .addQueryParameter("offset", offset.toString())
+                .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json")
+                .build()
+            try {
+                val response = client.fetchText(request)
+                if (!response.isSuccessful) break
+                val parsed = json.decodeFromString<OpenStaxResponse>(response.body)
+                pages.addAll(parsed.items)
+                if (parsed.items.size < 100) break
+                offset += parsed.items.size
+            } catch (e: Exception) {
+                Log.w(TAG, "OpenStax catalog page $offset failed: ${e.message}")
+                break
+            }
+        }
+        cachedCatalog = pages to System.currentTimeMillis()
+        return pages
     }
 }

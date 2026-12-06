@@ -11,6 +11,7 @@ import org.readium.r2.shared.util.http.DefaultHttpClient
 import org.readium.r2.shared.util.mediatype.MediaType
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Kho sách OPDS công cộng, parse bằng `readium-opds` (chuẩn hóa metadata,
@@ -20,7 +21,11 @@ import java.util.concurrent.ConcurrentHashMap
  * vừa tải được nhớ 10 phút để gõ tiếp không bắn lại toàn bộ catalogue.
  */
 class OpdsCatalogProvider(
-    private val client: DefaultHttpClient = DefaultHttpClient(userAgent = USER_AGENT)
+    private val client: DefaultHttpClient = DefaultHttpClient(
+        userAgent = USER_AGENT,
+        connectTimeout = 8.seconds,
+        readTimeout = 12.seconds
+    )
 ) : BookSearchProvider {
 
     override val source: OnlineSource = OnlineSource.OPDS

@@ -3,12 +3,13 @@ package com.example.bookreader.ui.bookshelf
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -22,21 +23,23 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,7 +51,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,19 +61,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.bookreader.ui.BookCover
-import com.example.bookreader.ui.depthLayer
 import com.example.bookreader.ui.pressScale
+import com.example.bookreader.ui.theme.PaperPalette
 import com.example.bookreader.ui.theme.paperPalette
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Tấm chi tiết sách kiểu Apple Books: card Material 3 bo 26dp nằm giữa, nền tối dần,
- * bìa lớn đúng 2:3 và nút "Đọc" là điểm nhấn duy nhất.
+ * Tấm chi tiết sách kiểu Apple Books, giờ là bottom sheet: bìa + thông tin nằm
+ * cạnh nhau để nội dung gọn trong một màn, nút "Đọc" là điểm nhấn duy nhất và
+ * hai hành động phụ (Khám phá / Xóa) nằm dưới dạng icon + nhãn.
  *
- * Vào sân bằng 3D thật (rotateX 12°→0, scale 0.92→1, trượt lên 26dp, fade) với
- * perspective nhờ cameraDistance; bìa có parallax nhẹ (scale 1.03, rotateX -3°)
- * rồi ổn định. Đóng thì chạy ngược 180ms trước khi trả state.
+ * Chuyển động: scrim mờ dần, tấm trượt lên bằng spring (nảy rất nhẹ ở cuối) kèm
+ * fade và scale 0.98 → 1, đúng nhịp "sách lướt lên" của lưới thư viện.
  */
 @Composable
 fun BookPullout(
@@ -98,7 +100,7 @@ fun BookPullout(
         anim.snapTo(0f)
         anim.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+            animationSpec = spring(dampingRatio = 0.86f, stiffness = 300f)
         )
     }
 
@@ -118,16 +120,17 @@ fun BookPullout(
 
     BackHandler { finishThen {} }
 
-    val cardShape = RoundedCornerShape(26.dp)
-    val scrimBase = if (dark) 0.60f else 0.32f
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val scrimBase = if (dark) 0.62f else 0.34f
+    val eased = anim.value
+    val translate = (1f - eased) * 260f
 
     Box(Modifier.fillMaxSize()) {
-        // Nền tối dần; chạm ngoài để đóng.
         Box(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = scrimBase))
-                .graphicsLayer { alpha = anim.value }
+                .graphicsLayer { alpha = eased.coerceIn(0f, 1f) }
                 .pointerInput(Unit) {
                     detectTapGestures {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -138,133 +141,167 @@ fun BookPullout(
 
         Surface(
             modifier = Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = 22.dp, vertical = 24.dp)
-                .widthIn(max = 380.dp)
+                .align(Alignment.BottomCenter)
+                .widthIn(max = 460.dp)
                 .fillMaxWidth()
-                .depthLayer(
-                    progress = anim.value,
-                    tiltX = 12f,
-                    fromScale = 0.92f,
-                    translateY = 26f,
-                    camera = 18f
-                ),
-            shape = cardShape,
-            // Màu giấy của palette, đúng vai trò surface của Material 3.
+                .graphicsLayer {
+                    translationY = translate.dp.toPx()
+                    val s = 0.98f + 0.02f * eased
+                    scaleX = s
+                    scaleY = s
+                    alpha = eased.coerceIn(0f, 1f)
+                },
+            shape = sheetShape,
             color = palette.surface,
             contentColor = palette.ink,
             tonalElevation = 2.dp,
-            shadowElevation = 12.dp
+            shadowElevation = 18.dp
         ) {
             Column(
                 Modifier
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
-                    .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .heightIn(max = 640.dp)
+                    .padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 14.dp)
             ) {
-                // Bìa vào trước một nhịp: parallax nhẹ rồi ổn định.
+                // Tay nắm của bottom sheet.
                 Box(
                     Modifier
-                        .width(148.dp)
-                        .aspectRatio(2f / 3f)
-                        .graphicsLayer {
-                            val enter = 1f - anim.value
-                            val s = 1f + 0.03f * enter
-                            scaleX = s
-                            scaleY = s
-                            rotationX = -3f * enter
-                            cameraDistance = 18f * density
-                            transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        }
-                ) {
-                    BookCover(
-                        imagePath = selected.book.coverPath,
-                        title = selected.book.title,
-                        author = selected.book.author,
-                        modifier = Modifier.fillMaxSize(),
-                        tilt = true
-                    )
-                    Box(
-                        Modifier
-                            .matchParentSize()
-                            .border(
-                                0.5.dp,
-                                palette.ink.copy(alpha = 0.10f),
-                                RoundedCornerShape(8.dp)
-                            )
-                    )
-                }
-                Spacer(Modifier.height(22.dp))
-                Text(
-                    selected.book.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = palette.ink,
-                    textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (selected.book.author.isNotBlank()) {
-                    Spacer(Modifier.height(5.dp))
-                    Text(
-                        selected.book.author,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.inkMuted,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    metaLine(selected),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.inkMuted.copy(alpha = 0.92f),
-                    textAlign = TextAlign.Center,
-                    letterSpacing = 0.15.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                        .align(Alignment.CenterHorizontally)
+                        .width(40.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(palette.hairline)
                 )
                 Spacer(Modifier.height(20.dp))
 
-                val hasProgress = selected.progress > 0.005f
-                val percent = (selected.progress * 100).roundToInt()
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        if (hasProgress) "Đã đọc $percent%" else "Chưa bắt đầu",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.inkMuted
-                    )
-                    Text(
-                        "${selected.pages} trang",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.inkMuted.copy(alpha = 0.66f)
-                    )
-                }
-                Spacer(Modifier.height(7.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(palette.hairline)
-                ) {
-                    if (hasProgress) {
+                Row {
+                    Box(
+                        Modifier
+                            .width(96.dp)
+                            .aspectRatio(2f / 3f)
+                            .graphicsLayer {
+                                val enter = 1f - eased
+                                translationY = -6.dp.toPx() * enter
+                            }
+                    ) {
+                        BookCover(
+                            imagePath = selected.book.coverPath,
+                            title = selected.book.title,
+                            author = selected.book.author,
+                            modifier = Modifier.fillMaxSize(),
+                            tilt = true
+                        )
                         Box(
                             Modifier
-                                .fillMaxWidth(selected.progress.coerceIn(0.01f, 1f))
-                                .fillMaxHeight()
-                                .background(palette.ink.copy(alpha = 0.80f))
+                                .matchParentSize()
+                                .border(
+                                    0.5.dp,
+                                    palette.ink.copy(alpha = 0.10f),
+                                    RoundedCornerShape(8.dp)
+                                )
+                        )
+                    }
+                    Spacer(Modifier.width(18.dp))
+                    Column(Modifier.weight(1f)) {
+                        val hasProgress = selected.progress > 0.005f
+                        val percent = (selected.progress * 100).roundToInt()
+                        Text(
+                            if (hasProgress) "ĐANG ĐỌC · $percent%" else "CHƯA BẮT ĐẦU",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkMuted,
+                            letterSpacing = 1.sp,
+                            maxLines = 1
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            selected.book.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = palette.ink,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (selected.book.author.isNotBlank()) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                selected.book.author,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.inkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            metaLine(selected),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkMuted.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(palette.hairline)
+                        ) {
+                            if (hasProgress) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(selected.progress.coerceIn(0.01f, 1f))
+                                        .fillMaxHeight()
+                                        .background(palette.ink.copy(alpha = 0.80f))
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            "${selected.pages} trang",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkMuted.copy(alpha = 0.66f)
                         )
                     }
                 }
-                Spacer(Modifier.height(20.dp))
+
+                Spacer(Modifier.height(22.dp))
+                ReadButton(
+                    label = if (selected.progress > 0.005f) "Đọc tiếp" else "Đọc sách",
+                    palette = palette,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        finishThen { onOpen(selected) }
+                    }
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SheetAction(
+                        label = "Khám phá",
+                        icon = Icons.Filled.Explore,
+                        palette = palette,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        finishThen { onExplore(selected) }
+                    }
+                    SheetAction(
+                        label = "Xóa sách",
+                        icon = Icons.Filled.DeleteOutline,
+                        palette = palette,
+                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.9f),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        finishThen { onDelete(selected) }
+                    }
+                }
 
                 if (similarQueries.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
                     Text(
                         "AI GỢI Ý TƯƠNG TỰ",
                         style = MaterialTheme.typography.labelSmall,
@@ -298,55 +335,6 @@ fun BookPullout(
                             )
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
-                }
-
-                ReadButton(
-                    label = if (hasProgress) "Đọc tiếp" else "Đọc sách",
-                    palette = palette,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        finishThen { onOpen(selected) }
-                    }
-                )
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            finishThen { onExplore(selected) }
-                        },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp)
-                    ) {
-                        Text(
-                            "Khám phá",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.ink.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            finishThen { onDelete(selected) }
-                        },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp)
-                    ) {
-                        Text(
-                            "Xóa sách",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
             }
         }
@@ -361,7 +349,7 @@ private fun metaLine(book: ShelfBook): String = buildList {
 @Composable
 private fun ReadButton(
     label: String,
-    palette: com.example.bookreader.ui.theme.PaperPalette,
+    palette: PaperPalette,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -380,7 +368,7 @@ private fun ReadButton(
             Icons.Filled.PlayArrow,
             contentDescription = null,
             tint = palette.onAccent,
-            modifier = Modifier.width(18.dp).height(18.dp)
+            modifier = Modifier.size(18.dp)
         )
         Spacer(Modifier.width(6.dp))
         Text(
@@ -389,6 +377,39 @@ private fun ReadButton(
             fontWeight = FontWeight.Medium,
             color = palette.onAccent,
             maxLines = 1
+        )
+    }
+}
+
+/** Hành động phụ trong sheet: viền mảnh, icon nhỏ + nhãn, không tranh chỗ với nút Đọc. */
+@Composable
+private fun SheetAction(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    palette: PaperPalette,
+    modifier: Modifier = Modifier,
+    tint: Color = palette.ink.copy(alpha = 0.78f),
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .border(0.5.dp, palette.hairline, RoundedCornerShape(14.dp))
+            .pressScale(interaction, pressedScale = 0.96f)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = tint,
+            maxLines = 1,
+            textAlign = TextAlign.Center
         )
     }
 }

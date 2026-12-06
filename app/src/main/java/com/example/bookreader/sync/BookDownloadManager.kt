@@ -19,6 +19,7 @@ import com.example.bookreader.data.OnlineSource
 import com.example.bookreader.data.TextNormalizer
 import com.example.bookreader.search.web.resolveWebDownload
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -45,6 +46,11 @@ class BookDownloadManager(
 
     private val booksDir = File(context.filesDir, "Books")
     private val coversDir = File(context.filesDir, "Covers")
+
+    /** Index FTS5 chạy nền: tải xong sách là mở được ngay, không chờ bóc chữ. */
+    private val indexScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO
+    )
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -123,7 +129,7 @@ class BookDownloadManager(
                     addedAt = System.currentTimeMillis()
                 )
                 bookDao.insertBooks(listOf(entity))
-                indexer?.index(entity)
+                indexer?.let { index -> indexScope.launch { index.index(entity) } }
                 imported++
             } catch (e: Exception) {
                 // bỏ qua file lỗi, tiếp tục file khác
@@ -132,7 +138,7 @@ class BookDownloadManager(
         if (imported == 0 && unsupported > 0) {
             return@withContext Result.failure(
                 IOException(
-                    "MOBI/AZW3 chưa được hỗ trợ trực tiếp. Hãy chọn bản EPUB hoặc PDF."
+                    "MOBI/AZW3/CBR chưa được hỗ trợ trực tiếp. Hãy chọn bản EPUB hoặc PDF."
                 )
             )
         }
@@ -253,7 +259,7 @@ class BookDownloadManager(
                     addedAt = System.currentTimeMillis()
                 )
                 bookDao.insertBooks(listOf(book))
-                indexer?.index(book)
+                indexer?.let { index -> indexScope.launch { index.index(book) } }
                 Log.w("BRDL", "Imported book id=$id title=$title format=$actualFormat")
                 Result.success(book)
             } catch (e: Exception) {
@@ -396,6 +402,7 @@ class BookDownloadManager(
         val ext = (file.extension.ifBlank { nameHint.orEmpty() }).lowercase()
         if (ext == "mobi") return BookFormat.MOBI
         if (ext == "azw3") return BookFormat.AZW3
+        if (ext == "cbr") return BookFormat.CBR
 
         val header = ByteArray(8)
         val read = try {
@@ -485,6 +492,7 @@ class BookDownloadManager(
         // FB2 / TXT được chuyển sang EPUB trước khi tới đây.
         BookFormat.FB2, BookFormat.TXT -> fallback(fileName)
         BookFormat.MOBI, BookFormat.AZW3 -> fallback(fileName)
+        BookFormat.CBR -> fallback(fileName)
     }
 
     private suspend fun extractCbz(file: File, fileName: String): ExtractedMetadata =

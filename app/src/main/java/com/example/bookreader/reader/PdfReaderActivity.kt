@@ -1,4 +1,4 @@
-package com.example.bookreader.reader
+﻿package com.example.bookreader.reader
 
 import android.app.Activity
 import android.content.Context
@@ -16,7 +16,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Toc
@@ -24,7 +27,9 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +50,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -124,42 +130,74 @@ private fun PdfReaderScreen(
     title: String,
     progressKey: String?
 ) {
-    val renderer = remember(file) { PdfPageRenderer(file) }
+    // Hỏng file / PDF mã hoá: bắt ngay tại constructor thay vì crash Compose.
+    val renderer = remember(file) { runCatching { PdfPageRenderer(file) } }
 
     DisposableEffect(renderer) {
-        onDispose { renderer.close() }
+        onDispose { renderer.getOrNull()?.close() }
     }
 
-    var pageCount by remember { mutableStateOf(0) }
+    // null = đang đọc số trang; 0 hoặc âm = file không có trang.
+    var pageCount by remember { mutableStateOf<Int?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(renderer) {
+    LaunchedEffect(renderer, attempt) {
+        pageCount = null
+        error = null
+        val reader = renderer.getOrNull()
+        if (reader == null) {
+            error = "Không thể mở tệp PDF.\nTệp có thể bị hỏng hoặc được bảo vệ bằng mật khẩu."
+            return@LaunchedEffect
+        }
         try {
-            pageCount = renderer.pageCount()
+            val count = withContext(Dispatchers.IO) { reader.pageCount() }
+            if (count <= 0) {
+                error = "Tệp PDF không có trang nào để hiển thị."
+            } else {
+                pageCount = count
+            }
         } catch (e: Exception) {
-            error = "Không thể mở tệp PDF."
+            error = "Không đọc được tệp PDF:\n${e.message ?: "lỗi không xác định"}"
         }
     }
 
     when {
-        error != null -> Box(
-            Modifier.fillMaxSize().background(Color(0xFFFAF8F5)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(error.orEmpty(), color = Color(0xFF191816))
-        }
-        pageCount == 0 -> Box(
+        error != null -> PdfErrorCard(
+            message = error.orEmpty(),
+            onRetry = { attempt++ }
+        )
+        pageCount == null -> Box(
             Modifier.fillMaxSize().background(Color(0xFFFAF8F5)),
             contentAlignment = Alignment.Center
         ) {
             CircularProgressIndicator(color = Color(0xFF191816))
         }
         else -> PdfCardReader(
-            renderer = renderer,
-            pageCount = pageCount,
+            renderer = renderer.getOrNull()!!,
+            pageCount = pageCount!!,
             title = title,
             progressKey = progressKey
         )
+    }
+}
+
+@Composable
+private fun PdfErrorCard(message: String, onRetry: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Color(0xFFFAF8F5)).padding(32.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                message,
+                color = Color(0xFF191816),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Spacer(Modifier.height(12.dp))
+            TextButton(onClick = onRetry) { Text("Thử lại") }
+        }
     }
 }
 
@@ -271,8 +309,15 @@ private fun PdfCardReader(
         val pageBitmaps = remember(renderer, widthPx) { mutableStateMapOf<Int, Bitmap>() }
 
         // Giữ sẵn 5 trang quanh vị trí đọc để lật thẻ không có khung trắng.
-        LaunchedEffect(renderer, widthPx, currentPage, pageCount) {
+        var renderError by remember { mutableStateOf<String?>(null) }
+        var retryCount by remember { mutableIntStateOf(0) }
+
+        LaunchedEffect(renderer, widthPx, currentPage, pageCount, retryCount) {
             if (widthPx <= 0 || pageCount <= 0) return@LaunchedEffect
+            if (retryCount > 0) {
+                pageBitmaps.clear()
+                renderError = null
+            }
             val wanted = buildList {
                 add(currentPage)
                 listOf(1, -1, 2, -2).forEach { delta ->
@@ -280,12 +325,20 @@ private fun PdfCardReader(
                     if (page in 0 until pageCount) add(page)
                 }
             }
-            wanted.forEach { page ->
-                if (pageBitmaps[page] == null) {
-                    val bitmap = withContext(Dispatchers.IO) {
-                        renderer.render(page, widthPx)
-                    }
-                    if (bitmap != null) pageBitmaps[page] = bitmap
+            for (page in wanted) {
+                if (pageBitmaps[page] != null) continue
+                val bitmap = withContext(Dispatchers.IO) {
+                    renderer.render(page, widthPx)
+                }
+                if (bitmap != null) {
+                    pageBitmaps[page] = bitmap
+                    renderError = null
+                } else {
+                    // Không có bitmap + không có lỗi thì mãi quay spinner: dừng
+                    // vòng lặp và báo đúng lý do cho người dùng.
+                    renderError = renderer.lastError
+                        ?: "Không hiển thị được trang ${page + 1}."
+                    break
                 }
             }
             val keep = ((currentPage - 2)..(currentPage + 2)).toSet()
@@ -335,12 +388,36 @@ private fun PdfCardReader(
         }
 
         if (currentBitmap == null) {
-            CircularProgressIndicator(
-                color = palette.ink.copy(alpha = 0.7f),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(12.dp)
-            )
+            val failure = renderError
+            if (failure != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .padding(28.dp)
+                        .background(palette.background.copy(alpha = 0.92f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            failure,
+                            color = palette.ink,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TextButton(onClick = { retryCount++ }) {
+                            Text("Thử lại", color = palette.ink)
+                        }
+                    }
+                }
+            } else {
+                CircularProgressIndicator(
+                    color = palette.ink.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(12.dp)
+                )
+            }
         }
 
         ReaderChrome(

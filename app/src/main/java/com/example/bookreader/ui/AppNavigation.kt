@@ -3,7 +3,16 @@ package com.example.bookreader.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -23,7 +32,16 @@ fun AppNavigation(container: AppContainer) {
 
     NavHost(
         navController = navController,
-        startDestination = "home"
+        startDestination = "home",
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        // Fade thuần, không trượt: nội dung hai màn này khá nặng lúc dựng lần
+        // đầu, trượt sẽ lộ khựng từng khung; alpha thì mắt gần như không thấy.
+        enterTransition = { fadeIn(tween(260, easing = FastOutSlowInEasing)) },
+        exitTransition = { fadeOut(tween(200, easing = FastOutLinearInEasing)) },
+        popEnterTransition = { fadeIn(tween(220, easing = FastOutSlowInEasing)) },
+        popExitTransition = { fadeOut(tween(180, easing = FastOutLinearInEasing)) }
     ) {
         composable("home") {
             LibraryRoute(
@@ -65,7 +83,10 @@ fun AppNavigation(container: AppContainer) {
 }
 
 private fun openOnlineBook(context: Context, item: OnlineBookItem) {
-    val url = item.webUrl
+    val url = item.officialUrl
+        ?: item.webUrl
         ?: ("https://openlibrary.org/search?q=" + Uri.encode(item.title))
-    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
 }

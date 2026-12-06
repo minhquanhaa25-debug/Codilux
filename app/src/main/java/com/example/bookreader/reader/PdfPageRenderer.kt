@@ -1,6 +1,7 @@
 package com.example.bookreader.reader
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -12,10 +13,16 @@ import java.io.Closeable
 import java.io.File
 
 /**
- * Render PDF tiết kiệm RAM cho máy 12GB nhưng trang scan cực nặng:
- * - `RGB_565` thay vì ARGB_8888: nửa bộ nhớ mỗi trang (PDF không có alpha).
- * - Chặn bề rộng bitmap và tổng byte mỗi trang để lật nhanh không OOM.
- * - Cache LRU nhỏ + `evictAll()` khi đóng activity.
+ * Render PDF cho máy 12GB nhưng trang scan cực nặng.
+ *
+ * LƯU Ý SỐNG CÒN: `PdfRenderer.Page.render()` của Android chỉ chấp nhận
+ * `Bitmap.Config.ARGB_8888`. Truyền `RGB_565` sẽ ném `IllegalArgumentException`
+ * ngay trên mọi thiết bị => không có trang nào được vẽ. Vì vậy cấu hình bitmap
+ * ở đây cố định ARGB_8888; RAM được tiết kiệm bằng giới hạn bề rộng/cao và
+ * LruCache theo số byte, không phải bằng cách đổi config.
+ *
+ * Mọi lỗi render được ghi vào [lastError] để UI hiện thông báo thay vì quay
+ * vòng loading mãi mãi.
  */
 class PdfPageRenderer(private val file: File) : Closeable {
 
@@ -23,8 +30,13 @@ class PdfPageRenderer(private val file: File) : Closeable {
     private val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     private val renderer = PdfRenderer(pfd)
 
+    /** Lỗi của lần render gần nhất; null = thành công. */
+    @Volatile
+    var lastError: String? = null
+        private set
+
     private val cache = object : LruCache<Int, Bitmap>(
-        (Runtime.getRuntime().maxMemory() / 16).toInt().coerceAtMost(64 * 1024 * 1024)
+        (Runtime.getRuntime().maxMemory() / 16).toInt().coerceAtMost(72 * 1024 * 1024)
     ) {
         override fun sizeOf(key: Int, value: Bitmap): Int = value.allocationByteCount
         // Không recycle ở đây: Compose có thể còn giữ ImageBitmap của trang vừa
@@ -39,27 +51,34 @@ class PdfPageRenderer(private val file: File) : Closeable {
 
         cache.get(index)?.let { return@withLock it }
 
-        val page = renderer.openPage(index)
+        var page: PdfRenderer.Page? = null
         try {
+            page = renderer.openPage(index)
             val width = targetWidthPx.coerceIn(1, MAX_WIDTH_PX)
             val scale = width.toFloat() / page.width
             val targetHeight = (page.height * scale).toInt().coerceAtLeast(1)
             // Trang scan dài (truyện tranh dọc) có thể cao gấp nhiều lần bề rộng.
             val height = targetHeight.coerceAtMost(MAX_HEIGHT_PX)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
+
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            // PDF không có alpha: tô trắng để trang không trong suốt trên nền tối.
+            bitmap.eraseColor(Color.WHITE)
             val matrix = Matrix().apply { postScale(scale, scale) }
             page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            lastError = null
             cache.put(index, bitmap)
             bitmap
         } catch (e: OutOfMemoryError) {
             Log.w("BRPDF", "OOM page $index, evicting cache")
             cache.evictAll()
+            lastError = "Không đủ bộ nhớ để hiển thị trang ${index + 1}."
             null
         } catch (e: Exception) {
             Log.w("BRPDF", "render $index failed: ${e.message}")
+            lastError = "Không hiển thị được trang ${index + 1}:\n${e.message ?: "lỗi không xác định"}"
             null
         } finally {
-            page.close()
+            runCatching { page?.close() }
         }
     }
 

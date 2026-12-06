@@ -65,7 +65,7 @@ class RemoteBookStore(
                 author = author,
                 filePath = prepared.filePath,
                 coverPath = null,
-                format = if (prepared.streaming) format.name else format.name,
+                format = format.name,
                 titleNormalized = TextNormalizer.normalize(title),
                 authorNormalized = TextNormalizer.normalize(author),
                 fileSize = if (prepared.streaming) 0L else File(prepared.filePath).length(),

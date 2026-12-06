@@ -8,6 +8,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.MaterialTheme
@@ -29,11 +31,13 @@ fun Modifier.pressScale(
     pressedScale: Float = 0.96f
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
+    // Tween ngắn thay cho spring nảy: nhấn là lún ngay, nhả là về ngay, không
+    // rung lắc nên nhìn mượt kể cả trên màn 120 Hz.
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+        animationSpec = tween(
+            durationMillis = if (pressed) 80 else 140,
+            easing = FastOutSlowInEasing
         ),
         label = "pressScale"
     )

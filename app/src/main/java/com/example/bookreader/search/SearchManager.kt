@@ -7,14 +7,20 @@ import com.example.bookreader.data.BookEntity
 import com.example.bookreader.data.OnlineBookItem
 import com.example.bookreader.data.SearchCacheEntity
 import com.example.bookreader.data.TextNormalizer
-import com.example.bookreader.search.opds.OpdsCatalogProvider
-import com.example.bookreader.search.web.WebScraperProvider
+import com.example.bookreader.search.academic.NcbiBookshelfProvider
+import com.example.bookreader.search.academic.OpenTextbookLibraryProvider
+import com.example.bookreader.search.academic.WikibooksProvider
+import com.example.bookreader.search.engine.RankingEngine
+import com.example.bookreader.search.engine.SearchDiagnostics
+import com.example.bookreader.search.engine.SearchOrchestrator
+import com.example.bookreader.search.engine.SourceDiagnostic
+import com.example.bookreader.search.engine.WorkClusterer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flow
@@ -25,13 +31,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Một khung kết quả tìm kiếm: sách trong máy + kết quả online đã gom.
- * [done] = `false` khi vẫn đang chờ thêm nguồn, `true` khi đã đủ toàn bộ.
+ * Mot khung ket qua tim kiem: sach trong may + ket qua online da gom.
+ * [done] = `false` khi van dang cho them nguon, `true` khi da du toan bo.
  */
 data class SearchSnapshot(
     val query: String,
@@ -41,7 +46,9 @@ data class SearchSnapshot(
     val failedSources: List<String> = emptyList(),
     val completedSources: Int = 0,
     val totalSources: Int = 0,
-    val error: String? = null
+    val error: String? = null,
+    /** Per-source timing/counts for diagnostics; never serialised to cache. */
+    val diagnostics: List<SourceDiagnostic> = emptyList()
 )
 
 class SearchManager(
@@ -53,18 +60,37 @@ class SearchManager(
     private val ftsSearch: (suspend (String) -> List<String>)? = null
 ) {
 
-    /** Danh sách nguồn mặc định khi không được cung cấp (dùng trong app). */
+    /**
+     * Danh sách nguồn mặc định khi không được cung cấp (dùng trong app).
+     *
+     * OPDS và Web tiếng Việt đã bị gỡ: cả 3 feed OPDS (Standard Ebooks/Gutenberg/
+     * Internet Archive) trả 404/503, còn sachvui.vn bị chặn DNS (127.0.0.1) và
+     * vnthuquan.net chuyển sang một domain không kết nối được — giữ chúng chỉ
+     * làm "9 nguồn" ảo và tăng request vô ích.
+     */
+    /**
+     * Client riêng cho tìm kiếm: `callTimeout` ngắn để một host treo (DNS/TCP)
+     * không giữ coroutine đã bị huỷ quá lâu. Tải sách vẫn dùng `okHttpClient`
+     * gốc (callTimeout 120 s) nên file lớn không bị cắt.
+     */
+    private val searchClient: OkHttpClient = okHttpClient.newBuilder()
+        .callTimeout(9, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
+
     private val activeProviders: List<BookSearchProvider> = providers ?: listOf(
-        OpenLibraryProvider(okHttpClient),
-        GutendexProvider(okHttpClient),
-        StandardEbooksProvider(okHttpClient),
-        InternetArchiveProvider(okHttpClient),
-        WikisourceProvider(okHttpClient),
-        WikisourceProvider(okHttpClient, language = "en", displayName = "Wikisource (EN)"),
-        OpenStaxProvider(okHttpClient),
-        GoogleBooksProvider(okHttpClient, googleBooksKey),
-        OpdsCatalogProvider(),
-        WebScraperProvider(okHttpClient)
+        OpenLibraryProvider(searchClient),
+        GutendexProvider(searchClient),
+        StandardEbooksProvider(searchClient),
+        InternetArchiveProvider(searchClient),
+        WikisourceProvider(searchClient),
+        WikisourceProvider(searchClient, language = "en", displayName = "Wikisource (EN)"),
+        OpenStaxProvider(searchClient),
+        GoogleBooksProvider(searchClient, googleBooksKey),
+        AniListProvider(searchClient),
+        NcbiBookshelfProvider(searchClient),
+        WikibooksProvider(searchClient, language = "en", displayName = "Wikibooks (EN)"),
+        WikibooksProvider(searchClient, language = "vi", displayName = "Wikibooks (VI)"),
+        OpenTextbookLibraryProvider(searchClient)
     )
 
     /** Số nguồn duy nhất (chip lọc) và số endpoint thực tế đang gọi. */
@@ -88,6 +114,10 @@ class SearchManager(
     private fun markProviderUp(provider: BookSearchProvider) {
         providerCooldown.remove(provider.displayName)
     }
+
+    /** Google Books không key sẽ luôn trả 429: chỉ gọi khi người dùng đã nhập key. */
+    private fun providerEnabled(provider: BookSearchProvider): Boolean =
+        provider !is GoogleBooksProvider || !googleBooksKey().isNullOrBlank()
 
     sealed interface SearchResult {
         data class Local(val books: List<BookEntity>) : SearchResult
@@ -124,16 +154,18 @@ class SearchManager(
         /** Trần chờ tất cả provider, phòng trường hợp một nguồn bỏ qua huỷ. */
         private const val JOIN_TIMEOUT_MS = 8_000L
 
-        /** Thời gian tạm nghỉ cho nguồn vừa lỗi/timeout. */
-        private const val PROVIDER_COOLDOWN_MS = 10L * 60 * 1000
+        /** Thời gian tạm nghỉ cho nguồn vừa lỗi/timeout.
+         *
+         * 10 phút là quá thô: Google Books không key luôn trả 429 nên bị tắt gần
+         * như vĩnh viễn, Wikisource bị 429 khi burst cũng bị khóa cả buổi. Rút
+         * xuống 60 giây để nguồn được thử lại nhanh. */
+        private const val PROVIDER_COOLDOWN_MS = 60L * 1000
         private const val MAX_RESULTS = 120
         private const val RAW_CACHE_PREFIX = "v3|"
         private const val DISPLAY_CACHE_PREFIX = "v3r|"
 
         private const val ERROR_ALL_FAILED =
             "Không kết nối được nguồn sách nào. Kiểm tra mạng rồi thử lại."
-
-        private val ISBN_REGEX = Regex("(?:isbn[:\\-]?)(\\d{10,13})", RegexOption.IGNORE_CASE)
 
         /**
          * Nhãn chung không đủ để coi là khớp sách trong máy. Ví dụ "Online Book"
@@ -262,11 +294,11 @@ class SearchManager(
         if (normalized.isBlank()) return@withContext emptyList()
 
         val now = System.currentTimeMillis()
-        val providerProbes = activeProviders
-            .filter { !isCoolingDown(it, now) }
-            .map { provider -> provider to plan.probesFor(provider) }
-            .filter { it.second.isNotEmpty() }
-        if (providerProbes.isEmpty()) return@withContext emptyList()
+        val tasks = SearchOrchestrator.tasks(
+            plan,
+            activeProviders.filter { !isCoolingDown(it, now) && providerEnabled(it) }
+        )
+        if (tasks.isEmpty()) return@withContext emptyList()
 
         val cacheKey = RAW_CACHE_PREFIX + normalized
         memoryCache.get(cacheKey)?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
@@ -284,24 +316,24 @@ class SearchManager(
         // Mỗi lượt thử là một cách viết khác nhau của cùng truy vấn; các provider
         // chạy song song và mỗi lượt có timeout riêng.
         val anyFailure = AtomicBoolean(false)
-        val results = coroutineScope {
-            providerProbes.flatMap { (provider, probes) ->
-                probes.map { probe ->
+        val results = supervisorScope {
+            tasks.flatMap { task ->
+                task.probes.map { probe ->
                     async {
                         try {
-                            withTimeout(PROVIDER_TIMEOUT_MS) { provider.search(probe) }
-                                .also { markProviderUp(provider) }
+                            withTimeout(PROVIDER_TIMEOUT_MS) { task.provider.search(probe) }
+                                .also { markProviderUp(task.provider) }
                         } catch (e: TimeoutCancellationException) {
                             anyFailure.set(true)
-                            markProviderDown(provider)
-                            Log.w(TAG, "${provider.displayName} timeout")
+                            markProviderDown(task.provider)
+                            Log.w(TAG, "${task.provider.displayName} timeout")
                             emptyList()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             anyFailure.set(true)
-                            markProviderDown(provider)
-                            Log.w(TAG, "${provider.displayName} failed: ${e.message}")
+                            markProviderDown(task.provider)
+                            Log.w(TAG, "${task.provider.displayName} failed: ${e.message}")
                             emptyList()
                         }
                     }
@@ -350,11 +382,8 @@ class SearchManager(
         val plan = SearchQueryPlanner.plan(query)
         val trimmed = plan.raw
         val now = System.currentTimeMillis()
-        val liveProviders = activeProviders.filter { !isCoolingDown(it, now) }
-        val tasks = liveProviders.mapIndexed { index, provider ->
-            Triple(index, provider, plan.probesFor(provider))
-        }
-        val activeTasks = tasks.filter { it.third.isNotEmpty() }
+        val liveProviders = activeProviders.filter { !isCoolingDown(it, now) && providerEnabled(it) }
+        val activeTasks = SearchOrchestrator.tasks(plan, liveProviders)
         val totalSources = activeTasks.size
         val normalized = TextNormalizer.normalize(trimmed)
 
@@ -398,17 +427,22 @@ class SearchManager(
         }
 
         // 2. Truy vấn mới: gom dần từ mọi nguồn.
-        val pending = IntArray(liveProviders.size) { index -> tasks[index].third.size }
+        val pending = IntArray(liveProviders.size)
+        activeTasks.forEach { task -> pending[task.index] = task.probes.size }
         var completedProviders = 0
         val merged = mutableListOf<OnlineBookItem>()
         val failures = LinkedHashSet<String>()
         val respondedProviders = HashSet<Int>()
+        val diagnostics = mutableListOf<SourceDiagnostic>()
         val lastSent = AtomicInteger(-1)
         val lock = Any()
 
-        val jobs = activeTasks.flatMap { (index, provider, probes) ->
-            probes.map { probe ->
+        val jobs = activeTasks.flatMap { task ->
+            val index = task.index
+            val provider = task.provider
+            task.probes.map { probe ->
                 launch {
+                    val startedAt = System.currentTimeMillis()
                     var items: List<OnlineBookItem> = emptyList()
                     var failed = false
                     try {
@@ -425,9 +459,19 @@ class SearchManager(
                         markProviderDown(provider)
                         Log.w(TAG, "${provider.displayName} failed: ${e.message}")
                     }
+                    val elapsed = System.currentTimeMillis() - startedAt
 
                     val snapshot = synchronized(lock) {
                         if (items.isNotEmpty()) merged.addAll(items)
+                        diagnostics.add(
+                            SourceDiagnostic(
+                                source = provider.displayName,
+                                probes = probe,
+                                resultCount = items.size,
+                                elapsedMs = elapsed,
+                                failed = failed
+                            )
+                        )
                         if (failed) {
                             failures.add(provider.displayName)
                         } else {
@@ -441,7 +485,8 @@ class SearchManager(
                             done = false,
                             failedSources = failures.toList(),
                             completedSources = completedProviders,
-                            totalSources = totalSources
+                            totalSources = totalSources,
+                            diagnostics = aggregateDiagnostics(diagnostics)
                         )
                     }
                     if (snapshot.completedSources > lastSent.get()) {
@@ -468,6 +513,7 @@ class SearchManager(
         val anyResponded = synchronized(lock) { respondedProviders.isNotEmpty() }
         val completed = synchronized(lock) { completedProviders }
         val nothingReturned = synchronized(lock) { merged.isEmpty() }
+        val finalDiagnostics = synchronized(lock) { aggregateDiagnostics(diagnostics) }
         // Chỉ coi là lỗi mạng khi KHÔNG nguồn nào trả lời. Một nguồn chết lẻ
         // (ví dụ Gutendex timeout) đi kèm 0 kết quả vẫn là "không có sách phù
         // hợp", không phải "không tải được kết quả".
@@ -498,10 +544,15 @@ class SearchManager(
                 failedSources = finalFailures,
                 completedSources = completed,
                 totalSources = totalSources,
-                error = error
+                error = error,
+                diagnostics = finalDiagnostics
             )
         )
     }
+
+    /** Gom các dòng chẩn đoán theo nguồn (một nguồn có thể chạy 2 probe). */
+    private fun aggregateDiagnostics(entries: List<SourceDiagnostic>): List<SourceDiagnostic> =
+        SearchDiagnostics.aggregate(entries)
 
     /**
      * Gộp kết quả truy vấn gốc và truy vấn AI. Xếp hạng theo truy vấn tốt nhất
@@ -512,17 +563,7 @@ class SearchManager(
         primary: List<OnlineBookItem>,
         secondary: List<OnlineBookItem>,
         limit: Int = MAX_RESULTS
-    ): List<OnlineBookItem> {
-        if (primary.isEmpty() && secondary.isEmpty()) return emptyList()
-        val merged = mergeDuplicates(primary + secondary)
-        val cleanedQueries = queries.map { it.trim() }.filter { it.isNotBlank() }.distinct()
-        val ranked = SearchRelevance.rankMulti(cleanedQueries, merged, limit)
-        return if (ranked.isNotEmpty()) {
-            ranked
-        } else {
-            merged.filterNot { SearchRelevance.isJunk(it) }.take(limit)
-        }
-    }
+    ): List<OnlineBookItem> = RankingEngine.rankMulti(queries, primary, secondary, limit)
 
     internal fun deduplicateAndRank(query: String, items: List<OnlineBookItem>): List<OnlineBookItem> {
         val merged = mergeDuplicates(items)
@@ -535,136 +576,16 @@ class SearchManager(
         }
     }
 
-    private fun displayRank(plan: SearchQueryPlan, items: List<OnlineBookItem>): List<OnlineBookItem> {
-        val merged = mergeDuplicates(items)
-        if (merged.isEmpty()) return emptyList()
-        val ranked = if (plan.isGenre) {
-            SearchRelevance.rankTopic(merged, MAX_RESULTS)
-        } else {
-            SearchRelevance.rank(plan.raw, merged, MAX_RESULTS)
-        }
-        // Nếu chưa nguồn nào có tựa khớp, vẫn hiển thị kết quả đã lọc rác để
-        // người dùng thấy tiến trình thay vì màn hình trống trong lúc chờ.
-        return if (ranked.isNotEmpty()) {
-            ranked
-        } else {
-            merged.filterNot { SearchRelevance.isJunk(it) }.take(MAX_RESULTS)
-        }
-    }
+    private fun displayRank(plan: SearchQueryPlan, items: List<OnlineBookItem>): List<OnlineBookItem> =
+        RankingEngine.rank(plan, items, MAX_RESULTS)
 
     /**
      * Gộp trùng theo ISBN/ID kho (Gutenberg, IA, Wikisource) và theo
      * canonical(title) + canonical(author). Khi gộp, giữ bản có link tải trực
      * tiếp/EPUB tốt nhất và ghi lại danh sách nguồn đã tìm thấy.
      */
-    internal fun mergeDuplicates(items: List<OnlineBookItem>): List<OnlineBookItem> {
-        if (items.size <= 1) return items
-
-        val parent = IntArray(items.size) { it }
-        fun find(x: Int): Int {
-            var root = x
-            while (parent[root] != root) {
-                parent[root] = parent[parent[root]]
-                root = parent[root]
-            }
-            return root
-        }
-        fun union(a: Int, b: Int) {
-            val ra = find(a)
-            val rb = find(b)
-            if (ra != rb) parent[rb] = ra
-        }
-
-        val keyOwner = HashMap<String, Int>(items.size * 4)
-        items.forEachIndexed { index, item ->
-            for (key in dedupeKeys(item)) {
-                val owner = keyOwner[key]
-                if (owner == null) keyOwner[key] = index else union(index, owner)
-            }
-        }
-
-        val groups = LinkedHashMap<Int, MutableList<Int>>()
-        items.indices.forEach { index ->
-            groups.getOrPut(find(index)) { mutableListOf() }.add(index)
-        }
-
-        return groups.values.map { indices ->
-            if (indices.size == 1) items[indices.first()]
-            else mergeGroup(indices.map { items[it] })
-        }
-    }
-
-    private fun dedupeKeys(item: OnlineBookItem): List<String> {
-        val keys = ArrayList<String>(5)
-        item.archiveId?.trim()?.takeIf { it.isNotBlank() }?.let {
-            keys.add("ia:${it.lowercase(Locale.ROOT)}")
-        }
-        item.gutenbergId?.trim()?.takeIf { it.isNotBlank() }?.let {
-            keys.add("pg:${it.trimStart('0').ifBlank { "0" }}")
-        }
-        item.wikisourceTitle?.trim()?.takeIf { it.isNotBlank() }?.let {
-            val canonical = SearchRelevance.canonicalTitle(it)
-            val author = SearchRelevance.canonicalAuthor(item.authors.firstOrNull())
-            if (canonical.isNotBlank()) {
-                keys.add(if (author.isNotBlank()) "ws:$canonical|$author" else "ws:$canonical")
-            }
-        }
-        ISBN_REGEX.find(item.id)?.groupValues?.getOrNull(1)?.let { isbn ->
-            if (isbn.isNotBlank()) keys.add("isbn:$isbn")
-        }
-        if (item.id.isNotBlank()) keys.add("id:${item.id.trim()}")
-
-        val title = SearchRelevance.canonicalTitle(item.title)
-        if (title.isNotBlank()) {
-            val author = SearchRelevance.canonicalAuthor(item.authors.firstOrNull())
-            keys.add(if (author.isNotBlank()) "ta:$title|$author" else "t:$title")
-        }
-        return keys
-    }
-
-    private fun mergeGroup(group: List<OnlineBookItem>): OnlineBookItem {
-        val best = group.maxWithOrNull(
-            compareBy<OnlineBookItem> {
-                when {
-                    !it.downloadUrl.isNullOrBlank() -> 4
-                    it.isDownloadable -> 3
-                    !it.webUrl.isNullOrBlank() -> 1
-                    else -> 0
-                }
-            }
-                .thenBy { if (it.format.equals("EPUB", ignoreCase = true)) 2 else 1 }
-                .thenBy { if (!it.thumbnailUrl.isNullOrBlank()) 1 else 0 }
-                .thenBy { SearchRelevance.sourceTrust(it.source) }
-        ) ?: group.first()
-
-        val authors = group
-            .flatMap { it.authors }
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-            .distinctBy { SearchRelevance.canonicalAuthor(it) }
-        val sourceLabels = group
-            .map { it.sourceDisplayName.ifBlank { it.source } }
-            .filter { it.isNotBlank() }
-            .distinct()
-
-        fun <T : Any> firstPresent(selector: (OnlineBookItem) -> T?): T? =
-            group.firstNotNullOfOrNull { selector(it) }
-
-        return best.copy(
-            authors = authors,
-            thumbnailUrl = best.thumbnailUrl ?: firstPresent { it.thumbnailUrl },
-            webUrl = best.webUrl ?: firstPresent { it.webUrl },
-            downloadUrl = best.downloadUrl ?: firstPresent { it.downloadUrl },
-            language = best.language.ifBlank {
-                firstPresent { it.language.takeIf(String::isNotBlank) } ?: ""
-            },
-            archiveId = best.archiveId ?: firstPresent { it.archiveId },
-            gutenbergId = best.gutenbergId ?: firstPresent { it.gutenbergId },
-            wikisourceTitle = best.wikisourceTitle ?: firstPresent { it.wikisourceTitle },
-            sourceDisplayName = sourceLabels.take(3).joinToString(" · ")
-                .ifBlank { best.sourceDisplayName }
-        )
-    }
+    internal fun mergeDuplicates(items: List<OnlineBookItem>): List<OnlineBookItem> =
+        WorkClusterer.merge(items)
 
     private fun decode(raw: String): List<OnlineBookItem> = try {
         json.decodeFromString(ListSerializer(OnlineBookItem.serializer()), raw)

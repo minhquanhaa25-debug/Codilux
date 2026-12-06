@@ -145,14 +145,111 @@ object FtsStore {
 }
 
 @Serializable
+enum class OnlineSource(val displayName: String) {
+    OPEN_LIBRARY("Open Library"),
+    PROJECT_GUTENBERG("Project Gutenberg"),
+    INTERNET_ARCHIVE("Internet Archive"),
+    WIKISOURCE("Wikisource"),
+    STANDARD_EBOOKS("Standard Ebooks"),
+    OPENSTAX("OpenStax"),
+    GOOGLE_BOOKS("Google Books"),
+    ANILIST("AniList"),
+    NCBI_BOOKSHELF("NCBI Bookshelf"),
+    WIKIBOOKS("Wikibooks"),
+    OPEN_TEXTBOOK_LIBRARY("Open Textbook Library"),
+    OPDS("OPDS Catalog"),
+    WEB_SCRAPER("Web tiếng Việt")
+}
+
+@Serializable
 data class OnlineBookItem(
+    val id: String = "",
     val title: String,
     val authors: List<String> = emptyList(),
     val thumbnailUrl: String? = null,
     val webUrl: String? = null,
+    val downloadUrl: String? = null,
+    val format: String = "EPUB",
+    val source: String = "INTERNET_ARCHIVE",
+    val sourceDisplayName: String = "Internet Archive",
+    val language: String = "",
     val archiveId: String? = null,
-    val ebookAccess: String = ""
-)
+    val gutenbergId: String? = null,
+    val wikisourceTitle: String? = null,
+    /** Quyền truy cập thật của bản ghi; xem [OnlineAccess]. */
+    val ebookAccess: String = OnlineAccess.UNKNOWN,
+    /** Giấy phép của nội dung khi biết (CC BY, CC BY-SA, PD…); rỗng = chưa rõ. */
+    val license: String = "",
+    /** Provider báo vì sao khớp: "title" | "author" | "subject" | rỗng. */
+    val matchedBy: String = "",
+    /** Tên khác của cùng tác phẩm (romaji/native của manga, tên bản dịch…). */
+    val altTitles: List<String> = emptyList(),
+    /** Số chương theo metadata (không phải tệp chương trong app). */
+    val chapterCount: Int? = null,
+    /** Trạng thái phát hành theo nguồn, ví dụ RELEASING / FINISHED. */
+    val publicationStatus: String = "",
+    /** Trang đọc chính thức (MangaPlus/VIZ/Webtoon…) nếu nguồn cung cấp. */
+    val officialUrl: String? = null,
+    /** Quốc gia xuất bản (ISO-3166 alpha-2) khi metadata có. */
+    val publicationCountry: String = ""
+) {
+    val isDownloadable: Boolean
+        get() = OnlineAccess.allowsDownload(ebookAccess) &&
+                (!downloadUrl.isNullOrBlank() ||
+                    !archiveId.isNullOrBlank() ||
+                    !gutenbergId.isNullOrBlank() ||
+                    !wikisourceTitle.isNullOrBlank())
+
+    /** Có bản đọc hợp pháp trong app (tải hoặc mở EPUB/PDF trực tiếp). */
+    val canReadInApp: Boolean
+        get() = isDownloadable
+
+    val isBorrowable: Boolean
+        get() = ebookAccess == OnlineAccess.BORROW
+}
+
+/** Trạng thái quyền truy cập — không được suy diễn "miễn phí" từ metadata. */
+object OnlineAccess {
+    /** Toàn văn miễn phí, tải/đọc được ngay. */
+    const val PUBLIC = "public"
+
+    /** Open access có giấy phép rõ ràng (CC BY…). */
+    const val OPEN = "open"
+
+    /** Phải mượn qua thư viện (Internet Archive lending…). */
+    const val BORROW = "borrow"
+
+    /** Chỉ xem trước một phần. */
+    const val PREVIEW = "preview"
+
+    /** Chỉ có metadata, không có bản đọc. */
+    const val METADATA = "metadata"
+
+    /** Chỉ mở được trang nguồn, không có file. */
+    const val EXTERNAL = "external"
+
+    /** Có bản đọc nhưng bị hạn chế/quyền không rõ. */
+    const val RESTRICTED = "restricted"
+
+    /** Chưa xác minh. */
+    const val UNKNOWN = "unknown"
+
+    fun allowsDownload(access: String): Boolean = when (access) {
+        PUBLIC, OPEN -> true
+        else -> false
+    }
+
+    fun label(access: String): String = when (access) {
+        PUBLIC -> "Toàn văn"
+        OPEN -> "Open access"
+        BORROW -> "Mượn"
+        PREVIEW -> "Xem trước"
+        METADATA -> "Metadata"
+        EXTERNAL -> "Trang nguồn"
+        RESTRICTED -> "Hạn chế"
+        else -> ""
+    }
+}
 
 /**
  * Định dạng sách app đọc được.
@@ -167,13 +264,15 @@ enum class BookFormat(val extension: String, val supported: Boolean = true) {
     FB2("fb2"),
     TXT("txt"),
     MOBI("mobi", supported = false),
-    AZW3("azw3", supported = false);
+    AZW3("azw3", supported = false),
+    CBR("cbr", supported = false);
 
     companion object {
         fun fromFileName(name: String): BookFormat? = when {
             name.endsWith(".epub", ignoreCase = true) -> EPUB
             name.endsWith(".pdf", ignoreCase = true) -> PDF
             name.endsWith(".cbz", ignoreCase = true) -> CBZ
+            name.endsWith(".cbr", ignoreCase = true) -> CBR
             name.endsWith(".fb2", ignoreCase = true) -> FB2
             name.endsWith(".txt", ignoreCase = true) -> TXT
             name.endsWith(".mobi", ignoreCase = true) -> MOBI

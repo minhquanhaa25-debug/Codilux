@@ -18,6 +18,11 @@ litertlm = "0.19.1"
 readium = "3.4.0"
 navigation = "2.10.2"
 jsoup = "1.18.3"
+junit = "4.13.2"
+mockwebserver = "5.0.0-alpha.14"
+androidxTestExtJunit = "1.2.1"
+androidxTestRunner = "1.6.2"
+androidxTestCore = "1.6.1"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -50,6 +55,13 @@ readium-navigator = { module = "org.readium.kotlin-toolkit:readium-navigator", v
 readium-opds = { module = "org.readium.kotlin-toolkit:readium-opds", version.ref = "readium" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
+junit = { module = "junit:junit", version.ref = "junit" }
+mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "mockwebserver" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+androidx-room-testing = { module = "androidx.room:room-testing", version.ref = "room" }
+androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExtJunit" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
+androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

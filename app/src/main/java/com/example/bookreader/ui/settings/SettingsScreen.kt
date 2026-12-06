@@ -537,9 +537,11 @@ fun SettingsRoute(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Khám phá quét song song 8 nguồn: Google Books, Project Gutenberg, " +
-                    "Open Library, Standard Ebooks, Internet Archive, Wikisource (VI + EN) " +
-                    "và OpenStax. Nguồn nào có dữ liệu trước sẽ hiện trước; " +
+                "Khám phá quét song song 11 nguồn: Open Library, Project Gutenberg, " +
+                    "Internet Archive, Wikisource (VI + EN), Standard Ebooks, OpenStax, " +
+                    "AniList (manga metadata), Google Books, NCBI Bookshelf, Wikibooks (EN + VI) " +
+                    "và Open Textbook Library (Google Books chỉ bật khi có API key). " +
+                    "Nguồn nào có dữ liệu trước sẽ hiện trước; " +
                     "kết quả được nhớ đệm để bấm lại là hiện tức thì.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

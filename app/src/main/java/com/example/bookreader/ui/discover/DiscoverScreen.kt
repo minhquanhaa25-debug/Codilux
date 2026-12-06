@@ -75,9 +75,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.bookreader.AppContainer
 import com.example.bookreader.data.BookEntity
+import com.example.bookreader.data.OnlineAccess
 import com.example.bookreader.data.OnlineBookItem
+import com.example.bookreader.data.OnlineSource
 import com.example.bookreader.search.GenreCatalog
 import com.example.bookreader.search.SearchSnapshot
+import com.example.bookreader.search.engine.SearchDiagnostics
 import com.example.bookreader.ui.BookCover
 import com.example.bookreader.ui.components.BookSearchField
 import com.example.bookreader.ui.pressScale
@@ -268,6 +271,11 @@ private fun DiscoverScreen(
                             EmptyOnline(
                                 query = state.query,
                                 filtersActive = filtersActive,
+                                reason = SearchDiagnostics.zeroResultReason(
+                                    failedSources = snapshot.failedSources,
+                                    completedSources = snapshot.completedSources,
+                                    totalSources = snapshot.totalSources
+                                ),
                                 onClearFilters = {
                                     viewModel.setSourceFilter(null)
                                     viewModel.setLanguageFilter(null)
@@ -300,12 +308,18 @@ private fun DiscoverScreen(
                             }
                         ) { item ->
                             Box(Modifier.animateItem()) {
-                                DiscoverRow(
-                                    item = item,
-                                    onDownload = { viewModel.download(item) },
-                                    onReadOnline = { viewModel.readOnline(item) },
-                                    onWeb = { onOpenWeb(item) }
-                                )
+                                if (item.source == OnlineSource.ANILIST.name ||
+                                    item.publicationStatus.isNotBlank()
+                                ) {
+                                    MangaRow(item = item, onWeb = { onOpenWeb(item) })
+                                } else {
+                                    DiscoverRow(
+                                        item = item,
+                                        onDownload = { viewModel.download(item) },
+                                        onReadOnline = { viewModel.readOnline(item) },
+                                        onWeb = { onOpenWeb(item) }
+                                    )
+                                }
                             }
                         }
                         if (filtered.size > visibleCount) {
@@ -371,7 +385,7 @@ private fun DiscoverHeader(
                 when {
                     queryActive && searching -> "Đang tìm ở ${sourceCount.coerceAtLeast(1)} nguồn..."
                     queryActive -> "$resultCount bản từ ${sourceCount.coerceAtLeast(1)} nguồn sách mở"
-                    else -> "$sourceCount nguồn: Gutenberg, Open Library, Google Books..."
+                    else -> "$sourceCount nguồn: Open Library, Gutenberg, Internet Archive, Wikisource, Standard Ebooks, OpenStax, Google Books"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -544,8 +558,10 @@ private fun FilterRow(
             modifier = Modifier.weight(1f)
         )
         FilterMenu(
-            label = formatFilter ?: "EPUB + PDF",
-            options = listOf("EPUB", "PDF"),
+            label = formatFilter ?: "Mọi định dạng",
+            options = listOf(
+                "EPUB", "PDF", "Manga", "Manhwa", "Manhua", "Light novel", "HTML"
+            ),
             selected = formatFilter,
             onSelect = { onFormat(it) },
             onClear = { onFormat(null) },
@@ -697,7 +713,8 @@ private fun ExploreHint() {
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            "Tìm sách miễn phí trên 7 kho sách mở",
+            "Tìm sách miễn phí trên " +
+                "${DiscoverFilters.SourceOptions.count { it.value != null }} kho sách mở",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground
         )
@@ -1057,6 +1074,122 @@ private fun LocalRow(book: BookEntity, onClick: () -> Unit) {
 }
 
 @Composable
+private fun MangaRow(
+    item: OnlineBookItem,
+    onWeb: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
+    val openSource = {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onWeb()
+    }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(bounded = true),
+                onClick = openSource
+            )
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BookCover(
+            imagePath = item.thumbnailUrl,
+            title = item.title,
+            author = item.authors.firstOrNull(),
+            compact = true,
+            modifier = Modifier.width(56.dp).height(84.dp).clip(RoundedCornerShape(5.dp))
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                item.title,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            // Romaji + native title (AniList provides up to three names).
+            if (item.altTitles.isNotEmpty()) {
+                Text(
+                    item.altTitles.take(2).joinToString(" · "),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (item.authors.isNotEmpty()) {
+                Text(
+                    item.authors.joinToString(", "),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(5.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Badge(OnlineAccess.label(item.ebookAccess))
+                Badge(item.format)
+                item.chapterCount?.let { Badge("$it chương") }
+                val status = publicationStatusLabel(item.publicationStatus)
+                if (status.isNotBlank()) Badge(status)
+                if (item.publicationCountry.isNotBlank()) Badge(item.publicationCountry)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .clickable(onClick = openSource)
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    if (item.officialUrl.isNullOrBlank()) "AniList" else "Nguồn chính thức",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            // No download button: manga chapters are never hosted by the app.
+            Text(
+                "Không tải chương",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+    }
+    HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+private fun publicationStatusLabel(raw: String): String = when (raw.trim().uppercase()) {
+    "RELEASING" -> "Đang phát hành"
+    "FINISHED" -> "Hoàn thành"
+    "HIATUS" -> "Tạm dừng"
+    "CANCELLED" -> "Đã hủy"
+    "NOT_YET_RELEASED" -> "Chưa phát hành"
+    else -> raw
+}
+
+@Composable
 private fun DiscoverRow(
     item: OnlineBookItem,
     onDownload: () -> Unit,
@@ -1070,6 +1203,7 @@ private fun DiscoverRow(
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (downloadable) onDownload() else onWeb()
     }
+    val accessLabel = OnlineAccess.label(item.ebookAccess)
 
     Row(
         Modifier
@@ -1112,6 +1246,9 @@ private fun DiscoverRow(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (accessLabel.isNotBlank()) {
+                    Badge(accessLabel)
+                }
                 Badge(
                     text = item.sourceDisplayName,
                     modifier = Modifier.weight(1f, fill = false)
@@ -1193,6 +1330,7 @@ private fun languageLabel(raw: String): String {
 private fun EmptyOnline(
     query: String,
     filtersActive: Boolean,
+    reason: String?,
     onClearFilters: () -> Unit,
     onRetry: () -> Unit
 ) {
@@ -1208,17 +1346,18 @@ private fun EmptyOnline(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            "Chưa có bản miễn phí cho “$query”",
+            "Không tìm thấy kết quả cho “$query”",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            if (filtersActive) {
+            reason ?: if (filtersActive) {
                 "Thử bỏ bộ lọc nguồn/ngôn ngữ, hoặc dùng tên tác giả / từ khóa tiếng Anh."
             } else {
-                "Thử tên tác giả, từ khóa tiếng Anh, hoặc một tựa sách khác."
+                "Không nguồn nào có bản phù hợp. Thử tên tác giả, từ khóa tiếng Anh, " +
+                    "hoặc một tựa sách khác."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

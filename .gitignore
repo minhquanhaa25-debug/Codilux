@@ -1,0 +1,12 @@
+﻿.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+*.log
+.idea/
+*.iml
+
+# Personal / internal docs
+.agents/
+benchmark-results/

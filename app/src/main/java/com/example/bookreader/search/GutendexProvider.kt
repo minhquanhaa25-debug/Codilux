@@ -1,6 +1,7 @@
 package com.example.bookreader.search
 
 import android.util.Log
+import com.example.bookreader.data.OnlineAccess
 import com.example.bookreader.data.OnlineBookItem
 import com.example.bookreader.data.OnlineSource
 import kotlinx.coroutines.CancellationException
@@ -134,7 +135,9 @@ class GutendexProvider(
             sourceDisplayName = OnlineSource.PROJECT_GUTENBERG.displayName,
             language = book.languages.firstOrNull { it.isNotBlank() }.orEmpty(),
             gutenbergId = book.id.toString(),
-            ebookAccess = "public"
+            ebookAccess = OnlineAccess.PUBLIC,
+            license = "PD",
+            matchedBy = "title"
         )
     }
 

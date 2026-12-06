@@ -103,6 +103,10 @@ class LibraryViewModel(
                 )
             }
         }
+        // Đánh chỉ mục FTS5 bù cho sách đã nhập trước bản 1.6.0.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { container.fullTextIndex.backfill(container.bookDao.getAllBooks()) }
+        }
     }
 
     /** Truy vấn lọc sách trong máy (không dấu) — dựng lại kệ gỗ. */
@@ -236,7 +240,7 @@ class LibraryViewModel(
                     importCandidates = found,
                     importSelected = found.map { candidate -> candidate.documentId }.toSet(),
                     error = if (found.isEmpty()) {
-                        "Không tìm thấy sách nào (EPUB, PDF, CBZ, FB2, TXT) trong thư mục này."
+                        "Không tìm thấy sách nào (EPUB, PDF, CBZ, FB2, TXT, MOBI, AZW3) trong thư mục này."
                     } else {
                         null
                     }

@@ -3,6 +3,8 @@ package com.example.bookreader.search
 import com.example.bookreader.data.BookEntity
 import com.example.bookreader.data.OnlineBookItem
 import com.example.bookreader.data.TextNormalizer
+import com.example.bookreader.search.engine.QueryNormalizer
+import com.example.bookreader.search.vi.VietnameseWorkIndex
 import java.util.Locale
 import kotlin.math.abs
 
@@ -44,6 +46,17 @@ object SearchRelevance {
         "cua", "by", "va", "and", "or", "of", "the", "a", "an",
         "nxb", "online", "ebook", "epub", "pdf", "audio", "full"
     )
+
+    /**
+     * Các tên khác của cùng tác phẩm cho một cụm tựa đã chuẩn hoá (cả hai
+     * chiều), ví dụ "Đồi gió hú" ↔ "Wuthering Heights". Dùng trong provider
+     * để không loại bản dịch có tiêu đề khác ngôn ngữ khi lọc.
+     * Nguồn dữ liệu là [VietnameseWorkIndex] (chỉ mục tác phẩm Việt + bản dịch).
+     */
+    internal fun queryAliasPhrases(phrase: String): List<String> {
+        if (phrase.isBlank()) return emptyList()
+        return VietnameseWorkIndex.aliasesFor(phrase)
+    }
 
     /** Từ gợi ý ngôn ngữ Việt khi truy vấn không còn dấu. */
     private val VIETNAMESE_HINTS = setOf(
@@ -168,6 +181,17 @@ object SearchRelevance {
         limit: Int = 40
     ): List<OnlineBookItem> {
         if (items.isEmpty()) return emptyList()
+        // ISBN queries usually do not appear in titles; match catalogue ids.
+        val isbn = queries.asSequence()
+            .mapNotNull { QueryNormalizer.detectIsbn(it) }
+            .firstOrNull()
+        if (isbn != null) {
+            val digits = isbn.replace("-", "")
+            return items.filter { item ->
+                val haystack = "${item.id} ${item.title}".replace("-", "")
+                haystack.contains(digits)
+            }.take(limit)
+        }
         val parsedQueries = queries
             .map { it.trim() }
             .filter { it.isNotBlank() }
@@ -318,6 +342,10 @@ object SearchRelevance {
         "GOOGLE_BOOKS" -> 4.0
         "INTERNET_ARCHIVE" -> 3.0
         "WIKISOURCE" -> 2.0
+        "NCBI_BOOKSHELF" -> 5.0
+        "OPEN_TEXTBOOK_LIBRARY" -> 5.0
+        "WIKIBOOKS" -> 3.0
+        "ANILIST" -> 2.0
         else -> 1.0
     }
 
@@ -359,12 +387,21 @@ object SearchRelevance {
             parsed.titleTokens.size >= 2 &&
             coverage(parsed.titleTokens, authorNorm) >= 0.8
 
-        val titleStrong = phraseMatch || titleCoverage >= 0.7
+        // Bản dịch/tên khác của cùng tác phẩm (ví dụ "Đồi gió hú" ↔ "Wuthering
+        // Heights"): giữ kết quả này với điểm thấp hơn bản trùng tiêu đề.
+        val aliasMatch = VietnameseWorkIndex.aliasesFor(phrase).any { alias ->
+            val aliasNorm = clean(alias)
+            aliasNorm.isNotBlank() &&
+                (aliasNorm == titleNorm || " $titleNorm ".contains(" $aliasNorm "))
+        }
+
+        val titleStrong = phraseMatch || titleCoverage >= 0.7 || aliasMatch
         if (!titleStrong && !authorOnlyQuery) return null
 
         var score = titleCoverage * 140.0 + authorCoverage * 80.0
         if (phraseMatch) score += 120.0
         if (exact) score += 260.0 else if (prefix) score += 80.0
+        if (aliasMatch) score += 90.0
         if (parsed.hasAuthor && authorCoverage >= 0.99) score += 60.0
         if (authorOnlyQuery) score += 140.0 + authorCoverage * 30.0
         if (item.isDownloadable) score += 22.0

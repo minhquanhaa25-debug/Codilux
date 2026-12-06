@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.webkit.WebView
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -24,12 +25,14 @@ import com.example.bookreader.BookReaderApp
 import com.example.bookreader.R
 import com.example.bookreader.data.ReadingProgressStore
 import com.example.bookreader.ui.theme.BookReaderTheme
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import org.json.JSONTokener
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.pager.R2ViewPager
@@ -56,6 +59,14 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
      * pager không bao giờ nhận được.
      */
     private val chromeVisible = MutableStateFlow(false)
+
+    /** Sách nói chạy nền trong lúc đọc; trạng thái đẩy xuống Compose overlay. */
+    private var tts: TtsController? = null
+    private val ttsState = MutableStateFlow(TtsState())
+    private var ttsCollector: Job? = null
+
+    /** Vùng thanh nghe sách (px) do Compose báo lên; xem AppleBooksCardSlideLayout. */
+    private var ttsBarBounds: android.graphics.Rect? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         bookId = requireArguments().getString(ARG_BOOK_ID) ?: ""
@@ -91,6 +102,10 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
         }
         root.addView(navigatorContainer)
         root.probeTapTarget = { x, y, onResult -> probeTapTarget(x, y, onResult) }
+        root.composeTapTarget = { x, y ->
+            ttsState.value.status != TtsStatus.IDLE &&
+                ttsBarBounds?.contains(x.toInt(), y.toInt()) == true
+        }
         root.onTap = { if (chromeVisible.value) chromeVisible.value = false }
         root.onLongPressBlank = { chromeVisible.value = true }
         slideLayout = root
@@ -124,9 +139,12 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                 .findFragmentByTag(TAG) as? EpubNavigatorFragment ?: return@post
             val publication = ReaderRepository.get(bookId) ?: return@post
 
+            setupTts()
+
             overlay.setContent {
                 BookReaderTheme {
                     val chrome by chromeVisible.collectAsState()
+                    val speech by ttsState.collectAsState()
                     LaunchedEffect(chrome) {
                         slideLayout?.chromeVisible = chrome
                     }
@@ -141,7 +159,21 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                         onReadingBackground = { color ->
                             slideLayout?.setBackgroundColor(color)
                         },
-                        fetchPassage = { callback -> readVisiblePassage(callback) }
+                        fetchPassage = { callback -> readVisiblePassage(callback) },
+                        ttsState = speech,
+                        onTtsStart = { startListening() },
+                        onTtsToggle = { toggleListening() },
+                        onTtsStop = { stopListening() },
+                        onTtsSpeed = { cycleTtsSpeed() },
+                        onTtsLang = { lang -> tts?.setLang(lang) },
+                        onTtsBarBounds = { bounds ->
+                            ttsBarBounds = android.graphics.Rect(
+                                bounds.left.toInt(),
+                                bounds.top.toInt(),
+                                bounds.right.toInt(),
+                                bounds.bottom.toInt()
+                            )
+                        }
                     )
                 }
             }
@@ -196,6 +228,8 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
             if (pager === configuredPager) return
             configuredPager = pager
             attachPageTransformer(pager)
+            // Đổi theme/cỡ chữ tạo WebView mới: phải chèn lại guard CSS.
+            injectReadingStyleGuard()
         }
 
         attachPager()
@@ -378,6 +412,8 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
     }
 
     override fun onPause() {
+        // TTS không chạy foreground service: rời app thì dừng đọc, quay lại bấm tiếp.
+        tts?.pause()
         saveReadingLocation()
         super.onPause()
     }
@@ -434,6 +470,11 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                 observer.removeOnGlobalLayoutListener(watcher)
             }
         }
+        ttsCollector?.cancel()
+        ttsCollector = null
+        tts?.shutdown()
+        tts = null
+        ttsState.value = TtsState()
         pagerWatcher = null
         navigatorRoot = null
         configuredPager = null
@@ -511,6 +552,125 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
         }
     }
 
+    /**
+     * Khởi tạo engine TTS một lần cho mỗi view. Engine của vài hãng (vivo/iQOO)
+     * nạp giọng đọc bất đồng bộ nên text gửi sớm được xếp hàng trong controller.
+     */
+    private fun setupTts() {
+        ttsCollector?.cancel()
+        tts?.shutdown()
+        val controller = TtsController(requireContext(), viewLifecycleOwner.lifecycleScope)
+        controller.onChapterFinished = { view?.post { playNextChapter() } }
+        controller.onError = { message ->
+            view?.post {
+                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+            }
+        }
+        tts = controller
+        ttsCollector = viewLifecycleOwner.lifecycleScope.launch {
+            controller.state.collect { ttsState.value = it }
+        }
+    }
+
+    internal fun startListening() {
+        val controller = tts ?: return
+        readChapterForSpeech(attempt = 0) { text, chapter ->
+            if (text.isBlank()) {
+                Toast.makeText(requireContext(), "Trang này không có chữ để đọc.", Toast.LENGTH_SHORT).show()
+            } else {
+                controller.play(text, chapter)
+            }
+        }
+    }
+
+    internal fun toggleListening() {
+        val controller = tts ?: return
+        when (controller.state.value.status) {
+            TtsStatus.PLAYING -> controller.pause()
+            TtsStatus.PAUSED -> controller.resume()
+            TtsStatus.IDLE, TtsStatus.PREPARING -> startListening()
+        }
+    }
+
+    internal fun stopListening() {
+        tts?.stop()
+    }
+
+    internal fun cycleTtsSpeed() {
+        val controller = tts ?: return
+        val current = controller.state.value.speed
+        val presets = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+        val next = presets.firstOrNull { it > current + 0.01f } ?: presets.first()
+        controller.setSpeed(next)
+    }
+
+    /**
+     * Lấy toàn bộ chữ của chương đang mở (innerText của WebView hiện tại).
+     * Readium phân trang bằng CSS columns nên innerText trả cả chương — đúng ý
+     * "nghe cả chương" thay vì đọc nhỏ giọt từng trang.
+     */
+    private fun readChapterForSpeech(attempt: Int, onText: (String, String) -> Unit) {
+        val root = view
+        if (root == null) {
+            onText("", "")
+            return
+        }
+        val web = findWebViews(root).firstOrNull {
+            it.isShown && it.width > 0 && it.height > 0
+        }
+        if (web == null) {
+            if (attempt >= 8) {
+                onText("", "")
+            } else {
+                view?.postDelayed({ readChapterForSpeech(attempt + 1, onText) }, 300L)
+            }
+            return
+        }
+        val navigator = childFragmentManager
+            .findFragmentByTag(TAG) as? EpubNavigatorFragment
+        val chapter = navigator?.currentLocator?.value?.title?.takeIf { it.isNotBlank() }
+            ?: ReaderRepository.get(bookId)?.metadata?.title.orEmpty()
+
+        web.evaluateJavascript(CHAPTER_TEXT_SCRIPT) { result ->
+            val text = runCatching {
+                JSONTokener(result).nextValue() as? String
+            }.getOrNull().orEmpty()
+            onText(text.trim(), chapter)
+        }
+    }
+
+    /** Hết chương: sang reading-order kế tiếp rồi đọc tiếp, hết sách thì dừng. */
+    private fun playNextChapter() {
+        val controller = tts ?: return
+        val navigator = childFragmentManager
+            .findFragmentByTag(TAG) as? EpubNavigatorFragment
+        val publication = ReaderRepository.get(bookId)
+        if (navigator == null || publication == null) {
+            controller.stop()
+            return
+        }
+        val href = navigator.currentLocator.value.href.toString().substringBefore('#')
+        val index = publication.readingOrder.indexOfFirst {
+            it.href.toString().substringBefore('#') == href
+        }
+        val next = publication.readingOrder.getOrNull(index + 1)
+        if (next == null) {
+            controller.stop()
+            Toast.makeText(requireContext(), "Đã nghe hết cuốn sách.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        navigator.go(next, animated = false)
+        view?.postDelayed({
+            readChapterForSpeech(attempt = 0) { text, chapter ->
+                if (text.isBlank()) {
+                    playNextChapter()
+                } else {
+                    controller.play(text, chapter)
+                }
+            }
+        }, 700L)
+    }
+
     override fun onExternalLinkActivated(url: AbsoluteUrl) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url.toString())))
@@ -522,6 +682,19 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
         const val ARG_BOOK_ID = "book_id"
         const val ARG_LOCATOR_JSON = "locator_json"
         const val TAG = "EpubNavigatorFragment"
+
+        private val CHAPTER_TEXT_SCRIPT = """
+            (function() {
+              try {
+                var b = document.body;
+                var t = (b && (b.innerText || b.textContent)) || '';
+                t = t.replace(/\s+/g, ' ').trim();
+                return t.substring(0, 120000);
+              } catch (e) {
+                return '';
+              }
+            })()
+        """.trimIndent()
 
         fun newInstance(bookId: String, locatorJson: String? = null): EpubReaderFragment =
             EpubReaderFragment().apply {

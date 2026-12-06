@@ -1,6 +1,7 @@
 package com.example.bookreader.search
 
 import android.util.Log
+import com.example.bookreader.data.OnlineAccess
 import com.example.bookreader.data.OnlineBookItem
 import com.example.bookreader.data.OnlineSource
 import kotlinx.coroutines.CancellationException
@@ -106,7 +107,7 @@ class GoogleBooksProvider(
                 "fields",
                 "totalItems,items(id,volumeInfo/title,volumeInfo/authors," +
                     "volumeInfo/language,volumeInfo/infoLink,volumeInfo/imageLinks," +
-                    "accessInfo/pdf)"
+                    "accessInfo/pdf,accessInfo/epub)"
             )
         // Key tùy chọn từ Cài đặt — có key sẽ thoát giới hạn 429 (keyless).
         val key = keyProvider()?.takeIf { it.isNotBlank() }
@@ -156,22 +157,37 @@ class GoogleBooksProvider(
         if (title.isBlank()) return null
 
         val thumbnail = info.imageLinks?.thumbnail ?: info.imageLinks?.smallThumbnail
-        val pdfLink = volume.accessInfo?.pdf?.downloadLink
+        val access = volume.accessInfo
+        // Ưu tiên EPUB, rồi PDF; chỉ coi là "tải được" khi Google báo downloadLink.
+        val epubLink = access?.epub?.takeIf { it.isAvailable }?.downloadLink
             ?.takeIf { it.startsWith("http") }
+        val pdfLink = access?.pdf?.takeIf { it.isAvailable }?.downloadLink
+            ?.takeIf { it.startsWith("http") }
+        val download = epubLink ?: pdfLink
+        val format = when {
+            epubLink != null -> "EPUB"
+            pdfLink != null -> "PDF"
+            else -> "EPUB"
+        }
+        val web = info.infoLink?.takeIf { it.startsWith("http") }
+            ?: "https://books.google.com/books?q=${java.net.URLEncoder.encode(title, "UTF-8")}"
 
         return OnlineBookItem(
             id = "gb:${volume.id.ifBlank { title }}",
             title = title,
             authors = info.authors.filter { it.isNotBlank() },
             thumbnailUrl = thumbnail,
-            webUrl = info.infoLink?.takeIf { it.startsWith("http") }
-                ?: "https://books.google.com/books?q=${java.net.URLEncoder.encode(title, "UTF-8")}",
-            downloadUrl = pdfLink,
-            format = if (pdfLink != null) "PDF" else "EPUB",
+            webUrl = web,
+            downloadUrl = download,
+            format = format,
             source = OnlineSource.GOOGLE_BOOKS.name,
             sourceDisplayName = OnlineSource.GOOGLE_BOOKS.displayName,
             language = info.language ?: "",
-            ebookAccess = "public"
+            // filter=free-ebooks đã loại sách phải trả phí; nhưng "free" ở đây
+            // chỉ là Google Books miễn phí — nếu không có downloadLink thì chỉ
+            // xem trước, không được gán nhãn "toàn văn".
+            ebookAccess = if (download != null) OnlineAccess.PUBLIC else OnlineAccess.PREVIEW,
+            matchedBy = "title"
         )
     }
 }

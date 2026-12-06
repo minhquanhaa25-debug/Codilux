@@ -384,7 +384,13 @@ private fun LibraryHeader(
                 maxLines = 1
             )
         }
-        IconButton(onClick = onSearch) {
+        val searchInteraction = remember { MutableInteractionSource() }
+        val settingsInteraction = remember { MutableInteractionSource() }
+        IconButton(
+            onClick = onSearch,
+            interactionSource = searchInteraction,
+            modifier = Modifier.pressScale(searchInteraction, pressedScale = 0.93f)
+        ) {
             Icon(
                 Icons.Filled.Search,
                 contentDescription = "Tìm kiếm",
@@ -392,7 +398,11 @@ private fun LibraryHeader(
                 modifier = Modifier.size(21.dp)
             )
         }
-        IconButton(onClick = onSettings) {
+        IconButton(
+            onClick = onSettings,
+            interactionSource = settingsInteraction,
+            modifier = Modifier.pressScale(settingsInteraction, pressedScale = 0.93f)
+        ) {
             Icon(
                 Icons.Filled.Settings,
                 contentDescription = "Cài đặt",

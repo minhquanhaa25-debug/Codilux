@@ -1,5 +1,6 @@
 package com.example.bookreader.search
 
+import com.example.bookreader.data.OnlineAccess
 import com.example.bookreader.data.OnlineBookItem
 import com.example.bookreader.data.OnlineSource
 import org.junit.Assert.assertEquals
@@ -23,7 +24,8 @@ class SearchRelevanceTest {
         authors = authors,
         downloadUrl = if (downloadable) "https://example.org/book.epub" else null,
         source = source.name,
-        sourceDisplayName = source.displayName
+        sourceDisplayName = source.displayName,
+        ebookAccess = if (downloadable) OnlineAccess.PUBLIC else OnlineAccess.UNKNOWN
     )
 
     @Test

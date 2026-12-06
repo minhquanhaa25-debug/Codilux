@@ -1,0 +1,65 @@
+appId: com.example.bookreader
+---
+# 1. Mở app và kiểm tra hiển thị màn hình chính (Thư viện)
+- launchApp:
+    clearState: false
+    stopApp: false
+    permissions: {}
+- assertVisible: "Thư viện"
+- takeScreenshot: "01_home_library"
+
+# 2. Nhập từ khóa "Lão Hạc" vào thanh tìm kiếm nội bộ (SQLite FTS5)
+- tapOn: "Tìm trong thư viện"
+- inputText: "Lão Hạc"
+- waitForAnimationToEnd
+- takeScreenshot: "02_local_search_fts5"
+- eraseText: 20
+
+# Chuyển sang màn hình Khám phá (SQLite FTS5 + Online Catalog)
+- tapOn: "Tìm kiếm"
+- assertVisible: "Tên sách, tác giả hoặc thể loại..."
+- tapOn: "Tên sách, tác giả hoặc thể loại..."
+- inputText: "Lão Hạc"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      text: "Tải|Đọc|Đọc ngay|SÁCH TRONG MÁY|Không tìm thấy.*"
+    timeout: 15000
+- takeScreenshot: "03_discover_online_catalog"
+
+# 3. Mở thử một cuốn sách/tài liệu (ưu tiên nút "Đọc ngay" hoặc "Tải")
+- runFlow:
+    when:
+      visible: "Đọc ngay"
+    commands:
+      - tapOn:
+          text: "Đọc ngay"
+          index: 0
+- runFlow:
+    when:
+      notVisible: "Đọc ngay"
+      visible: "Tải"
+    commands:
+      - tapOn:
+          text: "Tải"
+          index: 0
+- extendedWaitUntil:
+    notVisible: "Tên sách, tác giả hoặc thể loại..."
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: "04_reader_opened"
+
+# 4. Thực hiện thao tác vuốt lật trang trong trình đọc
+- swipe:
+    start: "88%, 50%"
+    end: "12%, 50%"
+    duration: 450
+- waitForAnimationToEnd
+- takeScreenshot: "05_reader_page_next"
+
+- swipe:
+    start: "12%, 50%"
+    end: "88%, 50%"
+    duration: 450
+- waitForAnimationToEnd
+- takeScreenshot: "06_reader_page_prev"

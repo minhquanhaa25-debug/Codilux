@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -148,32 +149,54 @@ private fun MangaReaderScreen(
         onDispose { archive?.close() }
     }
 
-    var pageCount by remember { mutableStateOf(0) }
+    var pageCount by remember { mutableStateOf<Int?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(archive) {
-        pageCount = archive?.pageCount() ?: 0
+        val zip = archive
+        if (zip == null) {
+            error = "Không thể mở tệp CBZ này.\nTệp có thể bị hỏng hoặc không phải ZIP."
+            return@LaunchedEffect
+        }
+        try {
+            val count = zip.pageCount()
+            if (count <= 0) {
+                error = "Tệp CBZ không có trang ảnh nào (JPG/PNG/WEBP)."
+            } else {
+                pageCount = count
+            }
+        } catch (e: Exception) {
+            error = "Không đọc được tệp CBZ:\n${e.message ?: "lỗi không xác định"}"
+        }
     }
 
     when {
-        archive == null || (pageCount == 0) -> Box(
+        error != null -> Box(
             Modifier
                 .fillMaxSize()
                 .background(Color(0xFF0E0E0D)),
             contentAlignment = Alignment.Center
         ) {
-            if (archive == null) {
-                Text(
-                    "Không thể mở tệp CBZ này.",
-                    color = Color(0xFFF3F0E9),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            } else {
-                CircularProgressIndicator(color = Color(0xFFF3F0E9))
-            }
+            Text(
+                error.orEmpty(),
+                color = Color(0xFFF3F0E9),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(28.dp)
+            )
+        }
+
+        pageCount == null -> Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0E0E0D)),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(color = Color(0xFFF3F0E9))
         }
 
         else -> MangaCardReader(
-            archive = archive,
-            pageCount = pageCount,
+            archive = archive!!,
+            pageCount = pageCount!!,
             title = title,
             progressKey = progressKey
         )
