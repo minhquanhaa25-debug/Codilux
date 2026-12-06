@@ -16,8 +16,8 @@ android {
         applicationId = "com.example.bookreader"
         minSdk = 34
         targetSdk = 35
-        versionCode = 160
-        versionName = "1.6.0"
+        versionCode = 177
+        versionName = "1.7.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "GOOGLE_BOOKS_API_KEY", "\"\"")
