@@ -36,14 +36,15 @@ internal data class OpenLibraryDocItem(
 )
 
 class OpenLibraryProvider(
-    private val okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient,
+    private val includeMetadataOnly: Boolean = true
 ) : BookSearchProvider {
 
     override val source: OnlineSource = OnlineSource.OPEN_LIBRARY
 
     companion object {
         private const val TAG = "OpenLibraryProvider"
-        private const val USER_AGENT = "Codilux/1.0 (Android; open-source-ebook-reader)"
+        private const val USER_AGENT = "BookReader/1.0 (Android; open-source-ebook-reader)"
     }
 
     private val client = okHttpClient.newBuilder()
@@ -182,10 +183,10 @@ class OpenLibraryProvider(
             )
         }
 
-        // 3. Priority: Internet Archive — bản public thì cho tải, bản lending thì
-        //    hiển thị "Mượn" (không đánh đồng metadata với toàn văn).
+        // 3. Priority: Internet Archive — bản public thì cho tải; bản lending chỉ hiện khi cho phép non-full.
         val iaId = doc.ia.firstOrNull { it.isNotBlank() }?.trim()
         if (iaId != null) {
+            if (!isPublic && !includeMetadataOnly) return null
             val iaWeb = "https://archive.org/details/$iaId"
             return OnlineBookItem(
                 id = "ia:$iaId",
@@ -212,8 +213,9 @@ class OpenLibraryProvider(
             )
         }
 
-        // 4. Metadata-only: có sách trong Open Library nhưng không có bản đọc —
-        //    vẫn hiển thị để người dùng biết sách tồn tại, kèm nhãn "Metadata".
+        if (!includeMetadataOnly) return null
+
+        // 4. Metadata-only: chỉ giữ khi bật includeMetadataOnly (mặc định trên màn khám phá lọc bỏ bản không đọc được).
         return OnlineBookItem(
             id = "ol:${doc.key.ifBlank { title }}",
             title = title,

@@ -75,7 +75,7 @@ class GoogleBooksProvider(
 
     companion object {
         private const val TAG = "GoogleBooksProvider"
-        private const val USER_AGENT = "Codilux/1.0 (Android; open-source-ebook-reader)"
+        private const val USER_AGENT = "BookReader/1.0 (Android; open-source-ebook-reader)"
     }
 
     private val client = okHttpClient.newBuilder()

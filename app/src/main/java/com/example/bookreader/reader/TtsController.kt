@@ -10,11 +10,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,6 +58,8 @@ class TtsController(
         .getSharedPreferences("tts", Context.MODE_PRIVATE)
 
     private var job: Job? = null
+    private val trackLock = Any()
+    @Volatile
     private var track: AudioTrack? = null
     private var sampleRate = SAMPLE_RATE
 
@@ -82,6 +86,7 @@ class TtsController(
     fun play(text: String, chapter: String) {
         val chunks = chunk(clean(text))
         if (chunks.isEmpty()) {
+            stop()
             onChapterFinished?.invoke()
             return
         }
@@ -98,11 +103,13 @@ class TtsController(
         sampleRate = SAMPLE_RATE
         playedChunk = startIndex
         val gen = generation
-        _state.value = _state.value.copy(
-            status = TtsStatus.PREPARING,
-            chapter = activeChapter,
-            progress = startIndex.toFloat() / activeChunks.size.coerceAtLeast(1)
-        )
+        _state.update {
+            it.copy(
+                status = TtsStatus.PREPARING,
+                chapter = activeChapter,
+                progress = startIndex.toFloat() / activeChunks.size.coerceAtLeast(1)
+            )
+        }
         job = scope.launch(Dispatchers.Default) {
             speakChapter(activeChunks, activeChapter, startIndex, gen)
         }
@@ -112,22 +119,22 @@ class TtsController(
         val status = _state.value.status
         if (status != TtsStatus.PLAYING && status != TtsStatus.PREPARING) return
         paused = true
-        runCatching { track?.pause() }
-        _state.value = _state.value.copy(status = TtsStatus.PAUSED)
+        synchronized(trackLock) { runCatching { track?.pause() } }
+        _state.update { it.copy(status = TtsStatus.PAUSED) }
     }
 
     fun resume() {
         if (_state.value.status != TtsStatus.PAUSED) return
         paused = false
-        runCatching { track?.play() }
+        synchronized(trackLock) { runCatching { track?.play() } }
         applyPlaybackSpeed()
-        _state.value = _state.value.copy(status = TtsStatus.PLAYING)
+        _state.update { it.copy(status = TtsStatus.PLAYING) }
     }
 
     fun stop() {
         stopPlayback()
         activeChunks = emptyList()
-        _state.value = _state.value.copy(status = TtsStatus.IDLE, progress = 0f)
+        _state.update { it.copy(status = TtsStatus.IDLE, progress = 0f) }
     }
 
     /**
@@ -137,11 +144,13 @@ class TtsController(
     fun setSpeed(value: Float) {
         val next = value.coerceIn(MIN_SPEED, MAX_SPEED)
         if (next == _state.value.speed) return
-        _state.value = _state.value.copy(speed = next)
+        _state.update { it.copy(speed = next) }
         prefs.edit().putFloat(KEY_SPEED, next).apply()
-        // Nếu máy không cho đổi tốc độ trực tiếp trên AudioTrack thì mới phải
-        // tổng hợp lại câu đang đọc (chậm hơn nhưng vẫn đúng tốc độ).
-        if (!applyPlaybackSpeed() && isAudible()) restartAtCurrentChunk()
+        // Chỉ khởi động lại khi track đang thực sự chạy mà thiết bị từ chối setPlaybackParams;
+        // khi PREPARING/PAUSED thì speed mới sẽ tự áp vào AudioTrack lúc bắt đầu phát.
+        if (_state.value.status == TtsStatus.PLAYING && !applyPlaybackSpeed()) {
+            restartAtCurrentChunk()
+        }
         Log.i("BRTTS", "speed ${next}x")
     }
 
@@ -192,14 +201,16 @@ class TtsController(
         startFrom(index)
         if (wasPaused) {
             paused = true
-            _state.value = _state.value.copy(status = TtsStatus.PAUSED)
+            _state.update { it.copy(status = TtsStatus.PAUSED) }
         }
     }
 
-    /** Giải phóng engine sau khi rời màn đọc; job đang chạy được huỷ trước. */
+    /** Giải phóng engine sau khi rời màn đọc; dùng scope độc lập để không bị cancel bởi onDestroyView. */
     fun shutdown() {
         stop()
-        scope.launch(Dispatchers.Default) { runCatching { voice.release() } }
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            runCatching { voice.release() }
+        }
     }
 
     private fun stopPlayback() {
@@ -253,36 +264,46 @@ class TtsController(
         }
 
         var played = 0
+        var synthesisFailed = false
         try {
             if (gen == generation) {
-                _state.value = _state.value.copy(status = TtsStatus.PLAYING)
+                _state.update {
+                    it.copy(status = if (paused) TtsStatus.PAUSED else TtsStatus.PLAYING)
+                }
             }
             for ((index, samples) in queue) {
                 if (gen != generation || !scope.isActive) break
                 playedChunk = index
-                _state.value = _state.value.copy(
-                    status = if (paused) TtsStatus.PAUSED else TtsStatus.PLAYING,
-                    progress = index.toFloat() / chunks.size
-                )
+                _state.update {
+                    it.copy(
+                        status = if (paused) TtsStatus.PAUSED else TtsStatus.PLAYING,
+                        progress = index.toFloat() / chunks.size
+                    )
+                }
                 playSamples(samples, gen)
                 played++
             }
-            if (played > 0 && gen == generation) {
-                _state.value = _state.value.copy(progress = 1f)
-                if (startIndex + played >= chunks.size) onChapterFinished?.invoke()
+            if (played > 0 && gen == generation && !synthesisFailed) {
+                if (startIndex + played >= chunks.size) {
+                    _state.update { it.copy(progress = 1f) }
+                    onChapterFinished?.invoke()
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } finally {
             producer.cancel()
-            releaseTrack()
+            if (gen == generation) releaseTrack()
         }
     }
 
     /** Ghi dữ liệu float vào AudioTrack theo kiểu non-blocking để pause/stop phản hồi nhanh. */
     private suspend fun playSamples(samples: FloatArray, gen: Int) {
         val output = ensureTrack()
-        if (output.playState != AudioTrack.PLAYSTATE_PLAYING) output.play()
+        synchronized(trackLock) {
+            if (gen != generation) return
+            if (output.playState != AudioTrack.PLAYSTATE_PLAYING && !paused) output.play()
+        }
         applyPlaybackSpeed()
         var offset = 0
         while (offset < samples.size && gen == generation) {
@@ -290,21 +311,26 @@ class TtsController(
                 delay(40)
                 continue
             }
-            val n = output.write(
-                samples,
-                offset,
-                min(WRITE_BLOCK, samples.size - offset),
-                AudioTrack.WRITE_NON_BLOCKING
-            )
-            if (n > 0) {
-                offset += n
-            } else {
-                delay(12)
+            val n = runCatching {
+                output.write(
+                    samples,
+                    offset,
+                    min(WRITE_BLOCK, samples.size - offset),
+                    AudioTrack.WRITE_NON_BLOCKING
+                )
+            }.getOrDefault(-1)
+            when {
+                n > 0 -> offset += n
+                n < 0 -> {
+                    Log.w("BRTTS", "AudioTrack write error=$n")
+                    break
+                }
+                else -> delay(12)
             }
         }
     }
 
-    private fun ensureTrack(): AudioTrack {
+    private fun ensureTrack(): AudioTrack = synchronized(trackLock) {
         track?.let { return it }
         val minBytes = AudioTrack.getMinBufferSize(
             sampleRate,
@@ -333,7 +359,7 @@ class TtsController(
         return created
     }
 
-    private fun releaseTrack() {
+    private fun releaseTrack() = synchronized(trackLock) {
         track?.let { output ->
             runCatching { output.pause() }
             runCatching { output.flush() }
@@ -345,7 +371,7 @@ class TtsController(
     private suspend fun fail(message: String) {
         withContext(Dispatchers.Main) {
             onError?.invoke(message)
-            _state.value = _state.value.copy(status = TtsStatus.IDLE)
+            _state.update { it.copy(status = TtsStatus.IDLE) }
         }
     }
 

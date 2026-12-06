@@ -1,6 +1,15 @@
 package com.example.bookreader.settings
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.net.URI
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Nhà cung cấp AI hỗ trợ sẵn.
@@ -48,16 +57,23 @@ enum class AiProvider(
 
         /** Suy ra provider từ dữ liệu cũ (chưa có khoá provider). */
         fun infer(baseUrl: String, modelName: String): AiProvider {
-            val url = baseUrl.lowercase()
+            val host = extractHost(baseUrl)
             val model = modelName.lowercase()
             return when {
-                url.contains("generativelanguage.googleapis.com") -> GEMINI
-                url.contains("api.openai.com") -> OPENAI
+                host == "generativelanguage.googleapis.com" -> GEMINI
+                host == "api.openai.com" -> OPENAI
                 model.startsWith("gemini") -> GEMINI
                 model.startsWith("gpt-") -> OPENAI
                 model.startsWith("o1") || model.startsWith("o3") || model.startsWith("o4") -> OPENAI
                 else -> CUSTOM
             }
+        }
+
+        internal fun extractHost(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) return ""
+            val withScheme = if (trimmed.contains("://")) trimmed else "https://$trimmed"
+            return runCatching { URI(withScheme).host?.lowercase().orEmpty() }.getOrDefault("")
         }
     }
 }
@@ -72,7 +88,7 @@ data class AiConfig(
 ) {
     /** Đủ cấu hình để gọi AI hay chưa (key Google Books không bắt buộc). */
     val enabled: Boolean
-        get() = baseUrl.isNotBlank() && apiKey.isNotBlank() && modelName.isNotBlank()
+        get() = chatCompletionsUrl().isNotBlank() && apiKey.isNotBlank() && modelName.isNotBlank()
 
     /** Base URL đã chuẩn hoá theo provider đang chọn. */
     fun normalizedBaseUrl(): String = normalizeBaseUrl(baseUrl, provider)
@@ -129,11 +145,19 @@ data class AiConfig(
 
             val authorityStart = url.indexOf("://").let { if (it >= 0) it + 3 else 0 }
             val pathStart = url.indexOf('/', authorityStart)
+            val authority = if (pathStart >= 0) url.substring(authorityStart, pathStart) else url.substring(authorityStart)
+            if (authority.isBlank()) return ""
+            val host = AiProvider.extractHost(url)
+            val isLocalHost = host == "localhost" || host == "127.0.0.1" || host == "::1" ||
+                host.startsWith("10.") || host.startsWith("192.168.") || LOCAL_172.containsMatchIn(host)
+            if (url.startsWith("http://", ignoreCase = true) && !isLocalHost) {
+                url = "https://" + url.substring("http://".length)
+            }
             val path = if (pathStart >= 0) url.substring(pathStart).trimEnd('/') else ""
 
             // Host Google luôn dùng đúng endpoint OpenAI-compatible, kể cả khi
             // người dùng đang để provider "Tùy chỉnh" và dán thiếu đường dẫn.
-            if (url.contains("generativelanguage.googleapis.com", ignoreCase = true)) {
+            if (host == "generativelanguage.googleapis.com") {
                 return normalizeGemini(url, path)
             }
 
@@ -144,8 +168,7 @@ data class AiConfig(
         }
 
         private fun normalizeGemini(url: String, path: String): String {
-            val isGoogleHost =
-                url.contains("generativelanguage.googleapis.com", ignoreCase = true)
+            val isGoogleHost = AiProvider.extractHost(url) == "generativelanguage.googleapis.com"
             if (!isGoogleHost) return normalizeOpenAiCompatible(url, path)
 
             return when (path.lowercase()) {
@@ -184,9 +207,9 @@ class AiSettingsStore(context: Context) {
 
     fun read(): AiConfig {
         val rawBaseUrl = prefs.getString(KEY_BASE_URL, "").orEmpty()
-        val apiKey = prefs.getString(KEY_API_KEY, "").orEmpty()
+        val apiKey = readSecret(KEY_API_KEY)
         val modelName = prefs.getString(KEY_MODEL, "").orEmpty()
-        val googleBooksKey = prefs.getString(KEY_GOOGLE_BOOKS, "").orEmpty()
+        val googleBooksKey = readSecret(KEY_GOOGLE_BOOKS)
         val provider = AiProvider.fromStorage(prefs.getString(KEY_PROVIDER, null))
             ?: AiProvider.infer(rawBaseUrl, modelName)
         return AiConfig(
@@ -203,10 +226,66 @@ class AiSettingsStore(context: Context) {
         prefs.edit()
             .putString(KEY_PROVIDER, provider.storageKey)
             .putString(KEY_BASE_URL, AiConfig.normalizeBaseUrl(config.baseUrl, provider))
-            .putString(KEY_API_KEY, config.apiKey.trim())
+            .putString(KEY_API_KEY, encryptSecret(config.apiKey.trim()))
             .putString(KEY_MODEL, config.modelName.trim())
-            .putString(KEY_GOOGLE_BOOKS, config.googleBooksKey.trim())
+            .putString(KEY_GOOGLE_BOOKS, encryptSecret(config.googleBooksKey.trim()))
             .apply()
+    }
+
+    private fun readSecret(key: String): String {
+        val raw = prefs.getString(key, "").orEmpty()
+        if (raw.isBlank()) return ""
+        if (!raw.startsWith(ENC_PREFIX)) {
+            val encrypted = encryptSecret(raw)
+            if (encrypted.startsWith(ENC_PREFIX)) {
+                prefs.edit().putString(key, encrypted).apply()
+            }
+            return raw
+        }
+        return decryptSecret(raw).orEmpty()
+    }
+
+    private fun encryptSecret(plain: String): String {
+        if (plain.isBlank()) return ""
+        return runCatching {
+            val key = getOrCreateAesKey()
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val iv = cipher.iv
+            val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(iv.size + encrypted.size)
+            System.arraycopy(iv, 0, combined, 0, iv.size)
+            System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
+            ENC_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+        }.getOrDefault(plain)
+    }
+
+    private fun decryptSecret(encoded: String): String? = runCatching {
+        val payload = Base64.decode(encoded.removePrefix(ENC_PREFIX), Base64.NO_WRAP)
+        if (payload.size <= 12) return null
+        val iv = payload.copyOfRange(0, 12)
+        val cipherText = payload.copyOfRange(12, payload.size)
+        val key = getOrCreateAesKey()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+        String(cipher.doFinal(cipherText), Charsets.UTF_8)
+    }.getOrNull()
+
+    private fun getOrCreateAesKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                KEYSTORE_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return generator.generateKey()
     }
 
     fun clear() {
@@ -225,5 +304,7 @@ class AiSettingsStore(context: Context) {
         const val KEY_API_KEY = "api_key"
         const val KEY_MODEL = "model"
         const val KEY_GOOGLE_BOOKS = "google_books_key"
+        const val ENC_PREFIX = "enc1:"
+        const val KEYSTORE_ALIAS = "bookreader_ai_secrets"
     }
 }

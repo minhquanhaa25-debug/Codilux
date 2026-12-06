@@ -36,7 +36,7 @@ class WikibooksProvider(
 
     companion object {
         private const val TAG = "WikibooksProvider"
-        private const val USER_AGENT = "Codilux/1.0 (Android; open-source-ebook-reader)"
+        private const val USER_AGENT = "BookReader/1.0 (Android; open-source-ebook-reader)"
         private const val LIMIT = 20
     }
 

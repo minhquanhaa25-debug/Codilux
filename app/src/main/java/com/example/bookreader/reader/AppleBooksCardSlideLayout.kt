@@ -29,7 +29,7 @@ internal enum class TapTarget {
  * Việc lật trang do `R2ViewPager` của Readium đảm nhận (mượt 120fps, không can
  * thiệp vào WebView), lớp này chỉ thêm 3 thứ:
  *  - chạm mép trái/phải (< 18% hoặc > 82%) để lật đúng một lượt,
- *  - chạm giữa trang để bật/tắt thanh điều khiển,
+ *  - nhấn giữ trên trang để hiện thanh điều khiển, chạm để ẩn,
  *  - khoá toàn bộ khi menu/sheet đang mở.
  *
  * **Không** chặn ACTION_DOWN/MOVE nên vuốt trang, bôi đen chữ và link vẫn đi
@@ -48,8 +48,8 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
     /** Chạm vào vùng trống khi thanh điều khiển đang hiện: ẩn thanh điều khiển. */
     var onTap: (() -> Unit)? = null
 
-    /** Gọi khi người dùng nhấn giữ trên vùng giấy trắng. */
-    var onLongPressBlank: (() -> Unit)? = null
+    /** Gọi khi người dùng nhấn giữ trên trang (chữ hoặc giấy trắng). */
+    var onLongPressPage: (() -> Unit)? = null
 
     /**
      * Dò loại nội dung dưới một điểm (link / chữ / giấy trắng). Kết quả trả về
@@ -143,10 +143,12 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
     private val longPressRunnable: Runnable = Runnable {
         if (!pressed || moved || longPressFired) return@Runnable
         when (hit) {
-            TapTarget.BLANK -> {
+            // Chữ và giấy trắng đều mở thanh điều khiển. Link giữ nguyên để
+            // WebView xử lý cú bấm/long-press của link.
+            TapTarget.BLANK, TapTarget.TEXT -> {
                 longPressFired = true
                 performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                onLongPressBlank?.invoke()
+                onLongPressPage?.invoke()
             }
             null -> {
                 // JS chưa trả kết quả — chờ thêm, nhưng tối đa ~0.9s.
@@ -167,7 +169,11 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
             MotionEvent.ACTION_UP -> {
                 val swallow = shouldSwallowUp(ev)
                 if (swallow) {
+                    // Android ViewGroup không chuyển tiếp ACTION_UP đã bị intercept
+                    // xuống this.onTouchEvent, nên phải thực thi tap và reset ngay tại đây.
                     swallowedUp = true
+                    performTapAction()
+                    resetGesture()
                     return true
                 }
                 resetGesture()
@@ -257,8 +263,12 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
             abs(ev.x - downX) <= touchSlop &&
             abs(ev.y - downY) <= touchSlop
         if (!quick) return false
-        // Chạm link/nút: trả lại cho WebView, không nuốt.
-        return hit != TapTarget.LINK
+        // Khi thanh điều khiển đang ẩn và chạm vào vùng giữa, không nuốt để link/văn bản WebView nhận trực tiếp.
+        if (edge == 0 && !chromeVisible) return false
+        // Chạm link/nút hoặc probe chưa xong ở vùng giữa: trả lại cho WebView, không nuốt.
+        if (hit == TapTarget.LINK) return false
+        if (edge == 0 && hit == null) return false
+        return true
     }
 
     private fun performTapAction() {
@@ -294,10 +304,10 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
         const val LONG_PRESS_MS = 420L
 
         /**
-         * Vùng nút (≡) góc dưới phải: 120dp × 170dp tính từ mép phải/đáy, đã
-         * gồm lề 18dp + đường kính nút 56dp + thanh điều hướng.
+         * Vùng nút (≡) + AI góc dưới phải: 132dp × 170dp tính từ mép phải/đáy, đã
+         * gồm lề 18dp + nút menu 56dp + khoảng cách 10dp + nút AI 44dp + đệm an toàn.
          */
-        const val CHROME_ZONE_WIDTH_DP = 120f
+        const val CHROME_ZONE_WIDTH_DP = 132f
         const val CHROME_ZONE_HEIGHT_DP = 170f
     }
 }

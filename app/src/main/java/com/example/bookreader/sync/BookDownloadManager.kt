@@ -23,8 +23,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.cover
 import org.readium.r2.shared.util.asset.AssetRetriever
@@ -80,37 +82,54 @@ class BookDownloadManager(
             try {
                 val name = resolveName(uri) ?: continue
                 val safe = sanitize(name) ?: continue
-                val original = copyToBooksDir(uri, safe) ?: continue
+                val temp = copyToTempBooksFile(uri, safe) ?: continue
 
-                // Kiểm tra magic bytes: file đổi đuôi thành .epub/.pdf nhưng ruột
-                // là định dạng khác sẽ bị loại, tránh thêm sách "mở không được".
-                val detected = detectBinaryFormat(original)
+                // Kiểm tra magic bytes trên file tạm: nếu hỏng/không hỗ trợ thì
+                // không bao giờ ghi đè hay xoá mất sách cũ cùng tên.
+                val detected = detectBinaryFormat(temp, safe.substringAfterLast('.', ""))
                 if (detected == null) {
-                    original.delete()
+                    temp.delete()
                     continue
                 }
                 if (!detected.supported) {
-                    original.delete()
+                    temp.delete()
                     unsupported++
                     continue
                 }
 
-                // FB2 / TXT được chuyển sẵn sang EPUB để dùng chung trình đọc.
+                // Các định dạng văn bản / tài liệu / Kindle không DRM chuyển sang EPUB để mở thống nhất qua Readium.
                 var format = detected
-                var stored = original
+                val stored: File
                 var displayName = safe
-                if (detected == BookFormat.FB2 || detected == BookFormat.TXT) {
+                if (detected.shouldConvertToEpub()) {
                     val base = safe.substringBeforeLast('.', safe)
-                    val epub = File(booksDir, "$base.epub")
-                    if (!BookConverter.convertToEpub(original, detected, epub)) {
-                        original.delete()
-                        epub.delete()
+                    val tempEpub = File(booksDir, ".import_${System.nanoTime()}_$base.epub")
+                    if (!BookConverter.convertToEpub(temp, detected, tempEpub)) {
+                        temp.delete()
+                        tempEpub.delete()
+                        if (detected == BookFormat.MOBI || detected == BookFormat.AZW3) {
+                            unsupported++
+                        }
                         continue
                     }
-                    original.delete()
-                    stored = epub
+                    temp.delete()
+                    val finalEpub = File(booksDir, "$base.epub")
+                    if (finalEpub.exists()) finalEpub.delete()
+                    if (!tempEpub.renameTo(finalEpub)) {
+                        tempEpub.copyTo(finalEpub, overwrite = true)
+                        tempEpub.delete()
+                    }
+                    stored = finalEpub
                     format = BookFormat.EPUB
-                    displayName = epub.name
+                    displayName = finalEpub.name
+                } else {
+                    val finalFile = File(booksDir, safe)
+                    if (finalFile.exists()) finalFile.delete()
+                    if (!temp.renameTo(finalFile)) {
+                        temp.copyTo(finalFile, overwrite = true)
+                        temp.delete()
+                    }
+                    stored = finalFile
                 }
 
                 val id = sha256Id(format.name, displayName)
@@ -138,7 +157,7 @@ class BookDownloadManager(
         if (imported == 0 && unsupported > 0) {
             return@withContext Result.failure(
                 IOException(
-                    "MOBI/AZW3/CBR chưa được hỗ trợ trực tiếp. Hãy chọn bản EPUB hoặc PDF."
+                    "Tệp CBR hoặc MOBI/AZW3 có DRM chưa được hỗ trợ. Hãy chọn EPUB, PDF, CBZ, FB2, TXT, DOCX hoặc MOBI không DRM."
                 )
             )
         }
@@ -155,13 +174,16 @@ class BookDownloadManager(
             } else null
         }
 
-    private fun copyToBooksDir(uri: Uri, name: String): File? {
-        val target = File(booksDir, name)
+    private fun copyToTempBooksFile(uri: Uri, name: String): File? {
+        val target = File(booksDir, ".import_${System.nanoTime()}_$name")
         return try {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(target).use { out -> input.copyTo(out) }
             }
-            if (target.exists() && target.length() > 0) target else null
+            if (target.exists() && target.length() > 0) target else {
+                target.delete()
+                null
+            }
         } catch (e: Exception) {
             target.delete()
             null
@@ -180,6 +202,18 @@ class BookDownloadManager(
                     urlCandidate = ensureFeedSourceParam(urlCandidate)
                 }
 
+                // Open Library đôi khi đoán URL "<iaId>.epub" dễ 404: ưu tiên tra metadata thật trước.
+                val guessedIaUrl = item.archiveId?.let { "https://archive.org/download/$it/$it.epub" }
+                if (!item.archiveId.isNullOrBlank() &&
+                    (urlCandidate.isNullOrBlank() || urlCandidate == guessedIaUrl)
+                ) {
+                    val resolved = resolveIaFile(item.archiveId)
+                    if (resolved != null) {
+                        urlCandidate = resolved.first
+                        formatCandidate = resolved.second
+                    }
+                }
+
                 // If downloadUrl is missing, resolve by repository type
                 if (urlCandidate.isNullOrBlank()) {
                     when {
@@ -193,22 +227,17 @@ class BookDownloadManager(
                             formatCandidate = BookFormat.EPUB
                         }
                         !item.archiveId.isNullOrBlank() -> {
-                            val resolved = resolveIaFile(item.archiveId)
-                            if (resolved != null) {
-                                urlCandidate = resolved.first
-                                formatCandidate = resolved.second
-                            } else {
-                                urlCandidate = "https://archive.org/download/${item.archiveId}/${item.archiveId}.epub"
-                                formatCandidate = BookFormat.EPUB
-                            }
+                            urlCandidate = guessedIaUrl
+                            formatCandidate = BookFormat.EPUB
                         }
                     }
                 }
 
                 // Trang sách tiếng Việt thường giấu link tải trong trang chi tiết:
                 // chỉ mở trang đó đúng lúc người dùng bấm tải.
-                if (urlCandidate.isNullOrBlank() && !item.webUrl.isNullOrBlank()) {
-                    val resolved = resolveWebDownload(okHttpClient, item.webUrl!!)
+                val webLink = item.webUrl
+                if (urlCandidate.isNullOrBlank() && !webLink.isNullOrBlank()) {
+                    val resolved = resolveWebDownload(okHttpClient, webLink)
                     if (resolved != null) {
                         urlCandidate = resolved.first
                         formatCandidate = BookFormat.fromFileName(".${resolved.second.lowercase()}")
@@ -220,9 +249,13 @@ class BookDownloadManager(
                     return@withContext Result.failure(IOException("Không tìm thấy liên kết tải sách hợp lệ"))
                 }
 
-                val baseName = (item.archiveId ?: item.gutenbergId ?: item.wikisourceTitle ?: item.id)
-                    .ifBlank { "book_${System.currentTimeMillis()}" }
+                val prefix = (item.archiveId ?: item.gutenbergId ?: item.wikisourceTitle ?: item.id)
+                    .ifBlank { "book" }
                     .replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                    .trim('_')
+                    .take(40)
+                    .ifBlank { "book" }
+                val baseName = "${prefix}_${sha256Id(item.source, item.id).take(8)}"
 
                 var downloadResult = downloadAndValidate(urlCandidate, baseName, formatCandidate)
 
@@ -281,7 +314,7 @@ class BookDownloadManager(
             val url = "https://archive.org/metadata/$archiveId/files"
             val request = Request.Builder()
                 .url(url)
-                .header("User-Agent", "Codilux/1.0 (Android; open-source-ebook-reader)")
+                .header("User-Agent", "BookReader/1.0 (Android; open-source-ebook-reader)")
                 .build()
 
             okHttpClient.newCall(request).execute().use { response ->
@@ -290,11 +323,18 @@ class BookDownloadManager(
                 val parsed = json.decodeFromString<IaFilesMetadata>(body)
                 val files = parsed.result
 
-                // Priority 1: EPUB
-                val epubFile = files.firstOrNull { entry ->
-                    entry.name.endsWith(".epub", ignoreCase = true) ||
-                    entry.format?.equals("EPUB", ignoreCase = true) == true
+                // Priority 1: EPUB đầy đủ (tránh file mã hoá, DAISY, hoặc bản stub quá nhỏ)
+                val epubCandidates = files.filter { entry ->
+                    val nameLower = entry.name.lowercase()
+                    val isEpub = nameLower.endsWith(".epub") ||
+                        entry.format?.equals("EPUB", ignoreCase = true) == true
+                    val isProtected = nameLower.contains("encrypted") ||
+                        nameLower.contains("_daisy") ||
+                        nameLower.contains("lending")
+                    val sizeBytes = entry.size?.toLongOrNull()
+                    isEpub && !isProtected && (sizeBytes == null || sizeBytes >= 4096L)
                 }
+                val epubFile = epubCandidates.maxByOrNull { it.size?.toLongOrNull() ?: 0L }
                 if (epubFile != null) {
                     val cleanName = epubFile.name.trimStart('/')
                     val encodedName = URLEncoder.encode(cleanName, "UTF-8")
@@ -304,14 +344,18 @@ class BookDownloadManager(
                     return downloadUrl to BookFormat.EPUB
                 }
 
-                // Priority 2: PDF (prefer Text PDF over image container if available)
-                val pdfFile = files.firstOrNull { entry ->
-                    entry.format?.equals("Text PDF", ignoreCase = true) == true ||
-                    entry.format?.equals("Additional Text PDF", ignoreCase = true) == true
-                } ?: files.firstOrNull { entry ->
-                    entry.name.endsWith(".pdf", ignoreCase = true) ||
-                    entry.format?.contains("PDF", ignoreCase = true) == true
-                }
+                // Priority 2: PDF (ưu tiên Text PDF bản đầy đủ)
+                val pdfFile = files.filter { entry ->
+                    val sizeBytes = entry.size?.toLongOrNull()
+                    (entry.format?.equals("Text PDF", ignoreCase = true) == true ||
+                        entry.format?.equals("Additional Text PDF", ignoreCase = true) == true) &&
+                        (sizeBytes == null || sizeBytes >= 4096L)
+                }.maxByOrNull { it.size?.toLongOrNull() ?: 0L } ?: files.filter { entry ->
+                    val sizeBytes = entry.size?.toLongOrNull()
+                    (entry.name.endsWith(".pdf", ignoreCase = true) ||
+                        entry.format?.contains("PDF", ignoreCase = true) == true) &&
+                        (sizeBytes == null || sizeBytes >= 4096L)
+                }.maxByOrNull { it.size?.toLongOrNull() ?: 0L }
                 if (pdfFile != null) {
                     val cleanName = pdfFile.name.trimStart('/')
                     val encodedName = URLEncoder.encode(cleanName, "UTF-8")
@@ -329,21 +373,70 @@ class BookDownloadManager(
         }
     }
 
+    /**
+     * Lấy URL đích từ `Refresh` header hoặc `<meta http-equiv="refresh">`.
+     * Trang tải của Standard Ebooks trả `application/xhtml+xml` + meta refresh;
+     * nếu không theo, magic-byte sẽ thấy trang HTML và báo "file không hợp lệ".
+     */
+    private fun extractRefreshUrl(response: Response): String? {
+        val base = response.request.url
+        response.header("Refresh")?.let { header ->
+            val target = header.substringAfter("url=", "").trim().trim('"', '\'')
+            if (target.isNotBlank()) {
+                base.resolve(target)?.let { return it.toString() }
+            }
+        }
+        val html = try {
+            response.peekBody(MAX_REFRESH_PAGE_BYTES).string()
+        } catch (_: Exception) {
+            return null
+        }
+        val meta = META_REFRESH_REGEX.find(html) ?: return null
+        val content = META_CONTENT_REGEX.find(meta.value)?.groupValues?.getOrNull(1) ?: return null
+        val target = content.substringAfter("url=", "").trim().trim('"', '\'')
+        if (target.isBlank()) return null
+        return base.resolve(target)?.toString()
+    }
+
     private suspend fun downloadAndValidate(
         url: String,
         baseName: String,
-        expectedFormat: BookFormat
+        expectedFormat: BookFormat,
+        refreshDepth: Int = 0
     ): Result<Pair<File, BookFormat>> = withContext(Dispatchers.IO) {
         val tempFile = File(booksDir, "${baseName}_${System.currentTimeMillis()}.part")
         try {
             val request = Request.Builder()
                 .url(url)
-                .header("User-Agent", "Codilux/1.0 (Android; open-source-ebook-reader)")
+                .header("User-Agent", "BookReader/1.0 (Android; open-source-ebook-reader)")
                 .build()
 
             okHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(IOException("HTTP ${response.code}: ${response.message}"))
+                }
+                val contentType = response.header("Content-Type")?.lowercase().orEmpty()
+                val isMarkup = contentType.contains("text/html") ||
+                    contentType.contains("application/xhtml+xml") ||
+                    contentType.contains("application/xml")
+                val expectMarkup = expectedFormat == BookFormat.TXT || expectedFormat == BookFormat.HTML
+                if (isMarkup && !expectMarkup) {
+                    // Standard Ebooks (và vài CDN) trả trang "Your Download Has Started!"
+                    // kèm <meta http-equiv="refresh"> trỏ tới URL có download-token.
+                    // OkHttp không tự theo meta refresh nên phải bắt rồi gọi tiếp.
+                    val refreshUrl = extractRefreshUrl(response)
+                    if (refreshUrl != null && refreshDepth < MAX_REFRESH_REDIRECTS) {
+                        Log.w("BRDL", "Following meta refresh (${refreshDepth + 1}): $refreshUrl")
+                        return@withContext downloadAndValidate(
+                            url = refreshUrl,
+                            baseName = baseName,
+                            expectedFormat = expectedFormat,
+                            refreshDepth = refreshDepth + 1
+                        )
+                    }
+                    return@withContext Result.failure(
+                        IOException("Nguồn trả về trang web thay vì tệp ${expectedFormat.name} đầy đủ")
+                    )
                 }
                 val body = response.body
 
@@ -363,7 +456,7 @@ class BookDownloadManager(
             if (detectedFormat == null) {
                 tempFile.delete()
                 return@withContext Result.failure(
-                    IOException("File tải về không hợp lệ (không phải EPUB, PDF hay CBZ)")
+                    IOException("File tải về không hợp lệ (không phải EPUB, PDF, CBZ hay định dạng sách hỗ trợ)")
                 )
             }
             if (!detectedFormat.supported) {
@@ -371,6 +464,19 @@ class BookDownloadManager(
                 return@withContext Result.failure(
                     IOException("Định dạng ${detectedFormat.name} chưa được hỗ trợ. Hãy chọn bản EPUB/PDF.")
                 )
+            }
+
+            if (detectedFormat.shouldConvertToEpub()) {
+                val converted = File(booksDir, "${baseName}.epub")
+                if (!BookConverter.convertToEpub(tempFile, detectedFormat, converted)) {
+                    tempFile.delete()
+                    converted.delete()
+                    return@withContext Result.failure(
+                        IOException("Không thể chuyển đổi định dạng ${detectedFormat.name} (tệp có thể bị hỏng hoặc có DRM)")
+                    )
+                }
+                tempFile.delete()
+                return@withContext Result.success(Pair(converted, BookFormat.EPUB))
             }
 
             val finalExt = detectedFormat.extension
@@ -395,16 +501,23 @@ class BookDownloadManager(
         }
     }
 
+    private fun BookFormat.shouldConvertToEpub(): Boolean =
+        this == BookFormat.FB2 ||
+            this == BookFormat.TXT ||
+            this == BookFormat.HTML ||
+            this == BookFormat.MD ||
+            this == BookFormat.DOCX ||
+            this == BookFormat.MOBI ||
+            this == BookFormat.AZW3
+
     private fun detectBinaryFormat(file: File, nameHint: String? = null): BookFormat? {
         if (!file.exists() || file.length() < 4) return null
 
-        // Đuôi gốc là nguồn tin đáng tin nhất cho các container độc quyền.
-        val ext = (file.extension.ifBlank { nameHint.orEmpty() }).lowercase()
-        if (ext == "mobi") return BookFormat.MOBI
-        if (ext == "azw3") return BookFormat.AZW3
+        val ext = nameHint?.takeIf { it.isNotBlank() }?.lowercase()
+            ?: file.extension.lowercase()
         if (ext == "cbr") return BookFormat.CBR
 
-        val header = ByteArray(8)
+        val header = ByteArray(68)
         val read = try {
             file.inputStream().use { it.read(header) }
         } catch (e: Exception) {
@@ -412,35 +525,62 @@ class BookDownloadManager(
         }
         if (read < 4) return null
 
-        // Magic bytes PK\x03\x04: zip container -> EPUB hoặc CBZ (truyện tranh).
+        // MOBI / PRC / AZW3 PalmDOC magic ở offset 60 ("BOOKMOBI" hoặc "TEXtREAd").
+        if (read >= 68) {
+            val typeId = String(header, 60, 8, Charsets.US_ASCII)
+            if (typeId == "BOOKMOBI" || typeId == "TEXtREAd") {
+                return if (ext == "azw3") BookFormat.AZW3 else BookFormat.MOBI
+            }
+        }
+        if (ext == "mobi" || ext == "prc") return BookFormat.MOBI
+        if (ext == "azw3") return BookFormat.AZW3
+
+        // Magic bytes PK\x03\x04: EPUB / CBZ / DOCX / FB2 nén ZIP.
         if (header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() &&
             header[2] == 0x03.toByte() && header[3] == 0x04.toByte()
         ) {
             return detectZipBookFormat(file)
         }
-        // PDF header %PDF (0x25, 0x50, 0x44, 0x46)
-        if (header[0] == 0x25.toByte() && header[1] == 0x50.toByte() &&
-            header[2] == 0x44.toByte() && header[3] == 0x46.toByte()
-        ) {
+        // PDF header %PDF (hỗ trợ trường hợp có BOM/khoảng trắng nhỏ ở đầu).
+        val headerProbe = String(header, 0, minOf(read, 32), Charsets.ISO_8859_1)
+        if (headerProbe.contains("%PDF-")) {
             return BookFormat.PDF
         }
 
-        // FB2 là XML, TXT là văn bản thuần: chỉ nhận khi ruột không có byte 0.
+        // Văn bản UTF-16LE / UTF-16BE có BOM hợp lệ chứa byte 0x00 nên phải kiểm tra trước khi lọc binary.
+        val hasUtf16Bom = (header[0] == 0xFF.toByte() && header[1] == 0xFE.toByte()) ||
+            (header[0] == 0xFE.toByte() && header[1] == 0xFF.toByte())
+
         val probeSize = minOf(file.length(), 8192L).toInt()
         val probeBytes = ByteArray(probeSize)
         val probeRead = runCatching {
             file.inputStream().use { it.read(probeBytes) }
         }.getOrDefault(0)
-        if (probeRead <= 0 || probeBytes.take(probeRead).any { it == 0.toByte() }) {
+        if (probeRead <= 0) return null
+        if (!hasUtf16Bom && probeBytes.take(probeRead).any { it == 0.toByte() }) {
             return null
         }
-        val probe = String(probeBytes, 0, probeRead, Charsets.UTF_8)
-        if (file.extension.equals("fb2", ignoreCase = true) ||
-            probe.contains("<FictionBook", ignoreCase = true)
-        ) {
+
+        val probe = when {
+            header[0] == 0xFF.toByte() && header[1] == 0xFE.toByte() ->
+                String(probeBytes, 2, (probeRead - 2).coerceAtLeast(0), Charsets.UTF_16LE)
+            header[0] == 0xFE.toByte() && header[1] == 0xFF.toByte() ->
+                String(probeBytes, 2, (probeRead - 2).coerceAtLeast(0), Charsets.UTF_16BE)
+            else -> String(probeBytes, 0, probeRead, Charsets.UTF_8)
+        }
+        if (ext == "fb2" || probe.contains("<FictionBook", ignoreCase = true)) {
             return BookFormat.FB2
         }
-        if (file.extension.equals("txt", ignoreCase = true) &&
+        if (ext == "html" || ext == "htm" ||
+            probe.contains("<html", ignoreCase = true) ||
+            probe.contains("<!doctype html", ignoreCase = true)
+        ) {
+            return BookFormat.HTML
+        }
+        if (ext == "md" || ext == "markdown") {
+            return BookFormat.MD
+        }
+        if (ext == "txt" &&
             probe.none { it.code in 1..8 || it.code in 14..31 }
         ) {
             return BookFormat.TXT
@@ -448,21 +588,50 @@ class BookDownloadManager(
         return null
     }
 
-    /** Zip sách: có META-INF/container.xml là EPUB, chỉ toàn ảnh là CBZ. */
+    /** Zip sách: EPUB (container.xml + nội dung), DOCX (word/document.xml), FB2 nén ZIP hoặc CBZ ảnh. */
     private fun detectZipBookFormat(file: File): BookFormat? = try {
         java.util.zip.ZipFile(file).use { zip ->
-            val names = zip.entries().asSequence().map { it.name }.toList()
-            when {
-                names.any { it.equals("META-INF/container.xml", ignoreCase = true) } ->
-                    BookFormat.EPUB
-                names.any { name ->
-                    val lower = name.lowercase()
-                    !name.endsWith('/') && (
+            var hasContainer = false
+            var hasEpubContent = false
+            var hasDocx = false
+            var hasFb2 = false
+            var hasImage = false
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                val name = entry.name
+                val lower = name.lowercase()
+                if (name.equals("META-INF/container.xml", ignoreCase = true)) {
+                    hasContainer = true
+                }
+                if (lower == "word/document.xml") {
+                    hasDocx = true
+                }
+                if (!entry.isDirectory && lower.endsWith(".fb2")) {
+                    hasFb2 = true
+                }
+                if (!entry.isDirectory && (
+                        lower.endsWith(".opf") ||
+                            lower.endsWith(".xhtml") ||
+                            lower.endsWith(".html")
+                        ) && (entry.size < 0 || entry.size > 0)
+                ) {
+                    hasEpubContent = true
+                }
+                if (!entry.isDirectory && (
                         lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
                             lower.endsWith(".png") || lower.endsWith(".webp") ||
                             lower.endsWith(".bmp") || lower.endsWith(".gif")
                         )
-                } -> BookFormat.CBZ
+                ) {
+                    hasImage = true
+                }
+            }
+            when {
+                hasContainer && hasEpubContent -> BookFormat.EPUB
+                hasDocx -> BookFormat.DOCX
+                hasFb2 -> BookFormat.FB2
+                hasImage -> BookFormat.CBZ
                 else -> null
             }
         }
@@ -474,8 +643,16 @@ class BookDownloadManager(
         val request = Request.Builder().url(url).build()
         okHttpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
-            val bytes = response.body?.bytes() ?: return null
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            val bytes = response.body.bytes()
+            if (bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 640 || bounds.outHeight / sample > 960) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
         }
     } catch (e: Exception) {
         null
@@ -489,10 +666,8 @@ class BookDownloadManager(
         BookFormat.EPUB -> extractEpub(file, fileName)
         BookFormat.PDF -> extractPdf(file, fileName)
         BookFormat.CBZ -> extractCbz(file, fileName)
-        // FB2 / TXT được chuyển sang EPUB trước khi tới đây.
-        BookFormat.FB2, BookFormat.TXT -> fallback(fileName)
-        BookFormat.MOBI, BookFormat.AZW3 -> fallback(fileName)
-        BookFormat.CBR -> fallback(fileName)
+        // Các định dạng khác được chuyển sang EPUB trước khi tới đây.
+        else -> fallback(fileName)
     }
 
     private suspend fun extractCbz(file: File, fileName: String): ExtractedMetadata =
@@ -507,6 +682,7 @@ class BookDownloadManager(
 
     private suspend fun extractEpub(file: File, fileName: String): ExtractedMetadata =
         withContext(Dispatchers.IO) {
+            var asset: org.readium.r2.shared.util.asset.Asset? = null
             var publication: Publication? = null
             try {
                 val httpClient = DefaultHttpClient()
@@ -515,28 +691,30 @@ class BookDownloadManager(
                     context, httpClient, retriever, pdfFactory = null
                 )
                 val opener = PublicationOpener(parser)
-                val asset = retriever.retrieve(file).getOrNull() ?: return@withContext fallback(fileName)
+                asset = retriever.retrieve(file).getOrNull() ?: return@withContext fallback(fileName)
                 publication = opener.open(asset, allowUserInteraction = false).getOrNull()
+                if (publication == null) return@withContext fallback(fileName)
+
+                val title = publication.metadata.title
+                    ?.takeIf { it.isNotBlank() } ?: fallbackTitle(fileName)
+                val authors = publication.metadata.authors
+                    .mapNotNull { it.name }
+                    .joinToString(", ")
+                    .takeIf { it.isNotBlank() } ?: "Unknown"
+
+                val cover = try {
+                    publication.cover()?.let { scaleDown(it, 320, 480) }
+                } catch (e: Exception) {
+                    null
+                }
+
+                ExtractedMetadata(title, authors, cover)
             } catch (e: Exception) {
-                publication = null
+                fallback(fileName)
+            } finally {
+                runCatching { publication?.close() }
+                runCatching { asset?.close() }
             }
-
-            if (publication == null) return@withContext fallback(fileName)
-
-            val title = publication.metadata.title
-                ?.takeIf { it.isNotBlank() } ?: fallbackTitle(fileName)
-            val authors = publication.metadata.authors
-                .mapNotNull { it.name }
-                .joinToString(", ")
-                .takeIf { it.isNotBlank() } ?: "Unknown"
-
-            val cover = try {
-                publication.cover()?.let { scaleDown(it, 320, 480) }
-            } catch (e: Exception) {
-                null
-            }
-
-            ExtractedMetadata(title, authors, cover)
         }
 
     private suspend fun extractPdf(file: File, fileName: String): ExtractedMetadata =
@@ -556,6 +734,8 @@ class BookDownloadManager(
                             val bitmap = Bitmap.createBitmap(
                                 targetWidth, targetHeight, Bitmap.Config.ARGB_8888
                             )
+                            // PDF trong suốt trên nền tối/alpha: tô trắng trước khi render để bìa không thành mảng đen.
+                            bitmap.eraseColor(android.graphics.Color.WHITE)
                             val matrix = Matrix().apply { postScale(scale, scale) }
                             page.render(
                                 bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
@@ -642,3 +822,15 @@ class BookDownloadManager(
         val size: String? = null
     )
 }
+
+/** Số lần tối đa bám theo meta refresh khi tải sách (tránh vòng lặp). */
+private const val MAX_REFRESH_REDIRECTS = 3
+
+/** Chỉ đọc tối đa 256 KB trang HTML để tìm meta refresh. */
+private const val MAX_REFRESH_PAGE_BYTES = 256L * 1024
+
+private val META_REFRESH_REGEX =
+    Regex("""<meta[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>""", RegexOption.IGNORE_CASE)
+
+private val META_CONTENT_REGEX =
+    Regex("""content\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE)

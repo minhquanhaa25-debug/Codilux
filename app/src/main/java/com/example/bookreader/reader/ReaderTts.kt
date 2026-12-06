@@ -3,6 +3,8 @@ package com.example.bookreader.reader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Headphones
@@ -18,28 +21,31 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
+import com.example.bookreader.ui.pressScale
+import com.kyant.backdrop.Backdrop
+import dev.chrisbanes.haze.HazeState
 
-/** Thanh "sách nói" nổi phía trên thanh điều khiển, hiện khi TTS đang chạy. */
+/** Thanh "sách nói" Liquid Glass nổi phía trên thanh điều khiển, hiện khi TTS đang chạy. */
 @Composable
 internal fun TtsPlayerBar(
     state: TtsState,
     dark: Boolean,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null,
     onToggle: () -> Unit,
     onStop: () -> Unit,
     onSpeed: () -> Unit,
@@ -47,14 +53,18 @@ internal fun TtsPlayerBar(
 ) {
     if (state.status == TtsStatus.IDLE) return
     val playing = state.status == TtsStatus.PLAYING || state.status == TtsStatus.PREPARING
+    val toggleInteraction = remember { MutableInteractionSource() }
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = readerSurface(dark).copy(alpha = 0.97f),
-        contentColor = readerInk(dark),
-        tonalElevation = 3.dp,
-        shadowElevation = 6.dp,
-        modifier = Modifier.fillMaxWidth()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .paperLiquidGlass(
+                backdrop = backdrop,
+                hazeState = hazeState,
+                shape = RoundedCornerShape(22.dp),
+                dark = dark,
+                pill = true
+            )
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -90,18 +100,32 @@ internal fun TtsPlayerBar(
                 }
                 Spacer(Modifier.width(6.dp))
                 TtsSpeedChip(speed = state.speed, dark = dark, onClick = onSpeed)
-                Spacer(Modifier.width(2.dp))
-                FilledTonalIconButton(
-                    onClick = onToggle,
-                    modifier = Modifier.size(38.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = readerSurface(dark),
-                        contentColor = readerInk(dark)
-                    )
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .paperLiquidGlass(
+                            backdrop = backdrop,
+                            hazeState = hazeState,
+                            shape = CircleShape,
+                            dark = dark,
+                            pill = false,
+                            tintAlpha = if (dark) 0.34f else 0.25f,
+                            interactionSource = toggleInteraction
+                        )
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = toggleInteraction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onToggle
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (playing) "Tạm dừng" else "Tiếp tục nghe",
+                        tint = readerInk(dark),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -127,12 +151,14 @@ internal fun TtsPlayerBar(
 
 @Composable
 private fun TtsVoiceChip(lang: VoiceLang, dark: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier
+            .pressScale(interaction, pressedScale = 0.91f)
             .clip(RoundedCornerShape(50))
             .background(readerInk(dark).copy(alpha = 0.06f))
             .border(0.5.dp, readerOutline(dark), RoundedCornerShape(50))
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

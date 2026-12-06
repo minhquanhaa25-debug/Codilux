@@ -18,6 +18,7 @@ class ReadingProgressStore(context: Context) {
     fun get(key: String): Float = prefs.getFloat(key, 0f)
 
     fun set(key: String, progress: Float) {
+        if (key.isBlank()) return
         val safe = progress.coerceIn(0f, 1f)
         if (safe > 0.001f) {
             prefs.edit().putFloat(key, safe).apply()

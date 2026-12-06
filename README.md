@@ -33,7 +33,8 @@ File APK nằm tại app/build/outputs/apk/release/app-release.apk.
 - v1.0: bản 1.0 hoàn thiện nhất (beta)
 - v1.5.2: bản 1.5.2 tốt nhất
 - v1.6.0: bản 1.6.0
-- v1.7.7: bản hiện tại
+- v1.7.7: bản trước đó
+- v1.8.0: Codilux Liquid Glass 120Hz, thanh điều hướng kiểu SimpMusic (My Books / Gợi ý), icon mới
 
 ## Lưu ý
 

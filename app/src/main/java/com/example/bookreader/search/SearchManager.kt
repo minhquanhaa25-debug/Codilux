@@ -4,12 +4,11 @@ import android.content.Context
 import android.util.Log
 import com.example.bookreader.data.BookDao
 import com.example.bookreader.data.BookEntity
+import com.example.bookreader.data.OnlineAccess
 import com.example.bookreader.data.OnlineBookItem
 import com.example.bookreader.data.SearchCacheEntity
 import com.example.bookreader.data.TextNormalizer
-import com.example.bookreader.search.academic.NcbiBookshelfProvider
-import com.example.bookreader.search.academic.OpenTextbookLibraryProvider
-import com.example.bookreader.search.academic.WikibooksProvider
+import com.example.bookreader.search.vi.Tve4uProvider
 import com.example.bookreader.search.engine.RankingEngine
 import com.example.bookreader.search.engine.SearchDiagnostics
 import com.example.bookreader.search.engine.SearchOrchestrator
@@ -25,6 +24,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -77,20 +78,18 @@ class SearchManager(
         .callTimeout(9, java.util.concurrent.TimeUnit.SECONDS)
         .build()
 
+    private val isDefaultProviders = providers == null
+
     private val activeProviders: List<BookSearchProvider> = providers ?: listOf(
-        OpenLibraryProvider(searchClient),
+        OpenLibraryProvider(searchClient, includeMetadataOnly = false),
         GutendexProvider(searchClient),
         StandardEbooksProvider(searchClient),
         InternetArchiveProvider(searchClient),
         WikisourceProvider(searchClient),
         WikisourceProvider(searchClient, language = "en", displayName = "Wikisource (EN)"),
         OpenStaxProvider(searchClient),
-        GoogleBooksProvider(searchClient, googleBooksKey),
-        AniListProvider(searchClient),
-        NcbiBookshelfProvider(searchClient),
-        WikibooksProvider(searchClient, language = "en", displayName = "Wikibooks (EN)"),
-        WikibooksProvider(searchClient, language = "vi", displayName = "Wikibooks (VI)"),
-        OpenTextbookLibraryProvider(searchClient)
+        Tve4uProvider(searchClient),
+        AnnasArchiveProvider(searchClient)
     )
 
     /** Số nguồn duy nhất (chip lọc) và số endpoint thực tế đang gọi. */
@@ -115,9 +114,19 @@ class SearchManager(
         providerCooldown.remove(provider.displayName)
     }
 
-    /** Google Books không key sẽ luôn trả 429: chỉ gọi khi người dùng đã nhập key. */
+        /** Google Books chỉ bật khi dùng provider tùy biến có key; mặc định chỉ giữ kho full-book. */
     private fun providerEnabled(provider: BookSearchProvider): Boolean =
         provider !is GoogleBooksProvider || !googleBooksKey().isNullOrBlank()
+
+    /** Loại bỏ kết quả chỉ có metadata/xem trước rút gọn khi chạy tìm kiếm mặc định trong app. */
+    private fun filterFullItems(items: List<OnlineBookItem>): List<OnlineBookItem> {
+        if (!isDefaultProviders) return items
+        return items.filterNot {
+            it.ebookAccess == OnlineAccess.METADATA ||
+                it.ebookAccess == OnlineAccess.PREVIEW ||
+                it.ebookAccess == OnlineAccess.BORROW
+        }
+    }
 
     sealed interface SearchResult {
         data class Local(val books: List<BookEntity>) : SearchResult
@@ -162,7 +171,7 @@ class SearchManager(
         private const val PROVIDER_COOLDOWN_MS = 60L * 1000
         private const val MAX_RESULTS = 120
         private const val RAW_CACHE_PREFIX = "v3|"
-        private const val DISPLAY_CACHE_PREFIX = "v3r|"
+        private const val DISPLAY_CACHE_PREFIX = "v4r|"
 
         private const val ERROR_ALL_FAILED =
             "Không kết nối được nguồn sách nào. Kiểm tra mạng rồi thử lại."
@@ -214,9 +223,28 @@ class SearchManager(
             return@withContext emptyList()
         }
 
+        val cleanTokens = SearchRelevance.meaningfulTokens(cleanTitle)
+        val authorTokens = SearchRelevance.meaningfulTokens(SearchRelevance.clean(plan.authorText))
+        val tokens = (cleanTokens + authorTokens).distinct()
+        if (tokens.isEmpty() || tokens.all { it in GENERIC_LOCAL_TOKENS }) {
+            val ids = runCatching { ftsSearch?.invoke(query) }.getOrNull().orEmpty()
+            if (ids.isEmpty()) return@withContext emptyList()
+            return@withContext SearchRelevance.rankBooks(
+                query, bookDao.getAllBooks().filter { it.id in ids }
+            )
+        }
+
         // 1. Ưu tiên khớp chính xác nguyên cụm (nhanh nhất, có index).
         val exact = if (cleanTitle.isNotBlank()) {
             bookDao.searchBooksNormalized(TextNormalizer.escapeLike(cleanTitle))
+                .let { matches ->
+                    if (authorTokens.isEmpty()) matches
+                    else matches.filter { book ->
+                        val authorNorm = SearchRelevance.clean(book.authorNormalized.ifBlank { book.author })
+                        val words = authorNorm.split(' ').filter { it.isNotBlank() }
+                        authorTokens.all { tokenMatches(it, authorNorm, words) }
+                    }
+                }
         } else {
             emptyList()
         }
@@ -228,17 +256,6 @@ class SearchManager(
         //    đúng vị trí), chấp nhận sai chính tả nhẹ do bàn phím tự sửa chữ.
         // Token phải ở dạng đã bỏ dấu để so với titleNormalized/authorNormalized
         // trong máy; dùng bản raw sẽ trượt các truy vấn như "tâm đắc".
-        val tokens = (
-            SearchRelevance.meaningfulTokens(SearchRelevance.clean(plan.titleText)) +
-                SearchRelevance.meaningfulTokens(SearchRelevance.clean(plan.authorText))
-            ).distinct()
-        if (tokens.isEmpty() || tokens.all { it in GENERIC_LOCAL_TOKENS }) {
-            val ids = runCatching { ftsSearch?.invoke(query) }.getOrNull().orEmpty()
-            if (ids.isEmpty()) return@withContext emptyList()
-            return@withContext SearchRelevance.rankBooks(
-                query, bookDao.getAllBooks().filter { it.id in ids }
-            )
-        }
 
         val allBooks = bookDao.getAllBooks()
         val matched = allBooks.filter { book ->
@@ -293,13 +310,7 @@ class SearchManager(
         val normalized = TextNormalizer.normalize(query)
         if (normalized.isBlank()) return@withContext emptyList()
 
-        val now = System.currentTimeMillis()
-        val tasks = SearchOrchestrator.tasks(
-            plan,
-            activeProviders.filter { !isCoolingDown(it, now) && providerEnabled(it) }
-        )
-        if (tasks.isEmpty()) return@withContext emptyList()
-
+        // Ưu tiên L1/L2 cache trước khi kiểm tra cooldown để không mất kết quả đã lưu.
         val cacheKey = RAW_CACHE_PREFIX + normalized
         memoryCache.get(cacheKey)?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
 
@@ -313,25 +324,36 @@ class SearchManager(
             }
         }
 
+        val now = System.currentTimeMillis()
+        val tasks = SearchOrchestrator.tasks(
+            plan,
+            activeProviders.filter { !isCoolingDown(it, now) && providerEnabled(it) }
+        )
+        if (tasks.isEmpty()) return@withContext emptyList()
+
         // Mỗi lượt thử là một cách viết khác nhau của cùng truy vấn; các provider
         // chạy song song và mỗi lượt có timeout riêng.
-        val anyFailure = AtomicBoolean(false)
+        val failedIndices = java.util.Collections.synchronizedSet(HashSet<Int>())
+        val succeededIndices = java.util.Collections.synchronizedSet(HashSet<Int>())
         val results = supervisorScope {
             tasks.flatMap { task ->
                 task.probes.map { probe ->
                     async {
                         try {
                             withTimeout(PROVIDER_TIMEOUT_MS) { task.provider.search(probe) }
-                                .also { markProviderUp(task.provider) }
+                                .also {
+                                    succeededIndices.add(task.index)
+                                    markProviderUp(task.provider)
+                                }
                         } catch (e: TimeoutCancellationException) {
-                            anyFailure.set(true)
+                            failedIndices.add(task.index)
                             markProviderDown(task.provider)
                             Log.w(TAG, "${task.provider.displayName} timeout")
                             emptyList()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            anyFailure.set(true)
+                            failedIndices.add(task.index)
                             markProviderDown(task.provider)
                             Log.w(TAG, "${task.provider.displayName} failed: ${e.message}")
                             emptyList()
@@ -340,16 +362,18 @@ class SearchManager(
                 }
             }.awaitAll().flatten()
         }
+        val anyFailure = (failedIndices - succeededIndices).isNotEmpty()
 
+        val acceptedAll = filterFullItems(results)
         val deduplicated = if (plan.isGenre) {
-            val merged = mergeDuplicates(results)
+            val merged = mergeDuplicates(acceptedAll)
             if (merged.isEmpty()) emptyList() else SearchRelevance.rankTopic(merged, MAX_RESULTS)
         } else {
-            deduplicateAndRank(query, results)
+            deduplicateAndRank(query, acceptedAll)
         }
         // Chỉ cache khi mọi nguồn đều trả lời: kết quả thiếu do lỗi mạng không
         // được giữ lại 7 ngày, để lần tìm sau còn cơ hội lấy đủ.
-        if (deduplicated.isNotEmpty() && !anyFailure.get()) {
+        if (deduplicated.isNotEmpty() && !anyFailure) {
             val encoded = json.encodeToString(ListSerializer(OnlineBookItem.serializer()), deduplicated)
             bookDao.insertSearchCache(
                 SearchCacheEntity(cacheKey, encoded, System.currentTimeMillis())
@@ -381,28 +405,23 @@ class SearchManager(
     fun searchOnlineFlow(query: String): Flow<SearchSnapshot> = channelFlow {
         val plan = SearchQueryPlanner.plan(query)
         val trimmed = plan.raw
-        val now = System.currentTimeMillis()
-        val liveProviders = activeProviders.filter { !isCoolingDown(it, now) && providerEnabled(it) }
-        val activeTasks = SearchOrchestrator.tasks(plan, liveProviders)
-        val totalSources = activeTasks.size
         val normalized = TextNormalizer.normalize(trimmed)
-
-        if (normalized.isBlank() || activeTasks.isEmpty()) {
-            send(SearchSnapshot(query = trimmed, done = true, totalSources = totalSources))
+        if (normalized.isBlank()) {
+            send(SearchSnapshot(query = trimmed, done = true, totalSources = 0))
             return@channelFlow
         }
 
         val cacheKey = DISPLAY_CACHE_PREFIX + normalized
 
-        // 1. Cache: phản hồi tức thì, không gọi mạng.
+        // 1. Cache: phản hồi tức thì trước cả cooldown, không gọi mạng.
         memoryCache.get(cacheKey)?.takeIf { it.isNotEmpty() }?.let {
             send(
                 SearchSnapshot(
                     query = trimmed,
                     online = it,
                     done = true,
-                    completedSources = totalSources,
-                    totalSources = totalSources
+                    completedSources = activeProviders.size,
+                    totalSources = activeProviders.size
                 )
             )
             return@channelFlow
@@ -418,12 +437,21 @@ class SearchManager(
                         query = trimmed,
                         online = items,
                         done = true,
-                        completedSources = totalSources,
-                        totalSources = totalSources
+                        completedSources = activeProviders.size,
+                        totalSources = activeProviders.size
                     )
                 )
                 return@channelFlow
             }
+        }
+
+        val now = System.currentTimeMillis()
+        val liveProviders = activeProviders.filter { !isCoolingDown(it, now) && providerEnabled(it) }
+        val activeTasks = SearchOrchestrator.tasks(plan, liveProviders)
+        val totalSources = activeTasks.size
+        if (activeTasks.isEmpty()) {
+            send(SearchSnapshot(query = trimmed, done = true, totalSources = 0))
+            return@channelFlow
         }
 
         // 2. Truy vấn mới: gom dần từ mọi nguồn.
@@ -431,10 +459,11 @@ class SearchManager(
         activeTasks.forEach { task -> pending[task.index] = task.probes.size }
         var completedProviders = 0
         val merged = mutableListOf<OnlineBookItem>()
-        val failures = LinkedHashSet<String>()
+        val failedProviderIndices = LinkedHashSet<Int>()
         val respondedProviders = HashSet<Int>()
         val diagnostics = mutableListOf<SourceDiagnostic>()
-        val lastSent = AtomicInteger(-1)
+        var lastSentCompleted = -1
+        val sendMutex = Mutex()
         val lock = Any()
 
         val jobs = activeTasks.flatMap { task ->
@@ -462,35 +491,39 @@ class SearchManager(
                     val elapsed = System.currentTimeMillis() - startedAt
 
                     val snapshot = synchronized(lock) {
-                        if (items.isNotEmpty()) merged.addAll(items)
+                        val accepted = filterFullItems(items)
+                        if (accepted.isNotEmpty()) merged.addAll(accepted)
                         diagnostics.add(
                             SourceDiagnostic(
                                 source = provider.displayName,
                                 probes = probe,
-                                resultCount = items.size,
+                                resultCount = accepted.size,
                                 elapsedMs = elapsed,
                                 failed = failed
                             )
                         )
                         if (failed) {
-                            failures.add(provider.displayName)
+                            failedProviderIndices.add(index)
                         } else {
                             respondedProviders.add(index)
                         }
                         pending[index]--
                         if (pending[index] == 0) completedProviders++
+                        val effectiveFailures = (failedProviderIndices - respondedProviders)
+                            .map { liveProviders[it].displayName }
                         SearchSnapshot(
                             query = trimmed,
-                            online = displayRank(plan, merged.toList()),
+                            online = displayRank(plan, merged.toList(), allowFallback = true),
                             done = false,
-                            failedSources = failures.toList(),
+                            failedSources = effectiveFailures,
                             completedSources = completedProviders,
                             totalSources = totalSources,
                             diagnostics = aggregateDiagnostics(diagnostics)
                         )
                     }
-                    if (snapshot.completedSources > lastSent.get()) {
-                        if (lastSent.compareAndSet(lastSent.get(), snapshot.completedSources)) {
+                    sendMutex.withLock {
+                        if (snapshot.completedSources > lastSentCompleted) {
+                            lastSentCompleted = snapshot.completedSources
                             try {
                                 send(snapshot)
                             } catch (e: CancellationException) {
@@ -504,12 +537,21 @@ class SearchManager(
             }
         }
         // Chốt cứng thời gian chờ: provider nào treo cũng không giữ UI ở trạng
-        // thái "đang tìm" mãi; hết hạn thì chốt bản hiện có và báo done.
+        // thái "đang tìm" mãi; hết hạn thì đánh dấu failed và chốt bản hiện có.
         withTimeoutOrNull(JOIN_TIMEOUT_MS) { jobs.forEach { it.join() } }
         jobs.forEach { it.cancel() }
 
-        val finalOnline = synchronized(lock) { displayRank(plan, merged.toList()) }
-        val finalFailures = synchronized(lock) { failures.toList() }
+        val finalOnline = synchronized(lock) {
+            displayRank(plan, merged.toList(), allowFallback = false)
+        }
+        val finalFailures = synchronized(lock) {
+            activeTasks.forEach { task ->
+                if (pending[task.index] > 0) {
+                    failedProviderIndices.add(task.index)
+                }
+            }
+            (failedProviderIndices - respondedProviders).map { liveProviders[it].displayName }
+        }
         val anyResponded = synchronized(lock) { respondedProviders.isNotEmpty() }
         val completed = synchronized(lock) { completedProviders }
         val nothingReturned = synchronized(lock) { merged.isEmpty() }
@@ -576,8 +618,12 @@ class SearchManager(
         }
     }
 
-    private fun displayRank(plan: SearchQueryPlan, items: List<OnlineBookItem>): List<OnlineBookItem> =
-        RankingEngine.rank(plan, items, MAX_RESULTS)
+    private fun displayRank(
+        plan: SearchQueryPlan,
+        items: List<OnlineBookItem>,
+        allowFallback: Boolean = true
+    ): List<OnlineBookItem> =
+        RankingEngine.rank(plan, items, MAX_RESULTS, allowFallback = allowFallback)
 
     /**
      * Gộp trùng theo ISBN/ID kho (Gutenberg, IA, Wikisource) và theo

@@ -181,16 +181,24 @@ object SearchRelevance {
         limit: Int = 40
     ): List<OnlineBookItem> {
         if (items.isEmpty()) return emptyList()
-        // ISBN queries usually do not appear in titles; match catalogue ids.
+        // ISBN queries usually do not appear in item.id/title; prioritize matches and keep valid items.
         val isbn = queries.asSequence()
             .mapNotNull { QueryNormalizer.detectIsbn(it) }
             .firstOrNull()
         if (isbn != null) {
             val digits = isbn.replace("-", "")
-            return items.filter { item ->
-                val haystack = "${item.id} ${item.title}".replace("-", "")
-                haystack.contains(digits)
-            }.take(limit)
+            return items.asSequence()
+                .filter { !isJunk(it) }
+                .sortedWith(
+                    compareByDescending<OnlineBookItem> {
+                        "${it.id} ${it.title}".replace("-", "").contains(digits)
+                    }
+                        .thenByDescending { it.isDownloadable }
+                        .thenByDescending { it.format.equals("EPUB", ignoreCase = true) }
+                        .thenByDescending { sourceTrust(it.source) }
+                )
+                .take(limit)
+                .toList()
         }
         val parsedQueries = queries
             .map { it.trim() }
@@ -294,7 +302,9 @@ object SearchRelevance {
             .replace(BRACKETS, " ")
             .replace(EDITION_NOISE, " ")
             .replace(NON_WORD, " ")
-            .replace(LEADING_ARTICLE, " ")
+            .replace(EXTRA_SPACES, " ")
+            .trim()
+            .replace(LEADING_ARTICLE, "")
             .replace(EXTRA_SPACES, " ")
             .trim()
 
@@ -382,9 +392,13 @@ object SearchRelevance {
         val prefix = phrase.isNotBlank() && titleNorm.startsWith(phrase)
 
         // Truy vấn không có "của <tác giả>" nhưng lại trùng tên tác giả
-        // (ví dụ: "Nguyễn Nhật Ánh") -> coi là tìm theo tác giả.
+        // (ví dụ: "Nguyễn Nhật Ánh", "dickens", "tolkien") -> coi là tìm theo
+        // tác giả. Trước đây yêu cầu >= 2 token nên tìm "dickens" chỉ trả về
+        // sách có chữ "Dickens" trong tựa, bỏ hết tác phẩm Gutenberg của
+        // Dickens (tựa không chứa tên ông).
         val authorOnlyQuery = !parsed.hasAuthor &&
-            parsed.titleTokens.size >= 2 &&
+            parsed.titleTokens.isNotEmpty() &&
+            parsed.titleTokens.all { it.length >= 3 } &&
             coverage(parsed.titleTokens, authorNorm) >= 0.8
 
         // Bản dịch/tên khác của cùng tác phẩm (ví dụ "Đồi gió hú" ↔ "Wuthering
@@ -404,7 +418,8 @@ object SearchRelevance {
         if (aliasMatch) score += 90.0
         if (parsed.hasAuthor && authorCoverage >= 0.99) score += 60.0
         if (authorOnlyQuery) score += 140.0 + authorCoverage * 30.0
-        if (item.isDownloadable) score += 22.0
+        if (item.isDownloadable) score += 32.0
+        if (item.isDownloadable && item.format.equals("EPUB", ignoreCase = true)) score += 12.0
         if (!item.thumbnailUrl.isNullOrBlank()) score += 5.0
         if (item.format.equals("EPUB", ignoreCase = true)) score += 2.0
         score += sourceTrust(item.source)

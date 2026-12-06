@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -29,6 +30,8 @@ import com.example.bookreader.ui.settings.SettingsRoute
 fun AppNavigation(container: AppContainer) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    // Chia sẻ duy nhất một LibraryViewModel giữa Thư viện và Cài đặt.
+    val libraryViewModel: LibraryViewModel = viewModel { LibraryViewModel(container) }
 
     NavHost(
         navController = navController,
@@ -46,6 +49,7 @@ fun AppNavigation(container: AppContainer) {
         composable("home") {
             LibraryRoute(
                 container = container,
+                viewModel = libraryViewModel,
                 onBookClick = { bookId -> ReaderActivity.start(context, bookId) },
                 onNavigateDiscover = { query ->
                     navController.navigate("discover?q=${Uri.encode(query)}")
@@ -76,6 +80,7 @@ fun AppNavigation(container: AppContainer) {
         composable("settings") {
             SettingsRoute(
                 container = container,
+                libraryViewModel = libraryViewModel,
                 onBack = { navController.popBackStack() }
             )
         }

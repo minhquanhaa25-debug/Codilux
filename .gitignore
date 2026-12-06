@@ -6,7 +6,3 @@ local.properties
 *.log
 .idea/
 *.iml
-
-# Personal / internal docs
-.agents/
-benchmark-results/

@@ -56,4 +56,50 @@ class GutendexProviderTest {
         assertNull(provider.mapBook(GutendexBook(id = 1, title = " ")))
         assertNull(provider.mapBook(GutendexBook(id = 0, title = "Untitled")))
     }
+
+    @Test
+    fun gutenbergSearchUrl_hasTrailingSlash() {
+        val url = okhttp3.HttpUrl.Builder()
+            .scheme("https")
+            .host("www.gutenberg.org")
+            .addPathSegment("ebooks")
+            .addPathSegment("search")
+            .addPathSegment("")
+            .addQueryParameter("query", "dickens")
+            .build()
+        assertEquals("/ebooks/search/", url.encodedPath)
+        assertEquals("dickens", url.queryParameter("query"))
+    }
+
+    @Test
+    fun parseGutenbergHtml_readsBookCardsAndSkipsNonBooks() {
+        val html = """
+            <ul>
+              <li class="booklink">
+                <a class="link" href="/ebooks/98">
+                  <span class="title">A Tale of Two Cities</span>
+                  <span class="subtitle">Charles Dickens</span>
+                </a>
+              </li>
+              <li class="booklink">
+                <a class="link" href="/ebooks/1400">
+                  <span class="title">Great Expectations</span>
+                  <span class="subtitle">Charles Dickens</span>
+                </a>
+              </li>
+              <li><a href="/ebooks/authors/search?query=dickens">Authors</a></li>
+            </ul>
+        """.trimIndent()
+
+        val items = provider.parseGutenbergHtml(html)
+
+        assertEquals(2, items.size)
+        val item = items.first()
+        assertEquals("pg:98", item.id)
+        assertEquals("98", item.gutenbergId)
+        assertEquals("A Tale of Two Cities", item.title)
+        assertEquals("Charles Dickens", item.authors.single())
+        assertEquals("https://www.gutenberg.org/ebooks/98.epub3.images", item.downloadUrl)
+        assertTrue(item.isDownloadable)
+    }
 }

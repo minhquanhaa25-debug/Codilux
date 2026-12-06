@@ -9,7 +9,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import com.kyant.backdrop.Backdrop
+import dev.chrisbanes.haze.HazeState
+import org.json.JSONObject
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Toc
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -77,7 +81,9 @@ fun EpubReaderOverlay(
     onTtsSpeed: () -> Unit,
     onTtsLang: (VoiceLang) -> Unit,
     /** Vị trí thanh nghe sách (px, so với gốc overlay) để lớp native không nuốt chạm. */
-    onTtsBarBounds: (androidx.compose.ui.geometry.Rect) -> Unit
+    onTtsBarBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
 ) {
     val activity = LocalContext.current.findActivity()
     val locator by navigator.currentLocator.collectAsState()
@@ -122,7 +128,12 @@ fun EpubReaderOverlay(
             }
         }
     }
-    val bookmarks = remember { mutableStateListOf<Locator>() }
+    var bookmarkJsons by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val bookmarks = remember(bookmarkJsons) {
+        bookmarkJsons.mapNotNull { raw ->
+            runCatching { Locator.fromJSON(JSONObject(raw)) }.getOrNull()
+        }
+    }
 
     val progression = (locator.locations.totalProgression ?: locator.locations.progression ?: 0.0)
         .toFloat()
@@ -212,9 +223,9 @@ fun EpubReaderOverlay(
         onReadingBackground(palette.background.toArgb())
     }
 
-    // Khoá cử chỉ lật trang khi menu/sheet đang mở.
-    LaunchedEffect(popoverOpen, sheet) {
-        onControlsVisible(popoverOpen || sheet != null)
+    // Khoá cử chỉ lật trang khi menu/sheet hoặc AI đang mở.
+    LaunchedEffect(popoverOpen, sheet, aiOpen) {
+        onControlsVisible(popoverOpen || sheet != null || aiOpen)
     }
 
     // Mỗi lần mở bong bóng AI: trích lại chữ của trang đang hiển thị.
@@ -290,7 +301,9 @@ fun EpubReaderOverlay(
                 onAiClick = {
                     popoverOpen = false
                     aiOpen = true
-                }
+                },
+                backdrop = backdrop,
+                hazeState = hazeState
             )
 
             when (sheet) {
@@ -298,11 +311,13 @@ fun EpubReaderOverlay(
                     entries = toc.map { TocEntry(it.title, it.indent) },
                     dark = dark,
                     onSelect = { index ->
-                        toc.getOrNull(index)?.let { navigator.go(it.link, true) }
+                        toc.getOrNull(index)?.let { navigator.go(it.link, false) }
                         sheet = null
                         onControlsVisibleChange(true)
                     },
-                    onDismiss = { sheet = null }
+                    onDismiss = { sheet = null },
+                    backdrop = backdrop,
+                    hazeState = hazeState
                 )
                 EpubSheet.SEARCH -> EpubSearchSheet(
                     query = searchQuery,
@@ -310,24 +325,36 @@ fun EpubReaderOverlay(
                     results = searchResults.map { it.title },
                     dark = dark,
                     onSelect = { index ->
-                        searchResults.getOrNull(index)?.let { navigator.go(it.link, true) }
+                        searchResults.getOrNull(index)?.let { navigator.go(it.link, false) }
                         sheet = null
                         onControlsVisibleChange(true)
                     },
-                    onDismiss = { sheet = null }
+                    onDismiss = { sheet = null },
+                    backdrop = backdrop,
+                    hazeState = hazeState
                 )
                 EpubSheet.BOOKMARKS -> EpubBookmarksSheet(
                     bookmarks = bookmarks.map {
                         it.title ?: "${((it.locations.totalProgression ?: 0.0) * 100).toInt()}%"
                     },
                     dark = dark,
-                    onAdd = { bookmarks.add(locator) },
+                    onAdd = {
+                        val exists = bookmarks.any {
+                            it.href == locator.href &&
+                                kotlin.math.abs((it.locations.totalProgression ?: -1.0) - (locator.locations.totalProgression ?: -1.0)) < 0.002
+                        }
+                        if (!exists) {
+                            bookmarkJsons = bookmarkJsons + locator.toJSON().toString()
+                        }
+                    },
                     onSelect = { index ->
-                        bookmarks.getOrNull(index)?.let { navigator.go(it, true) }
+                        bookmarks.getOrNull(index)?.let { navigator.go(it, false) }
                         sheet = null
                         onControlsVisibleChange(true)
                     },
-                    onDismiss = { sheet = null }
+                    onDismiss = { sheet = null },
+                    backdrop = backdrop,
+                    hazeState = hazeState
                 )
                 EpubSheet.SETTINGS -> ReadingSettingsSheet(
                     dark = dark,
@@ -355,7 +382,9 @@ fun EpubReaderOverlay(
                     onHyphens = { hyphens = it },
                     publisherStyles = publisherStyles,
                     onPublisherStyles = { publisherStyles = it },
-                    onDismiss = { sheet = null }
+                    onDismiss = { sheet = null },
+                    backdrop = backdrop,
+                    hazeState = hazeState
                 )
                 null -> Unit
             }
@@ -373,20 +402,25 @@ fun EpubReaderOverlay(
                         append((shownProgression * 100).toInt()).append('%')
                     },
                     passage = passage,
-                    onDismiss = { aiOpen = false }
+                    onDismiss = { aiOpen = false },
+                    backdrop = backdrop,
+                    hazeState = hazeState
                 )
             }
 
-            // Thanh nghe sách nằm trên thanh điều khiển, luôn hiện khi đang đọc.
+            // Thanh nghe sách Liquid Glass nằm trên thanh điều khiển, luôn hiện khi đang đọc.
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
                     .padding(start = 16.dp, end = 16.dp, bottom = 84.dp)
             ) {
                 Box(Modifier.onGloballyPositioned { onTtsBarBounds(it.boundsInRoot()) }) {
                     TtsPlayerBar(
                         state = ttsState,
                         dark = dark,
+                        backdrop = backdrop,
+                        hazeState = hazeState,
                         onToggle = onTtsToggle,
                         onStop = onTtsStop,
                         onSpeed = onTtsSpeed,

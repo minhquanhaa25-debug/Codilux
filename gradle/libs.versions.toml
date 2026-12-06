@@ -9,7 +9,6 @@ activityCompose = "1.13.0"
 lifecycle = "2.11.0"
 fragment = "1.9.1"
 room = "2.8.5"
-work = "2.12.0"
 coil = "3.6.3"
 okhttp = "5.5.1"
 serialization = "1.12.0"
@@ -18,6 +17,8 @@ litertlm = "0.19.1"
 readium = "3.4.0"
 navigation = "2.10.2"
 jsoup = "1.18.3"
+backdrop = "2.0.1"
+haze = "2.1.0"
 junit = "4.13.2"
 mockwebserver = "5.0.0-alpha.14"
 androidxTestExtJunit = "1.2.1"
@@ -41,7 +42,6 @@ androidx-fragment-compose = { module = "androidx.fragment:fragment-compose", ver
 androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 androidx-room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
-androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
@@ -52,9 +52,12 @@ androidx-desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", ver
 readium-shared = { module = "org.readium.kotlin-toolkit:readium-shared", version.ref = "readium" }
 readium-streamer = { module = "org.readium.kotlin-toolkit:readium-streamer", version.ref = "readium" }
 readium-navigator = { module = "org.readium.kotlin-toolkit:readium-navigator", version.ref = "readium" }
-readium-opds = { module = "org.readium.kotlin-toolkit:readium-opds", version.ref = "readium" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
+backdrop = { module = "io.github.kyant0:backdrop", version.ref = "backdrop" }
+haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
+haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
+haze-glass = { module = "dev.chrisbanes.haze:haze-glass", version.ref = "haze" }
 junit = { module = "junit:junit", version.ref = "junit" }
 mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "mockwebserver" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }

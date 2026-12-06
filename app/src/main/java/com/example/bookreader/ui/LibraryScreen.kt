@@ -21,46 +21,47 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -80,19 +81,31 @@ import com.example.bookreader.ui.bookshelf.ShelfBook
 import com.example.bookreader.ui.bookshelf.booksFor
 import com.example.bookreader.ui.bookshelf.inProgressBook
 import com.example.bookreader.ui.components.BookSearchField
+import com.example.bookreader.ui.components.BottomDockTab
+import com.example.bookreader.ui.components.FloatingReadingBar
+import com.example.bookreader.ui.components.PaperGlassButton
+import com.example.bookreader.ui.components.PaperGlassDialog
+import com.example.bookreader.ui.components.SimpLiquidBottomBar
+import com.example.bookreader.ui.components.liquidAurora
+import com.example.bookreader.ui.components.paperGlassSurface
 import com.example.bookreader.ui.theme.PaperPalette
 import com.example.bookreader.ui.theme.paperPalette
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 @Composable
 fun LibraryRoute(
     container: AppContainer,
     onBookClick: (String) -> Unit,
     onNavigateDiscover: (String) -> Unit,
-    onNavigateSettings: () -> Unit
+    onNavigateSettings: () -> Unit,
+    viewModel: LibraryViewModel = viewModel { LibraryViewModel(container) }
 ) {
-    val viewModel: LibraryViewModel = viewModel { LibraryViewModel(container) }
     LibraryScreen(
         viewModel = viewModel,
         onBookClick = onBookClick,
@@ -112,15 +125,28 @@ private fun LibraryScreen(
     val shelves by viewModel.shelves.collectAsStateWithLifecycle()
     val selected by viewModel.selected.collectAsStateWithLifecycle()
     val similarQueries by viewModel.similarQueries.collectAsStateWithLifecycle()
+    val homeRecommendations by viewModel.homeRecommendations.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val dark = isSystemInDarkTheme()
     val palette = remember(dark) { paperPalette(dark) }
 
-    var query by remember { mutableStateOf("") }
-    var genreKeyword by remember { mutableStateOf<String?>(null) }
+    val searchText by viewModel.queryText.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf(searchText) }
+    var genreKeyword by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeTab by rememberSaveable { mutableIntStateOf(0) }
     var pendingDelete by remember { mutableStateOf<ShelfBook?>(null) }
+
+    LaunchedEffect(searchText) {
+        if (query != searchText) query = searchText
+    }
+    LaunchedEffect(shelves, genreKeyword) {
+        val activeGenre = genreKeyword
+        if (activeGenre != null && shelves.none { it.keyword == activeGenre && it.books.isNotEmpty() }) {
+            genreKeyword = null
+        }
+    }
 
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -161,137 +187,253 @@ private fun LibraryScreen(
     }
 
     val visibleBooks = remember(shelves, genreKeyword) { shelves.booksFor(genreKeyword) }
-    val readingNow = remember(shelves, query, genreKeyword) {
-        if (query.isBlank() && genreKeyword == null) shelves.inProgressBook() else null
-    }
+    val readingNow = remember(shelves) { shelves.inProgressBook() }
 
-    val readingHeader: (@Composable () -> Unit)? = if (readingNow != null) {
-        {
-            ReadingNowCard(
-                shelfBook = readingNow,
-                palette = palette,
-                onOpenDetail = { viewModel.selectBook(readingNow) },
-                onContinue = { onBookClick(readingNow.book.id) }
-            )
-        }
-    } else {
-        null
+    val pulloutBackdrop = rememberLayerBackdrop {
+        drawRect(palette.background)
+        drawContent()
     }
+    val dockBackdrop = rememberLayerBackdrop {
+        drawRect(palette.background)
+        drawContent()
+    }
+    val searchBackdrop = rememberLayerBackdrop {
+        drawRect(palette.background)
+        drawContent()
+    }
+    val headerBackdrop = rememberCanvasBackdrop {
+        drawRect(palette.background)
+    }
+    val hazeState = rememberHazeState()
+    val dockHazeState = rememberHazeState()
+    var searchChromePx by remember { mutableIntStateOf(0) }
+    val searchChromeDp = with(LocalDensity.current) { searchChromePx.toDp() }
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dockClearance = navBarBottom + (if (readingNow != null) 168.dp else 100.dp)
 
     Box(
         Modifier
             .fillMaxSize()
-            .background(palette.background)
+            .liquidAurora(dark)
     ) {
-        Column(Modifier.fillMaxSize()) {
-            LibraryHeader(
-                bookCount = state.books.size,
-                loading = state.loading,
-                palette = palette,
-                onSearch = { onNavigateDiscover("") },
-                onDiscover = { onNavigateDiscover("") },
-                onSettings = onNavigateSettings
-            )
-            Spacer(Modifier.height(10.dp))
-            BookSearchField(
-                query = query,
-                onQueryChange = {
-                    query = it
-                    viewModel.setQuery(it)
-                },
-                onClear = {
-                    query = ""
-                    viewModel.clearQuery()
-                },
-                placeholder = "Tìm trong thư viện",
-                horizontalPadding = 20.dp
-            )
-            val aiNote = state.aiSearchNote
-            if (!aiNote.isNullOrBlank() && query.isNotBlank()) {
-                Text(
-                    "AI đã mở rộng truy vấn: “$aiNote”",
-                    fontSize = 11.sp,
-                    color = palette.inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 4.dp)
-                )
-            }
+        // Sibling A: Toàn bộ màn hình trang chủ làm nguồn khúc xạ cho BookPullout.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .layerBackdrop(pulloutBackdrop)
+                .hazeSource(hazeState)
+        ) {
+            // Sibling A1: Nội dung 2 tab (My Books / Gợi ý) làm nguồn khúc xạ cho 2 thanh đáy Liquid Glass.
             Box(
                 Modifier
-                    .fillMaxWidth()
-                    .height(14.dp)
+                    .fillMaxSize()
+                    .layerBackdrop(dockBackdrop)
+                    .hazeSource(dockHazeState)
             ) {
-                if (state.loading) {
-                    LinearProgressIndicator(
-                        Modifier
-                            .align(Alignment.Center)
-                            .fillMaxWidth()
-                            .height(1.5.dp),
-                        color = palette.ink.copy(alpha = 0.72f),
-                        trackColor = Color.Transparent
-                    )
-                }
-            }
-
-            GenreChips(
-                shelves = shelves,
-                selectedKeyword = genreKeyword,
-                palette = palette,
-                onSelect = { keyword ->
-                    genreKeyword = keyword
-                    scope.launch { gridState.scrollToItem(0) }
-                },
-                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
-            )
-
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .navigationBarsPadding()
-            ) {
-                val view: LibraryView = when {
-                    state.books.isEmpty() && query.isBlank() -> LibraryView.Empty
-                    visibleBooks.isEmpty() -> LibraryView.NoMatch
-                    else -> LibraryView.Grid
-                }
                 AnimatedContent(
-                    targetState = view,
+                    targetState = activeTab,
                     transitionSpec = {
-                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                        fadeIn(tween(200)) togetherWith fadeOut(tween(150))
                     },
-                    label = "libraryView"
-                ) { target ->
-                    when (target) {
-                        LibraryView.Empty -> EmptyLibrary(
+                    label = "homeTab"
+                ) { tabIndex ->
+                    if (tabIndex == 0) {
+                        Column(Modifier.fillMaxSize()) {
+                            LibraryHeader(
+                                bookCount = state.books.size,
+                                loading = state.loading,
+                                palette = palette,
+                                backdrop = headerBackdrop,
+                                onSettings = onNavigateSettings
+                            )
+
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            ) {
+                                // Sibling 1: Lưới bìa sách làm nguồn khúc xạ cho thanh tìm kiếm Liquid Glass.
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .layerBackdrop(searchBackdrop)
+                                ) {
+                                    val view: LibraryView = when {
+                                        state.books.isEmpty() && query.isBlank() -> LibraryView.Empty
+                                        visibleBooks.isEmpty() -> LibraryView.NoMatch
+                                        else -> LibraryView.Grid
+                                    }
+                                    AnimatedContent(
+                                        targetState = view,
+                                        transitionSpec = {
+                                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                        },
+                                        label = "libraryView"
+                                    ) { target ->
+                                        when (target) {
+                                            LibraryView.Empty -> Box(
+                                                Modifier
+                                                    .fillMaxSize()
+                                                    .padding(top = searchChromeDp, bottom = dockClearance)
+                                            ) {
+                                                EmptyLibrary(
+                                                    palette = palette,
+                                                    onAdd = onNavigateSettings,
+                                                    onDiscover = { onNavigateDiscover("") }
+                                                )
+                                            }
+                                            LibraryView.NoMatch -> Box(
+                                                Modifier
+                                                    .fillMaxSize()
+                                                    .padding(top = searchChromeDp, bottom = dockClearance)
+                                            ) {
+                                                NoMatch(
+                                                    query = query,
+                                                    palette = palette,
+                                                    onClear = {
+                                                        query = ""
+                                                        genreKeyword = null
+                                                        viewModel.clearQuery()
+                                                    },
+                                                    onDiscover = { onNavigateDiscover(query) }
+                                                )
+                                            }
+                                            LibraryView.Grid -> LibraryGrid(
+                                                books = visibleBooks,
+                                                gridState = gridState,
+                                                palette = palette,
+                                                onBookTap = viewModel::selectBook,
+                                                header = null,
+                                                topPadding = if (searchChromePx > 0) searchChromeDp + 6.dp else 118.dp,
+                                                bottomPadding = dockClearance
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Sibling 2: Ô tìm kiếm Liquid Glass + chip thể loại nổi ngay trên lưới bìa sách.
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .onSizeChanged { searchChromePx = it.height }
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0.0f to palette.background.copy(alpha = 0.55f),
+                                                0.35f to palette.background.copy(alpha = 0.12f),
+                                                1.0f to Color.Transparent
+                                            )
+                                        )
+                                ) {
+                                    Spacer(Modifier.height(10.dp))
+                                    BookSearchField(
+                                        query = query,
+                                        onQueryChange = {
+                                            query = it
+                                            viewModel.setQuery(it)
+                                        },
+                                        onClear = {
+                                            query = ""
+                                            viewModel.clearQuery()
+                                        },
+                                        placeholder = "Tìm trong thư viện",
+                                        horizontalPadding = 20.dp,
+                                        backdrop = searchBackdrop,
+                                        hazeState = hazeState
+                                    )
+                                    val aiNote = state.aiSearchNote
+                                    if (!aiNote.isNullOrBlank() && query.isNotBlank()) {
+                                        Text(
+                                            "AI mở rộng: “$aiNote”",
+                                            fontSize = 11.sp,
+                                            color = palette.inkMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 5.dp)
+                                        )
+                                    }
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(10.dp)
+                                    ) {
+                                        if (state.loading) {
+                                            LinearProgressIndicator(
+                                                Modifier
+                                                    .align(Alignment.Center)
+                                                    .fillMaxWidth()
+                                                    .height(1.5.dp),
+                                                color = palette.ink.copy(alpha = 0.72f),
+                                                trackColor = Color.Transparent
+                                            )
+                                        }
+                                    }
+
+                                    GenreChips(
+                                        shelves = shelves,
+                                        selectedKeyword = genreKeyword,
+                                        palette = palette,
+                                        onSelect = { keyword ->
+                                            genreKeyword = keyword
+                                            scope.launch { gridState.scrollToItem(0) }
+                                        },
+                                        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                                        backdrop = searchBackdrop
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        RecommendationsTab(
+                            recommendations = homeRecommendations,
+                            seedBookTitle = readingNow?.book?.title ?: state.books.firstOrNull()?.title,
                             palette = palette,
-                            onAdd = onNavigateSettings,
-                            onDiscover = { onNavigateDiscover("") }
-                        )
-                        LibraryView.NoMatch -> NoMatch(
-                            query = query,
-                            palette = palette,
-                            onClear = {
-                                query = ""
-                                genreKeyword = null
-                                viewModel.clearQuery()
-                            },
-                            onDiscover = { onNavigateDiscover(query) }
-                        )
-                        LibraryView.Grid -> LibraryGrid(
-                            books = visibleBooks,
-                            gridState = gridState,
-                            palette = palette,
-                            onBookTap = viewModel::selectBook,
-                            header = readingHeader
+                            dark = dark,
+                            backdrop = headerBackdrop,
+                            bottomPadding = dockClearance,
+                            onOpenQuery = onNavigateDiscover,
+                            onSettings = onNavigateSettings
                         )
                     }
                 }
             }
+
+            // Sibling A2: Cụm 2 thanh Liquid Glass nổi phía dưới (kiểu SimpMusic).
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (readingNow != null) {
+                    FloatingReadingBar(
+                        shelfBook = readingNow,
+                        palette = palette,
+                        dark = dark,
+                        backdrop = dockBackdrop,
+                        hazeState = dockHazeState,
+                        onOpenDetail = { viewModel.selectBook(readingNow) },
+                        onContinue = { onBookClick(readingNow.book.id) }
+                    )
+                }
+                SimpLiquidBottomBar(
+                    tabs = listOf(
+                        BottomDockTab("My Books", Icons.AutoMirrored.Filled.MenuBook),
+                        BottomDockTab("Gợi ý", Icons.Filled.AutoAwesome)
+                    ),
+                    selectedIndex = activeTab,
+                    onSelectTab = { activeTab = it },
+                    onSearchClick = { onNavigateDiscover("") },
+                    palette = palette,
+                    dark = dark,
+                    backdrop = dockBackdrop,
+                    hazeState = dockHazeState
+                )
+            }
         }
 
-        // Lớp chi tiết phủ toàn màn hình để header và ô tìm kiếm cũng mờ đi.
+        // Sibling B: Tấm chi tiết sách Liquid Glass khúc xạ toàn màn hình thư viện.
         BookPullout(
             selected = selected,
             onDismiss = viewModel::dismissDetail,
@@ -299,37 +441,68 @@ private fun LibraryScreen(
             onDelete = { book -> pendingDelete = book },
             onExplore = { book -> onNavigateDiscover(book.genreLabel) },
             similarQueries = similarQueries,
-            onSearchSimilar = { query -> onNavigateDiscover(query) }
+            onSearchSimilar = { query -> onNavigateDiscover(query) },
+            backdrop = pulloutBackdrop,
+            hazeState = hazeState
         )
 
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 8.dp)
+                .padding(bottom = (dockClearance - 8.dp).coerceAtLeast(8.dp))
         )
-    }
 
-    pendingDelete?.let { shelfBook ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("Xóa sách?", style = MaterialTheme.typography.titleLarge) },
-            text = {
-                Text("Xóa “${shelfBook.book.title}” khỏi thư viện và bộ nhớ máy?")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteBook(shelfBook.book)
-                        pendingDelete = null
-                    }
-                ) { Text("Xóa") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Hủy") }
+        val deleteTarget = pendingDelete
+        PaperGlassDialog(
+            visible = deleteTarget != null,
+            onDismiss = { pendingDelete = null },
+            dark = dark,
+            backdrop = pulloutBackdrop,
+            hazeState = hazeState
+        ) {
+            if (deleteTarget != null) {
+                Text(
+                    "Xóa sách?",
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 22.sp,
+                    color = palette.ink
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Xóa “${deleteTarget.book.title}” khỏi thư viện và bộ nhớ máy?",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = palette.inkMuted
+                )
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    PaperGlassButton(
+                        label = "Hủy",
+                        onClick = { pendingDelete = null },
+                        dark = dark,
+                        primary = false,
+                        palette = palette,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PaperGlassButton(
+                        label = "Xóa",
+                        onClick = {
+                            viewModel.deleteBook(deleteTarget.book)
+                            pendingDelete = null
+                        },
+                        dark = dark,
+                        primary = true,
+                        destructive = true,
+                        palette = palette,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
-        )
+        }
     }
 }
 
@@ -340,16 +513,15 @@ private sealed interface LibraryView {
 }
 
 /**
- * Header tối giản: tiêu đề Serif lớn, dòng phụ đếm sách, các nút icon
- * (tìm kiếm, cài đặt) bên phải. Nhập sách và sao lưu nằm trong Cài đặt.
+ * Header tối giản: tiêu đề Serif lớn ("My Books"), dòng phụ đếm sách, nút Cài đặt
+ * Liquid Glass bên phải. Tìm kiếm đã chuyển xuống nút tròn đáy kiểu SimpMusic.
  */
 @Composable
 private fun LibraryHeader(
     bookCount: Int,
     loading: Boolean,
     palette: PaperPalette,
-    onSearch: () -> Unit,
-    onDiscover: () -> Unit,
+    backdrop: Backdrop? = null,
     onSettings: () -> Unit
 ) {
     val subtitle = when {
@@ -361,200 +533,77 @@ private fun LibraryHeader(
         Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(start = 22.dp, end = 10.dp, top = 6.dp),
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                "Thư viện",
-                style = MaterialTheme.typography.displaySmall,
+                "My Books",
+                style = MaterialTheme.typography.displayMedium,
                 fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Normal,
-                fontSize = 35.sp,
-                lineHeight = 40.sp,
-                letterSpacing = (-0.5).sp,
+                fontSize = 38.sp,
+                lineHeight = 44.sp,
+                letterSpacing = (-0.3).sp,
                 color = palette.ink
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = palette.inkMuted.copy(alpha = 0.9f),
-                letterSpacing = 0.2.sp,
+                color = palette.inkMuted,
+                letterSpacing = 0.1.sp,
                 maxLines = 1
             )
         }
-        val searchInteraction = remember { MutableInteractionSource() }
         val settingsInteraction = remember { MutableInteractionSource() }
-        IconButton(
-            onClick = onSearch,
-            interactionSource = searchInteraction,
-            modifier = Modifier.pressScale(searchInteraction, pressedScale = 0.93f)
-        ) {
-            Icon(
-                Icons.Filled.Search,
-                contentDescription = "Tìm kiếm",
-                tint = palette.ink.copy(alpha = 0.70f),
-                modifier = Modifier.size(21.dp)
-            )
-        }
-        IconButton(
-            onClick = onSettings,
-            interactionSource = settingsInteraction,
-            modifier = Modifier.pressScale(settingsInteraction, pressedScale = 0.93f)
-        ) {
-            Icon(
-                Icons.Filled.Settings,
-                contentDescription = "Cài đặt",
-                tint = palette.ink.copy(alpha = 0.70f),
-                modifier = Modifier.size(21.dp)
-            )
-        }
+        LibraryGlassIconButton(
+            icon = Icons.Filled.Settings,
+            contentDescription = "Cài đặt",
+            palette = palette,
+            backdrop = backdrop,
+            interaction = settingsInteraction,
+            onClick = onSettings
+        )
     }
 }
 
-/**
- * Khối "Đang đọc" kiểu Apple Books: bìa nhỏ, tiêu đề, tiến độ và một nút
- * tiếp tục duy nhất. Chạm thẻ để xem chi tiết, chạm "Đọc tiếp" để mở sách.
- */
 @Composable
-private fun ReadingNowCard(
-    shelfBook: ShelfBook,
+private fun LibraryGlassIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
     palette: PaperPalette,
-    onOpenDetail: () -> Unit,
-    onContinue: () -> Unit
+    backdrop: Backdrop?,
+    interaction: MutableInteractionSource,
+    onClick: () -> Unit
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val book = shelfBook.book
-    val percent = (shelfBook.progress * 100).roundToInt().coerceIn(1, 100)
-    val cardShape = RoundedCornerShape(18.dp)
-    Column(
+    val dark = palette.background.red < 0.25f
+    Box(
         Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 3.dp,
-                shape = cardShape,
-                clip = false,
-                ambientColor = palette.shadow.copy(alpha = 0.18f),
-                spotColor = palette.shadow.copy(alpha = 0.22f)
+            .size(44.dp)
+            .paperGlassSurface(
+                backdrop = backdrop,
+                shape = CircleShape,
+                dark = dark,
+                pill = false,
+                tintAlpha = if (dark) 0.52f else 0.62f,
+                interactionSource = interaction,
+                pressedScale = 0.88f
             )
-            .clip(cardShape)
-            .background(palette.surface)
-            .pressScale(interaction, pressedScale = 0.985f)
-            .clickable(interactionSource = interaction, indication = null, onClick = onOpenDetail)
-            .padding(14.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .width(58.dp)
-                    .aspectRatio(2f / 3f)
-                    .shadow(
-                        elevation = 6.dp,
-                        shape = RoundedCornerShape(6.dp),
-                        ambientColor = palette.shadow.copy(alpha = 0.24f),
-                        spotColor = palette.shadow.copy(alpha = 0.32f)
-                    )
-                    .clip(RoundedCornerShape(6.dp))
-            ) {
-                BookCover(
-                    imagePath = book.coverPath,
-                    title = book.title,
-                    author = book.author,
-                    modifier = Modifier.fillMaxSize(),
-                    palette = palette
-                )
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .border(0.5.dp, palette.ink.copy(alpha = 0.10f), RoundedCornerShape(6.dp))
-                )
-            }
-            Spacer(Modifier.width(15.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "ĐANG ĐỌC",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.inkMuted,
-                    letterSpacing = 1.1.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    book.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.ink,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (book.author.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        book.author,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.inkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(9.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(palette.hairline)
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(shelfBook.progress.coerceIn(0.02f, 1f))
-                                .fillMaxHeight()
-                                .background(palette.ink.copy(alpha = 0.78f))
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "$percent%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.inkMuted,
-                        maxLines = 1
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                ContinueReadingButton(palette = palette, onClick = onContinue)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ContinueReadingButton(palette: PaperPalette, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        Modifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(50))
-            .background(palette.accent)
-            .pressScale(interaction, pressedScale = 0.94f)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
     ) {
         Icon(
-            Icons.Filled.PlayArrow,
-            contentDescription = null,
-            tint = palette.onAccent,
-            modifier = Modifier.size(14.dp)
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            "Đọc tiếp",
-            color = palette.onAccent,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1
+            icon,
+            contentDescription = contentDescription,
+            tint = palette.ink.copy(alpha = 0.82f),
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -682,6 +731,7 @@ private fun MinimalButton(
     Box(
         Modifier
             .height(44.dp)
+            .pressScale(interaction, pressedScale = 0.91f)
             .clip(RoundedCornerShape(14.dp))
             .background(if (primary) palette.accent else Color.Transparent)
             .border(
@@ -689,7 +739,6 @@ private fun MinimalButton(
                 if (primary) Color.Transparent else palette.hairline,
                 RoundedCornerShape(14.dp)
             )
-            .pressScale(interaction, pressedScale = 0.95f)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center

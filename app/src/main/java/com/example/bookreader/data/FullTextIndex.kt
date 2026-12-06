@@ -54,7 +54,13 @@ class FullTextIndex(private val db: AppDatabase) {
                 .use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
         }.getOrDefault(emptySet())
         books.asSequence()
-            .filter { it.format == BookFormat.EPUB.name && it.id !in existing }
+            .filter {
+                it.format == BookFormat.EPUB.name &&
+                    !it.id.startsWith("remote:") &&
+                    !it.filePath.startsWith("http://", ignoreCase = true) &&
+                    !it.filePath.startsWith("https://", ignoreCase = true) &&
+                    it.id !in existing
+            }
             .take(limit)
             .forEach { index(it) }
     }
@@ -77,7 +83,8 @@ object EpubTextExtractor {
                     if (count >= MAX_FILES || out.length >= MAX_TOTAL_CHARS) break
                     val name = entry.name.lowercase()
                     if (entry.isDirectory || !name.matches(XHTML)) continue
-                    if (name.contains("nav.") || name.contains("toc.") || name.contains("cover.")) {
+                    val baseName = name.substringAfterLast('/')
+                    if (baseName.startsWith("nav.") || baseName.startsWith("toc.") || baseName.startsWith("cover.")) {
                         continue
                     }
                     val html = zip.getInputStream(entry).use { input ->

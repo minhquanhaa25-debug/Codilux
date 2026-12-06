@@ -37,7 +37,7 @@ internal data class IaResponseBody(
 @Serializable
 internal data class IaDoc(
     val identifier: String = "",
-    val title: String = "",
+    val title: JsonElement? = null,
     val creator: JsonElement? = null,
     val format: JsonElement? = null,
     val language: JsonElement? = null,
@@ -56,7 +56,7 @@ class InternetArchiveProvider(
 
     companion object {
         private const val TAG = "InternetArchiveProvider"
-        private const val USER_AGENT = "Codilux/1.0 (Android; open-source-ebook-reader)"
+        private const val USER_AGENT = "BookReader/1.0 (Android; open-source-ebook-reader)"
     }
 
     private val client = okHttpClient.newBuilder()
@@ -118,7 +118,7 @@ class InternetArchiveProvider(
                 val identifier = doc.identifier.trim()
                 if (identifier.isBlank()) return@mapNotNull null
 
-                val title = doc.title.ifBlank { identifier }
+                val title = extractStringList(doc.title).firstOrNull().orEmpty().ifBlank { identifier }
                 val authors = extractStringList(doc.creator)
                 val formats = extractStringList(doc.format)
                 val format = detectFormat(formats)

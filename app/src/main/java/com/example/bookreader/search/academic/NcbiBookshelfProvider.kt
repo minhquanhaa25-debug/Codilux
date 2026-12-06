@@ -40,7 +40,7 @@ class NcbiBookshelfProvider(
 
     companion object {
         private const val TAG = "NcbiBookshelfProvider"
-        private const val USER_AGENT = "Codilux/1.0 (Android; open-source-ebook-reader)"
+        private const val USER_AGENT = "BookReader/1.0 (Android; open-source-ebook-reader)"
         private const val BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
         private const val MAX_RESULTS = 12
         private const val TOOL = "BookReader"

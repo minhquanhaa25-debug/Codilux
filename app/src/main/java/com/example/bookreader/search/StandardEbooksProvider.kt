@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.jsoup.Jsoup
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.IOException
@@ -25,7 +26,7 @@ class StandardEbooksProvider(
 
     companion object {
         private const val TAG = "StandardEbooksProvider"
-        private const val USER_AGENT = "Codilux/1.0 (Android; open-source-ebook-reader)"
+        private const val USER_AGENT = "BookReader/1.0 (Android; open-source-ebook-reader)"
     }
 
     private val client = okHttpClient.newBuilder()
@@ -55,11 +56,16 @@ class StandardEbooksProvider(
 
         try {
             val response = client.fetchText(request)
-            if (!response.isSuccessful) {
-                Log.w(TAG, "Standard Ebooks HTTP error: ${response.code}")
-                return@withContext emptyList()
+            if (response.isSuccessful) {
+                return@withContext parseFeed(response.body.byteInputStream())
             }
-            parseFeed(response.body.byteInputStream())
+            // Feed OPDS /all của Standard Ebooks đôi khi yêu cầu Patrons Circle (401/403):
+            // fallback sang trang tìm kiếm HTML công khai để vẫn lấy được EPUB3 mở chất lượng cao.
+            if (response.code == 401 || response.code == 403) {
+                return@withContext searchPublicCatalogHtml(trimmedQuery)
+            }
+            Log.w(TAG, "Standard Ebooks HTTP error: ${response.code}")
+            emptyList()
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
@@ -109,7 +115,7 @@ class StandardEbooksProvider(
                     val linkEl = linkNodes.item(j) as? Element ?: continue
                     val rel = linkEl.getAttribute("rel")
                     val type = linkEl.getAttribute("type")
-                    val href = linkEl.getAttribute("href")
+                    val href = resolveUrl(linkEl.getAttribute("href"))
 
                     when {
                         rel == "http://opds-spec.org/image/thumbnail" -> thumbnailUrl = href
@@ -152,6 +158,61 @@ class StandardEbooksProvider(
             Log.w(TAG, "Failed to parse feed DOM: ${e.message}", e)
             emptyList()
         }
+    }
+
+    private suspend fun searchPublicCatalogHtml(query: String): List<OnlineBookItem> {
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("standardebooks.org")
+            .addPathSegment("ebooks")
+            .addQueryParameter("query", query)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "text/html,application/xhtml+xml")
+            .build()
+        val response = client.fetchText(request)
+        if (!response.isSuccessful) return emptyList()
+        val doc = Jsoup.parse(response.body, "https://standardebooks.org")
+        val seen = HashSet<String>()
+        return doc.select("ol.ebooks-list li, li[typeof*=Book], a[href^=/ebooks/]").mapNotNull { el ->
+            val anchor = if (el.tagName() == "a") el else el.selectFirst("a[href^=/ebooks/]")
+            val href = anchor?.attr("href").orEmpty()
+            val slug = href.removePrefix("/ebooks/").substringBefore('#').substringBefore('?').trim('/')
+            if (slug.count { it == '/' } !in 1..2 || !seen.add(slug)) return@mapNotNull null
+            val title = (el.selectFirst("[property=schema:name], p a, span[property=schema:name]")?.text()
+                ?: anchor?.text()).orEmpty().trim()
+            if (title.length < 2) return@mapNotNull null
+            val authors = el.select("[property=schema:author] [property=schema:name], p.author a")
+                .map { it.text().trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+            val img = el.selectFirst("img")?.absUrl("src")?.takeIf { it.startsWith("http") }
+                ?: "https://standardebooks.org/ebooks/$slug/downloads/cover-thumbnail.jpg"
+            val epubFile = "${slug.replace('/', '_')}.epub"
+            OnlineBookItem(
+                id = "se:${slug.replace('/', '_')}",
+                title = title,
+                authors = authors,
+                thumbnailUrl = img,
+                webUrl = "https://standardebooks.org/ebooks/$slug",
+                downloadUrl = "https://standardebooks.org/ebooks/$slug/downloads/$epubFile?source=feed",
+                format = "EPUB",
+                source = OnlineSource.STANDARD_EBOOKS.name,
+                sourceDisplayName = OnlineSource.STANDARD_EBOOKS.displayName,
+                language = "en",
+                ebookAccess = OnlineAccess.PUBLIC,
+                license = "PD",
+                matchedBy = "title"
+            )
+        }.take(24)
+    }
+
+    private fun resolveUrl(href: String): String = when {
+        href.startsWith("http://") || href.startsWith("https://") -> href
+        href.startsWith("/") -> "https://standardebooks.org$href"
+        else -> "https://standardebooks.org/$href"
     }
 
     private fun getFirstElementText(element: Element, tagName: String): String {

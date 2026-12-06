@@ -1,5 +1,6 @@
 package com.example.bookreader.ai
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -21,4 +22,17 @@ data class AiSearchInsight(
     /** Chỉ hiển thị khi có ít nhất một thông tin dùng được. */
     val isUsable: Boolean
         get() = intent.isNotBlank() || suggestions.isNotEmpty()
+}
+
+/** Kết quả Query Expansion hợp nhất (một request duy nhất cho thanh tìm kiếm). */
+@Serializable
+data class AiSearchExpansion(
+    @SerialName("expanded")
+    val expandedQueries: List<String> = emptyList(),
+    val intent: String = "",
+    val suggestions: List<String> = emptyList(),
+    val summary: String? = null
+) {
+    val isUsable: Boolean
+        get() = expandedQueries.isNotEmpty() || intent.isNotBlank() || suggestions.isNotEmpty()
 }

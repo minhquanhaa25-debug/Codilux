@@ -36,7 +36,7 @@ class OpenTextbookLibraryProvider(
 
     companion object {
         private const val TAG = "OpenTextbookLibrary"
-        private const val USER_AGENT = "Codilux/1.0 (Android; open-source-ebook-reader)"
+        private const val USER_AGENT = "BookReader/1.0 (Android; open-source-ebook-reader)"
         private const val ENDPOINT = "https://open.umn.edu/opentextbooks/textbooks.json"
     }
 

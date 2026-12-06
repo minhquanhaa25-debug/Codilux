@@ -33,7 +33,7 @@ class AniListProvider(
     companion object {
         private const val TAG = "AniListProvider"
         private const val ENDPOINT = "https://graphql.anilist.co"
-        private const val USER_AGENT = "Codilux/1.0 (Android; open-source-ebook-reader)"
+        private const val USER_AGENT = "BookReader/1.0 (Android; open-source-ebook-reader)"
         private const val PAGE_SIZE = 10
 
         val MEDIA_FIELDS = """
@@ -236,8 +236,10 @@ class AniListProvider(
         val url = link.url.orEmpty().lowercase()
         val site = link.site.orEmpty().lowercase()
         if (!url.startsWith("http")) return -1000
-        if (NON_READING_HOSTS.any { url.contains(it) }) return -1000
-        if (OFFICIAL_READING_HOSTS.any { url.contains(it) }) return 1000
+        val host = runCatching { java.net.URI(url).host?.lowercase().orEmpty() }.getOrDefault("")
+            .removePrefix("www.")
+        if (NON_READING_HOSTS.any { host == it || host.endsWith(".$it") }) return -1000
+        if (OFFICIAL_READING_HOSTS.any { host == it || host.endsWith(".$it") }) return 1000
         if (site.contains("official") || site.contains("publisher")) return 500
         val readingWords = listOf("manga", "comic", "read", "book", "webtoon", "novel")
         return if (readingWords.any { site.contains(it) || url.contains(it) }) 200 else 50

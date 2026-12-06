@@ -103,7 +103,7 @@ class AiQueryIntelligence(
                     Log.w(TAG, "refine HTTP ${response.code} (${config.provider.storageKey})")
                     return@withContext null
                 }
-                val body = response.body?.string() ?: return@withContext null
+                val body = response.body.string()
                 val parsed = json.decodeFromString<ChatResponse>(body)
                 val raw = parsed.choices.firstOrNull()?.message?.content?.trim().orEmpty()
                 sanitize(raw)
@@ -132,7 +132,7 @@ class AiQueryIntelligence(
                 )
                 executeCall(request).use { response ->
                     if (!response.isSuccessful) return@withContext null
-                    val body = response.body?.string() ?: return@withContext null
+                    val body = response.body.string()
                     json.decodeFromString<ChatResponse>(body)
                         .choices.firstOrNull()?.message?.content?.trim()
                         ?.takeIf { it.isNotBlank() }
@@ -144,6 +144,41 @@ class AiQueryIntelligence(
                 null
             }
         }
+
+    /**
+     * Mở rộng truy vấn trực tiếp từ thanh tìm kiếm trong MỘT request duy nhất:
+     * trả về 1-2 truy vấn mở rộng (tên tiếng Anh/Việt/tác giả/từ khoá liên quan),
+     * ý định đọc hiểu và gợi ý tìm kiếm tiếp.
+     */
+    suspend fun expandSearch(query: String): AiSearchExpansion? = withContext(Dispatchers.IO) {
+        val config = settings.read()
+        if (!config.enabled) return@withContext null
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return@withContext null
+        try {
+            val request = buildChatRequest(
+                config = config,
+                systemPrompt = EXPAND_SYSTEM_PROMPT,
+                userPrompt = trimmed,
+                maxTokens = 260
+            )
+            executeCall(request).use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "expandSearch HTTP ${response.code} (${config.provider.storageKey})")
+                    return@withContext null
+                }
+                val body = response.body.string()
+                val raw = json.decodeFromString<ChatResponse>(body)
+                    .choices.firstOrNull()?.message?.content?.trim().orEmpty()
+                parseExpansion(raw, original = trimmed)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "expandSearch error: ${e.javaClass.simpleName}")
+            null
+        }
+    }
 
     /**
      * "AI hiểu ý bạn": một request chat trả JSON gồm intent + suggestions + summary.
@@ -168,7 +203,7 @@ class AiQueryIntelligence(
                     Log.w(TAG, "insight HTTP ${response.code} (${config.provider.storageKey})")
                     return@withContext null
                 }
-                val body = response.body?.string() ?: return@withContext null
+                val body = response.body.string()
                 val raw = json.decodeFromString<ChatResponse>(body)
                     .choices.firstOrNull()?.message?.content?.trim().orEmpty()
                 parseInsight(raw)
@@ -221,7 +256,7 @@ class AiQueryIntelligence(
                     maxTokens = 64
                 )
                 executeCall(request).use { response ->
-                    val body = response.body?.string().orEmpty()
+                    val body = response.body.string()
                     // Đọc hết body rồi mới đo để phản ánh đúng thời gian model trả lời.
                     val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
                     if (!response.isSuccessful) {
@@ -290,7 +325,7 @@ class AiQueryIntelligence(
                 temperature = 0.4
             )
             executeCall(request).use { response ->
-                val body = response.body?.string().orEmpty()
+                val body = response.body.string()
                 if (!response.isSuccessful) {
                     Log.w(TAG, "answer HTTP ${response.code} (${config.provider.storageKey})")
                     return@withContext AiReply.Error(response.code, extractServerMessage(body))
@@ -355,7 +390,9 @@ class AiQueryIntelligence(
                     if (continuation.isCancelled) {
                         response.close()
                     } else {
-                        continuation.resume(response)
+                        continuation.resume(response) { _, _, _ ->
+                            runCatching { response.close() }
+                        }
                     }
                 }
             })
@@ -478,6 +515,51 @@ class AiQueryIntelligence(
             .takeIf { it.isUsable }
     }
 
+    private fun parseExpansion(raw: String, original: String): AiSearchExpansion? {
+        if (raw.isBlank()) return null
+        val cleaned = raw
+            .replace(Regex("(?is)```(?:json)?\\s*"), "")
+            .replace("```", "")
+            .trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        val candidate = cleaned.substring(start, end + 1)
+        val parsed = runCatching {
+            json.decodeFromString<AiSearchExpansion>(candidate)
+        }.getOrNull() ?: return null
+
+        val queries = parsed.expandedQueries
+            .mapNotNull { sanitize(it) }
+            .filter { !it.equals(original, ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+            .take(2)
+        val suggestions = parsed.suggestions
+            .map { it.replace(Regex("[\\r\\n]+"), " ").replace(Regex("\\s+"), " ").trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+            .take(4)
+        val intent = parsed.intent
+            .replace(Regex("[\\r\\n]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(220)
+        val summary = parsed.summary
+            ?.replace(Regex("[\\r\\n]+"), " ")
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+            ?.take(320)
+            ?.takeIf { it.isNotBlank() }
+
+        val cleanedExpansion = AiSearchExpansion(
+            expandedQueries = queries,
+            intent = intent,
+            suggestions = suggestions,
+            summary = summary
+        )
+        return cleanedExpansion.takeIf { it.isUsable }
+    }
+
     private companion object {
         const val TAG = "AiQueryIntelligence"
 
@@ -499,6 +581,17 @@ class AiQueryIntelligence(
                 "trả về đúng từ khóa thể loại tiếng Anh (horror, mystery, self-help, poetry). " +
                 "Nếu là câu chuyện mô tả, rút gọn thành tên sách hoặc từ khóa chủ đề. " +
                 "Không giải thích, không thêm dấu ngoặc, không thêm dấu chấm cuối."
+
+        const val EXPAND_SYSTEM_PROMPT =
+            "Bạn là công cụ Query Expansion cho app đọc sách. Nhận câu tìm kiếm tiếng Việt hoặc tiếng Anh, " +
+                "hãy trả về CHỈ MỘT JSON hợp lệ (không markdown, không giải thích): " +
+                "{\"expanded\":[\"...\"],\"intent\":\"...\",\"suggestions\":[\"...\"],\"summary\":\"...\"}. " +
+                "expanded: 1 hoặc 2 truy vấn ngắn chuẩn xác nhất để tìm sách bản đầy đủ trên Internet Archive, Gutenberg, " +
+                "Standard Ebooks, TVE-4U và Anna's Archive (ưu tiên tên sách/tác giả gốc bằng tiếng Anh hoặc tiếng Việt có dấu, " +
+                "hoặc từ khóa thể loại chuẩn). " +
+                "intent: 1 câu tiếng Việt ngắn nói ý định tìm kiếm. " +
+                "suggestions: 2 đến 4 cụm tìm liên quan thật ngắn. " +
+                "summary: 1-2 câu gợi ý ngắn."
 
         /** Prompt insight: bắt buộc model trả đúng một object JSON theo schema. */
         const val INSIGHT_SYSTEM_PROMPT =
