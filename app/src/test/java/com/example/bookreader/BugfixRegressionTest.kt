@@ -226,6 +226,7 @@ class BugfixRegressionTest {
     fun annasArchive_parsesResultsAndDetectsDdosGuard() {
         val provider = AnnasArchiveProvider(OkHttpClient())
         assertTrue(provider.isBotChallenge("<title>DDoS-Guard</title><h1>Checking your browser</h1>"))
+        assertTrue(provider.isBotChallenge("<title>Redirecting...</title><div id=\"loading\">Loading...</div>"))
         val html = """
             <html><body>
               <div class="flex">

@@ -491,7 +491,10 @@ object DiscoverFilters {
         SourceOption(OnlineSource.STANDARD_EBOOKS.name, "Standard Ebooks"),
         SourceOption(OnlineSource.OPEN_LIBRARY.name, "Open Library"),
         SourceOption(OnlineSource.WIKISOURCE.name, "Wikisource"),
-        SourceOption(OnlineSource.OPENSTAX.name, "OpenStax")
+        SourceOption(OnlineSource.OPENSTAX.name, "OpenStax"),
+        SourceOption(OnlineSource.WIKIBOOKS.name, "Wikibooks"),
+        SourceOption(OnlineSource.NCBI_BOOKSHELF.name, "NCBI Bookshelf"),
+        SourceOption(OnlineSource.OPEN_TEXTBOOK_LIBRARY.name, "Open Textbook")
     )
 
     /** Phạm vi: tất cả / chỉ trong máy / chỉ kết quả online. */

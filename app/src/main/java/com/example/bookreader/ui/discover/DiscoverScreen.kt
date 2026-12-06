@@ -479,7 +479,7 @@ private fun DiscoverHeader(
                 when {
                     queryActive && searching -> "Đang tìm ở ${sourceCount.coerceAtLeast(1)} nguồn..."
                     queryActive -> "$resultCount bản từ ${sourceCount.coerceAtLeast(1)} nguồn sách mở"
-                    else -> "$sourceCount kho sách đầy đủ: TVE-4U, Anna's Archive, Internet Archive, Gutenberg, Standard Ebooks, Wikisource, OpenStax"
+                    else -> "$sourceCount kho sách đầy đủ: TVE-4U, Anna's Archive, Internet Archive, Gutenberg, Standard Ebooks, Wikisource, OpenStax, Wikibooks, NCBI, Open Textbook"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.inkMuted

@@ -8,6 +8,9 @@ import com.example.bookreader.data.OnlineAccess
 import com.example.bookreader.data.OnlineBookItem
 import com.example.bookreader.data.SearchCacheEntity
 import com.example.bookreader.data.TextNormalizer
+import com.example.bookreader.search.academic.NcbiBookshelfProvider
+import com.example.bookreader.search.academic.OpenTextbookLibraryProvider
+import com.example.bookreader.search.academic.WikibooksProvider
 import com.example.bookreader.search.vi.Tve4uProvider
 import com.example.bookreader.search.engine.RankingEngine
 import com.example.bookreader.search.engine.SearchDiagnostics
@@ -89,7 +92,11 @@ class SearchManager(
         WikisourceProvider(searchClient, language = "en", displayName = "Wikisource (EN)"),
         OpenStaxProvider(searchClient),
         Tve4uProvider(searchClient),
-        AnnasArchiveProvider(searchClient)
+        AnnasArchiveProvider(searchClient),
+        WikibooksProvider(searchClient, language = "en", displayName = "Wikibooks (EN)"),
+        WikibooksProvider(searchClient, language = "vi", displayName = "Wikibooks (VI)"),
+        NcbiBookshelfProvider(searchClient),
+        OpenTextbookLibraryProvider(searchClient)
     )
 
     /** Số nguồn duy nhất (chip lọc) và số endpoint thực tế đang gọi. */
@@ -102,16 +109,28 @@ class SearchManager(
      * timeout). Tự hoạt động lại khi hết hạn hoặc khi có một lượt gọi thành công.
      */
     private val providerCooldown = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val providerFailures = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     private fun isCoolingDown(provider: BookSearchProvider, now: Long): Boolean =
         (providerCooldown[provider.displayName] ?: 0L) > now
 
     private fun markProviderDown(provider: BookSearchProvider) {
-        providerCooldown[provider.displayName] = System.currentTimeMillis() + PROVIDER_COOLDOWN_MS
+        val count = (providerFailures.merge(provider.displayName, 1) { old, inc -> old + inc }) ?: 1
+        if (count >= COOLDOWN_FAILURE_THRESHOLD) {
+            providerCooldown[provider.displayName] = System.currentTimeMillis() + PROVIDER_COOLDOWN_MS
+            providerFailures.remove(provider.displayName)
+        }
     }
 
     private fun markProviderUp(provider: BookSearchProvider) {
+        providerFailures.remove(provider.displayName)
         providerCooldown.remove(provider.displayName)
+    }
+
+    private fun providerTimeoutMs(provider: BookSearchProvider): Long = when (provider) {
+        is OpenLibraryProvider -> OPEN_LIBRARY_TIMEOUT_MS
+        is OpenTextbookLibraryProvider -> OPEN_TEXTBOOK_TIMEOUT_MS
+        else -> PROVIDER_TIMEOUT_MS
     }
 
         /** Google Books chỉ bật khi dùng provider tùy biến có key; mặc định chỉ giữ kho full-book. */
@@ -157,18 +176,17 @@ class SearchManager(
     companion object {
         private const val TAG = "BRSEARCH"
 
-        /** Mỗi endpoint có trần riêng: một nguồn chậm không giữ cả mẻ tìm kiếm. */
+        /** Mỗi endpoint có trần riêng: nguồn chậm (OpenLibrary, OTL) có ngân sách riêng. */
         private const val PROVIDER_TIMEOUT_MS = 6_500L
+        private const val OPEN_TEXTBOOK_TIMEOUT_MS = 8_500L
+        private const val OPEN_LIBRARY_TIMEOUT_MS = 12_500L
 
         /** Trần chờ tất cả provider, phòng trường hợp một nguồn bỏ qua huỷ. */
-        private const val JOIN_TIMEOUT_MS = 8_000L
+        private const val JOIN_TIMEOUT_MS = 13_500L
 
-        /** Thời gian tạm nghỉ cho nguồn vừa lỗi/timeout.
-         *
-         * 10 phút là quá thô: Google Books không key luôn trả 429 nên bị tắt gần
-         * như vĩnh viễn, Wikisource bị 429 khi burst cũng bị khóa cả buổi. Rút
-         * xuống 60 giây để nguồn được thử lại nhanh. */
-        private const val PROVIDER_COOLDOWN_MS = 60L * 1000
+        /** Tạm nghỉ 25 giây sau 2 lỗi liên tiếp để tránh khóa oan OpenLibrary/Gutendex. */
+        private const val COOLDOWN_FAILURE_THRESHOLD = 2
+        private const val PROVIDER_COOLDOWN_MS = 25L * 1000
         private const val MAX_RESULTS = 120
         private const val RAW_CACHE_PREFIX = "v3|"
         private const val DISPLAY_CACHE_PREFIX = "v4r|"
@@ -340,7 +358,7 @@ class SearchManager(
                 task.probes.map { probe ->
                     async {
                         try {
-                            withTimeout(PROVIDER_TIMEOUT_MS) { task.provider.search(probe) }
+                            withTimeout(providerTimeoutMs(task.provider)) { task.provider.search(probe) }
                                 .also {
                                     succeededIndices.add(task.index)
                                     markProviderUp(task.provider)
@@ -475,7 +493,7 @@ class SearchManager(
                     var items: List<OnlineBookItem> = emptyList()
                     var failed = false
                     try {
-                        items = withTimeout(PROVIDER_TIMEOUT_MS) { provider.search(probe) }
+                        items = withTimeout(providerTimeoutMs(provider)) { provider.search(probe) }
                         markProviderUp(provider)
                     } catch (e: TimeoutCancellationException) {
                         failed = true

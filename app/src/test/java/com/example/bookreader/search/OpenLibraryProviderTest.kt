@@ -182,6 +182,37 @@ class OpenLibraryProviderTest {
     }
 
     @Test
+    fun searchTransientNetworkError_retriesOnceAndSucceeds() = runBlocking {
+        var calls = 0
+        val mockJson = """
+        {
+          "numFound": 1,
+          "docs": [
+            {
+              "key": "/works/OL200W",
+              "title": "Dune Classic",
+              "author_name": ["Frank Herbert"],
+              "id_project_gutenberg": [],
+              "id_standard_ebooks": [],
+              "ia": ["duneclassic00herb"],
+              "ebook_access": "public"
+            }
+          ]
+        }
+        """.trimIndent()
+        val client = createMockClient {
+            calls++
+            if (calls == 1) -1 to "" else 200 to mockJson
+        }
+        val provider = OpenLibraryProvider(client)
+
+        val results = provider.search("Dune Classic")
+        assertEquals(2, calls)
+        assertEquals(1, results.size)
+        assertEquals("Dune Classic", results.first().title)
+    }
+
+    @Test
     fun searchBlankQuery_returnsEmptyWithoutNetworkCall() = runBlocking {
         var networkCalled = false
         val client = createMockClient {
