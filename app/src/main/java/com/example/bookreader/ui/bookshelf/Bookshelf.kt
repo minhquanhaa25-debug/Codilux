@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,11 +47,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.bookreader.ui.BookCover
+import com.example.bookreader.ui.components.paperGlassSurface
 import com.example.bookreader.ui.depthLayer
 import com.example.bookreader.ui.pressScale
 import com.example.bookreader.ui.rememberDepthProgress
 import com.example.bookreader.ui.theme.PaperPalette
 import com.example.bookreader.ui.tilt3D
+import com.kyant.backdrop.Backdrop
 import kotlinx.coroutines.delay
 
 private val CoverShape = RoundedCornerShape(8.dp)
@@ -70,7 +73,9 @@ fun LibraryGrid(
     palette: PaperPalette,
     onBookTap: (ShelfBook) -> Unit,
     modifier: Modifier = Modifier,
-    header: (@Composable () -> Unit)? = null
+    header: (@Composable () -> Unit)? = null,
+    topPadding: androidx.compose.ui.unit.Dp = 6.dp,
+    bottomPadding: androidx.compose.ui.unit.Dp = 36.dp
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val columns = when {
@@ -83,7 +88,12 @@ fun LibraryGrid(
             state = gridState,
             columns = GridCells.Fixed(columns),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 36.dp),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = topPadding,
+                bottom = bottomPadding
+            ),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalArrangement = Arrangement.spacedBy(26.dp)
         ) {
@@ -220,7 +230,8 @@ fun GenreChips(
     selectedKeyword: String?,
     palette: PaperPalette,
     onSelect: (String?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null
 ) {
     val haptics = LocalHapticFeedback.current
     val genres = remember(shelves) { shelves.nonEmptyGenres() }
@@ -236,6 +247,7 @@ fun GenreChips(
                 label = "Tất cả",
                 selected = selectedKeyword == null,
                 palette = palette,
+                backdrop = backdrop,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSelect(null)
@@ -247,6 +259,7 @@ fun GenreChips(
                 label = shelf.label,
                 selected = selectedKeyword == shelf.keyword,
                 palette = palette,
+                backdrop = backdrop,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSelect(shelf.keyword)
@@ -261,31 +274,46 @@ private fun GenrePill(
     label: String,
     selected: Boolean,
     palette: PaperPalette,
+    backdrop: Backdrop?,
     onClick: () -> Unit
 ) {
+    val dark = isSystemInDarkTheme()
     val interaction = remember { MutableInteractionSource() }
-    val background by animateColorAsState(
-        targetValue = if (selected) palette.accent else Color.Transparent,
-        animationSpec = tween(180),
-        label = "pillBackground"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) Color.Transparent else palette.hairline,
-        animationSpec = tween(180),
-        label = "pillBorder"
-    )
     val contentColor by animateColorAsState(
-        targetValue = if (selected) palette.onAccent else palette.ink.copy(alpha = 0.80f),
+        targetValue = if (selected) palette.onAccent else palette.ink.copy(alpha = 0.84f),
         animationSpec = tween(180),
         label = "pillContent"
     )
-    Box(
+    val pillModifier = if (selected) {
         Modifier
             .height(34.dp)
+            .pressScale(interaction, pressedScale = 0.88f)
             .clip(RoundedCornerShape(50))
-            .background(background)
-            .border(0.5.dp, borderColor, RoundedCornerShape(50))
-            .pressScale(interaction, pressedScale = 0.94f)
+            .background(palette.accent)
+    } else if (backdrop != null) {
+        Modifier
+            .height(34.dp)
+            .paperGlassSurface(
+                backdrop = backdrop,
+                shape = RoundedCornerShape(50),
+                dark = dark,
+                pill = true,
+                tintAlpha = if (dark) 0.54f else 0.56f,
+                blurScale = 1.05f,
+                interactionSource = interaction,
+                pressedScale = 0.88f
+            )
+            .clip(RoundedCornerShape(50))
+    } else {
+        Modifier
+            .height(34.dp)
+            .pressScale(interaction, pressedScale = 0.88f)
+            .clip(RoundedCornerShape(50))
+            .background(palette.surface.copy(alpha = 0.78f))
+            .border(0.5.dp, palette.hairline, RoundedCornerShape(50))
+    }
+    Box(
+        pillModifier
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 15.dp),
         contentAlignment = Alignment.Center

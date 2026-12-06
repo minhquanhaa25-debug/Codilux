@@ -93,16 +93,20 @@ class WikisourceProvider(
             }
         }
         if (hits.isEmpty()) hits = searchHits(trimmed)
-        val tokens = TextNormalizer.normalize(trimmed)
+        val tokens = SearchRelevance.clean(trimmed)
             .split(' ')
             .filter { it.length >= 2 }
-        val aliases = SearchRelevance.queryAliasPhrases(TextNormalizer.normalize(trimmed).trim())
+        val aliases = SearchRelevance.queryAliasPhrases(SearchRelevance.clean(trimmed))
         val kept = if (tokens.isEmpty()) {
             hits
         } else {
             hits.filter { hit ->
                 val titleNorm = TextNormalizer.normalize(hit.title)
+                val authorsNorm = TextNormalizer.normalize(extractAuthors(hit).joinToString(" "))
+                val snippetNorm = TextNormalizer.normalize(hit.snippet.orEmpty().replace(Regex("<[^>]+>"), " "))
                 tokens.all { titleNorm.contains(it) } ||
+                    tokens.all { authorsNorm.contains(it) } ||
+                    (tokens.size >= 2 && tokens.all { snippetNorm.contains(it) }) ||
                     aliases.any { alias -> " $titleNorm ".contains(" $alias ") }
             }
         }

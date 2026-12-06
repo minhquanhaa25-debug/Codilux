@@ -134,8 +134,10 @@ internal class PiperVoice(context: Context) {
         val children = appContext.assets.list(assetPath).orEmpty()
         if (children.isEmpty()) {
             target.parentFile?.mkdirs()
-            appContext.assets.open(assetPath).use { input ->
-                target.outputStream().buffered().use { output -> input.copyTo(output) }
+            runCatching {
+                appContext.assets.open(assetPath).use { input ->
+                    target.outputStream().buffered().use { output -> input.copyTo(output) }
+                }
             }
             return
         }

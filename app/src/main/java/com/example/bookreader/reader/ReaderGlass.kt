@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -21,6 +22,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +42,23 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.Role
+import com.example.bookreader.ui.components.drawLiquidGlassSheen
+import com.example.bookreader.ui.components.liquidGlassHighlight
+import com.example.bookreader.ui.components.liquidGlassInnerShadow
+import com.example.bookreader.ui.components.liquidGlassOptics
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
+import kotlin.math.roundToInt
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -54,21 +73,18 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import com.example.bookreader.ui.components.PaperGlassButton
+import com.example.bookreader.ui.components.PaperGlassPopupCard
+import com.example.bookreader.ui.components.PaperGlassPopupItem
+import com.example.bookreader.ui.components.PaperGlassSheet
+import com.example.bookreader.ui.components.PaperGlassSwitch
+import com.example.bookreader.ui.components.PaperGlassTextField
+import com.example.bookreader.ui.components.PaperHairline
+import com.example.bookreader.ui.pressScale
+import com.example.bookreader.ui.rememberLiquidGlassSpring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,6 +95,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
@@ -219,22 +237,131 @@ internal const val BRIGHTNESS_MIN = 0.05f
 private const val CHROME_AUTO_HIDE_MS = 4000L
 
 /**
- * Nút menu tròn (≡) theo Material 3: FilledTonalIconButton, icon đổi mượt khi
- * menu mở/đóng.
+ * Hiệu ứng Liquid Glass thực (AGSL RuntimeShader từ `Kyant0/AndroidLiquidGlass`
+ * kết hợp `Haze` fallback) trên nền giấy của trình đọc, có độ nảy đàn hồi khi chạm.
+ *
+ * - Thanh pill (`pill = true`): specular dày + khúc xạ mạnh (dùng chung `liquidGlassOptics`).
+ * - Nút tròn nhỏ (`pill = false`): dùng `Highlight.Plain` để viền sáng gọn.
+ */
+@Composable
+internal fun Modifier.paperLiquidGlass(
+    backdrop: Backdrop?,
+    hazeState: HazeState? = null,
+    shape: Shape,
+    dark: Boolean,
+    pill: Boolean,
+    tintAlpha: Float = if (dark) 0.54f else 0.52f,
+    interactionSource: MutableInteractionSource? = null,
+    pressedScale: Float = 0.88f
+): Modifier {
+    val spring = interactionSource?.let {
+        rememberLiquidGlassSpring(it, pressedScale = pressedScale)
+    }
+    val sx = spring?.scaleX ?: 1f
+    val sy = spring?.scaleY ?: 1f
+    val lensPulse = spring?.pulse ?: 0f
+    val tint = readerSurface(dark).copy(alpha = tintAlpha)
+    val borderColor = if (dark) {
+        Color.White.copy(alpha = (0.18f + 0.14f * lensPulse).coerceAtMost(0.46f))
+    } else {
+        Color.White.copy(alpha = (0.76f + 0.20f * lensPulse).coerceAtMost(0.98f))
+    }
+    return when {
+        backdrop != null -> this
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { shape },
+                effects = {
+                    liquidGlassOptics(pill = pill, pulse = lensPulse, blurScale = 1.2f)
+                },
+                highlight = {
+                    if (pill) liquidGlassHighlight(lensPulse) else Highlight.Plain
+                },
+                shadow = { Shadow.Default },
+                innerShadow = { liquidGlassInnerShadow(dark = dark, pulse = lensPulse) },
+                layerBlock = {
+                    if (sx != 1f || sy != 1f) {
+                        scaleX = sx
+                        scaleY = sy
+                        transformOrigin = TransformOrigin.Center
+                    }
+                },
+                onDrawSurface = {
+                    drawLiquidGlassSheen(
+                        tint = tint,
+                        dark = dark,
+                        pulse = lensPulse,
+                        strength = 0.85f
+                    )
+                }
+            )
+            .border(0.5.dp, borderColor, shape)
+
+        hazeState != null -> this
+            .graphicsLayer {
+                if (sx != 1f || sy != 1f) {
+                    scaleX = sx
+                    scaleY = sy
+                    transformOrigin = TransformOrigin.Center
+                }
+            }
+            .clip(shape)
+            .hazeBlur(
+                input = HazeInput.Sources(hazeState),
+                style = HazeBlurStyle {
+                    blurRadius(30.dp)
+                    backgroundColor(readerSurface(dark))
+                    alpha((tintAlpha + 0.24f).coerceAtMost(0.92f))
+                }
+            )
+            .border(0.5.dp, borderColor, shape)
+
+        else -> this
+            .graphicsLayer {
+                if (sx != 1f || sy != 1f) {
+                    scaleX = sx
+                    scaleY = sy
+                    transformOrigin = TransformOrigin.Center
+                }
+            }
+            .clip(shape)
+            .background(readerSurface(dark).copy(alpha = 0.94f))
+            .border(0.5.dp, readerOutline(dark), shape)
+    }
+}
+
+/**
+ * Nút menu tròn (≡) dùng Liquid Glass thực (`Highlight.Plain`) kèm độ nảy đàn hồi,
+ * giữ nguyên kích thước 56dp và icon chuyển mượt khi mở/đóng.
  */
 @Composable
 internal fun ReaderMenuButton(
     open: Boolean,
     dark: Boolean,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null,
     onClick: () -> Unit
 ) {
-    FilledTonalIconButton(
-        onClick = onClick,
-        modifier = Modifier.size(56.dp),
-        colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = readerSurface(dark),
-            contentColor = readerInk(dark)
-        )
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(56.dp)
+            .paperLiquidGlass(
+                backdrop = backdrop,
+                hazeState = hazeState,
+                shape = CircleShape,
+                dark = dark,
+                pill = false,
+                interactionSource = interaction
+            )
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
     ) {
         AnimatedContent(
             targetState = open,
@@ -247,6 +374,7 @@ internal fun ReaderMenuButton(
             Icon(
                 imageVector = if (expanded) Icons.Filled.Close else Icons.Filled.Menu,
                 contentDescription = if (expanded) "Đóng menu" else "Menu đọc sách",
+                tint = readerInk(dark),
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -254,25 +382,41 @@ internal fun ReaderMenuButton(
 }
 
 /**
- * Bong bóng trợ lý AI: nhỏ hơn nút menu, cùng bề mặt giấy để không phá tông
- * của trang đọc. Chỉ hiện cùng thanh điều khiển và ẩn ngay khi thanh ẩn.
+ * Bong bóng trợ lý AI: nút tròn nhỏ 44dp dùng Liquid Glass thực (`Highlight.Plain`)
+ * kèm độ nảy lò xo khi chạm. Chỉ hiện cùng thanh điều khiển và ẩn ngay khi thanh ẩn.
  */
 @Composable
 private fun ReaderAiButton(
     dark: Boolean,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null,
     onClick: () -> Unit
 ) {
-    FilledTonalIconButton(
-        onClick = onClick,
-        modifier = Modifier.size(44.dp),
-        colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = readerSurface(dark),
-            contentColor = readerInk(dark)
-        )
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .paperLiquidGlass(
+                backdrop = backdrop,
+                hazeState = hazeState,
+                shape = CircleShape,
+                dark = dark,
+                pill = false,
+                interactionSource = interaction
+            )
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Filled.AutoAwesome,
             contentDescription = "Cùng AI đọc sách",
+            tint = readerInk(dark),
             modifier = Modifier.size(20.dp)
         )
     }
@@ -298,43 +442,26 @@ internal fun ReaderMenuList(
     items: List<ReaderMenuAction>,
     onDismiss: () -> Unit
 ) {
-    DropdownMenu(
+    PaperGlassPopupCard(
         expanded = open,
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(20.dp),
-        containerColor = readerSurface(dark),
-        tonalElevation = 0.dp,
-        shadowElevation = 8.dp,
-        modifier = Modifier.widthIn(min = 236.dp)
+        dark = dark,
+        minWidth = 236.dp,
+        maxWidth = 280.dp
     ) {
-        Column(Modifier.padding(vertical = 6.dp)) {
-            items.forEach { item ->
-                if (item.dividerBefore) {
-                    HorizontalDivider(
-                        color = readerOutline(dark),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                    )
-                }
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = readerInk(dark)
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = null,
-                            tint = readerMuted(dark),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    },
-                    onClick = item.onClick,
-                    modifier = Modifier.padding(horizontal = 4.dp)
+        items.forEach { item ->
+            if (item.dividerBefore) {
+                PaperHairline(
+                    dark = dark,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                 )
             }
+            PaperGlassPopupItem(
+                label = item.label,
+                dark = dark,
+                icon = item.icon,
+                onClick = item.onClick
+            )
         }
     }
 }
@@ -364,15 +491,17 @@ internal fun ReaderChrome(
     /** Menu hoặc bottom sheet đang mở: giữ thanh điều khiển, không tự ẩn. */
     holdVisible: Boolean = false,
     /** Bong bóng trợ lý AI nằm cạnh nút (≡); null để ẩn hẳn. */
-    onAiClick: (() -> Unit)? = null
+    onAiClick: (() -> Unit)? = null,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
 ) {
     val offsetSpring = spring<IntOffset>(
-        dampingRatio = 0.82f,
-        stiffness = Spring.StiffnessMediumLow
+        dampingRatio = 0.62f,
+        stiffness = 360f
     )
     val scaleSpring = spring<Float>(
-        dampingRatio = 0.8f,
-        stiffness = Spring.StiffnessMediumLow
+        dampingRatio = 0.56f,
+        stiffness = 380f
     )
 
     // Tiêu đề chương / tên sách không được nằm lại trên trang: hiện rồi tự ẩn.
@@ -384,7 +513,7 @@ internal fun ReaderChrome(
     }
 
     Box(modifier.fillMaxSize()) {
-        // Tiêu đề chương / tên sách.
+        // Tiêu đề chương / tên sách (thanh pill Liquid Glass với Highlight.Default).
         AnimatedVisibility(
             visible = controlsVisible,
             enter = slideInVertically(offsetSpring) { -it } +
@@ -393,25 +522,27 @@ internal fun ReaderChrome(
                 fadeOut(tween(160)),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = readerSurface(dark).copy(alpha = 0.96f),
-                contentColor = ink,
-                tonalElevation = 2.dp,
-                shadowElevation = 2.dp,
+            Box(
                 modifier = Modifier
                     .statusBarsPadding()
                     .padding(top = 8.dp)
+                    .paperLiquidGlass(
+                        backdrop = backdrop,
+                        hazeState = hazeState,
+                        shape = RoundedCornerShape(50),
+                        dark = dark,
+                        pill = true
+                    )
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelMedium,
                     letterSpacing = 0.2.sp,
-                    color = ink.copy(alpha = 0.82f),
+                    color = ink.copy(alpha = 0.88f),
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
                 )
             }
         }
@@ -452,7 +583,12 @@ internal fun ReaderChrome(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (onAiClick != null) {
-                        ReaderAiButton(dark = dark, onClick = onAiClick)
+                        ReaderAiButton(
+                            dark = dark,
+                            backdrop = backdrop,
+                            hazeState = hazeState,
+                            onClick = onAiClick
+                        )
                         Spacer(Modifier.width(10.dp))
                     }
                     // Menu neo đúng vào nút (≡), không phải cả hàng.
@@ -460,6 +596,8 @@ internal fun ReaderChrome(
                         ReaderMenuButton(
                             open = popoverOpen,
                             dark = dark,
+                            backdrop = backdrop,
+                            hazeState = hazeState,
                             onClick = { onPopoverOpenChange(!popoverOpen) }
                         )
                         ReaderMenuList(
@@ -475,23 +613,25 @@ internal fun ReaderChrome(
     }
 }
 
-/** Bottom sheet Material 3 dùng chung cho mọi bảng của trình đọc. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Tấm đáy Paper + Liquid Glass dùng chung cho mọi bảng của trình đọc. */
 @Composable
 fun ReaderSheet(
     onDismiss: () -> Unit,
     dark: Boolean,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null,
     content: @Composable () -> Unit
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = readerSurface(dark),
-        contentColor = readerInk(dark),
-        scrimColor = Color.Black.copy(alpha = 0.32f),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    PaperGlassSheet(
+        visible = shown,
+        onDismiss = onDismiss,
+        dark = dark,
+        backdrop = backdrop,
+        hazeState = hazeState
     ) {
-        Box(Modifier.padding(start = 22.dp, end = 22.dp, bottom = 24.dp)) {
+        Box(Modifier.padding(bottom = 12.dp)) {
             content()
         }
     }
@@ -530,10 +670,13 @@ fun ReadingSettingsSheet(
     onHyphens: (Boolean) -> Unit = {},
     publisherStyles: Boolean = false,
     onPublisherStyles: (Boolean) -> Unit = {},
-    /** PDF không reflow được chữ: ẩn cỡ chữ/giãn dòng/căn lề/cuộn dọc. */
-    typographyEnabled: Boolean = true
+    /** PDF không reflow được chữ: ẩn cỡ chữ/giãn dòng/căn lề. */
+    typographyEnabled: Boolean = true,
+    verticalScrollEnabled: Boolean = typographyEnabled,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
 ) {
-    ReaderSheet(onDismiss = onDismiss, dark = dark) {
+    ReaderSheet(onDismiss = onDismiss, dark = dark, backdrop = backdrop, hazeState = hazeState) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -681,7 +824,7 @@ fun ReadingSettingsSheet(
                 }
             }
 
-            if (typographyEnabled) {
+            if (verticalScrollEnabled) {
                 Spacer(Modifier.height(18.dp))
                 SettingsSwitchRow(
                     title = "Cuộn dọc",
@@ -690,6 +833,8 @@ fun ReadingSettingsSheet(
                     dark = dark,
                     onCheckedChange = onVerticalScroll
                 )
+            }
+            if (typographyEnabled) {
                 Spacer(Modifier.height(10.dp))
                 SettingsSwitchRow(
                     title = "Gạch nối từ",
@@ -734,16 +879,10 @@ private fun SettingsSwitchRow(
             Spacer(Modifier.height(2.dp))
             Text(subtitle, fontSize = 11.sp, color = readerMuted(dark))
         }
-        Switch(
+        PaperGlassSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = if (dark) Color(0xFF141413) else Color(0xFFFAF8F5),
-                checkedTrackColor = readerInk(dark),
-                uncheckedThumbColor = readerMuted(dark),
-                uncheckedTrackColor = readerField(dark),
-                uncheckedBorderColor = readerOutline(dark).copy(alpha = 0.55f)
-            )
+            dark = dark
         )
     }
 }
@@ -835,6 +974,7 @@ private fun FontStepper(
     dark: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val percent = (fontScale * 100f).roundToInt().coerceIn(70, 180)
     val shape = RoundedCornerShape(16.dp)
     Row(
         modifier
@@ -847,14 +987,14 @@ private fun FontStepper(
     ) {
         StepButton(
             text = "A−",
-            enabled = fontScale > 0.7f,
+            enabled = percent > 70,
             dark = dark,
             modifier = Modifier.weight(1f)
         ) {
-            onFontScale((fontScale - 0.1f).coerceAtLeast(0.7f))
+            onFontScale(((percent - 10).coerceAtLeast(70)) / 100f)
         }
         Text(
-            "${(fontScale * 100).toInt().coerceIn(70, 180)}%",
+            "$percent%",
             fontSize = 12.sp,
             color = readerMuted(dark),
             textAlign = TextAlign.Center,
@@ -863,11 +1003,11 @@ private fun FontStepper(
         )
         StepButton(
             text = "A+",
-            enabled = fontScale < 1.8f,
+            enabled = percent < 180,
             dark = dark,
             modifier = Modifier.weight(1f)
         ) {
-            onFontScale((fontScale + 0.1f).coerceAtMost(1.8f))
+            onFontScale(((percent + 10).coerceAtMost(180)) / 100f)
         }
     }
 }
@@ -934,25 +1074,23 @@ private fun FontMenu(
                 modifier = Modifier.size(18.dp)
             )
         }
-        DropdownMenu(
+        PaperGlassPopupCard(
             expanded = expanded,
-            onDismissRequest = { expanded = false }
+            onDismissRequest = { expanded = false },
+            dark = dark,
+            alignment = Alignment.TopStart,
+            minWidth = 176.dp,
+            maxWidth = 240.dp
         ) {
             ReadingFont.entries.forEachIndexed { index, font ->
-                DropdownMenuItem(
-                    text = { Text(font.label) },
+                PaperGlassPopupItem(
+                    label = font.label,
+                    dark = dark,
+                    selected = index == fontIndex,
+                    icon = if (index == fontIndex) Icons.Filled.Check else null,
                     onClick = {
                         onFontSelected(index)
                         expanded = false
-                    },
-                    trailingIcon = {
-                        if (index == fontIndex) {
-                            Icon(
-                                Icons.Filled.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
                     }
                 )
             }
@@ -1065,43 +1203,47 @@ fun ContentsSheet(
     entries: List<TocEntry>,
     dark: Boolean,
     onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
 ) {
-    ReaderSheet(onDismiss = onDismiss, dark = dark) {
-        Text(
-            "Mục lục",
-            fontFamily = FontFamily.Serif,
-            fontSize = 22.sp,
-            color = readerInk(dark)
-        )
-        Spacer(Modifier.height(8.dp))
-        if (entries.isEmpty()) {
+    ReaderSheet(onDismiss = onDismiss, dark = dark, backdrop = backdrop, hazeState = hazeState) {
+        Column(Modifier.fillMaxWidth()) {
             Text(
-                "Sách này không có mục lục.",
-                fontSize = 14.sp,
-                color = readerMuted(dark),
-                modifier = Modifier.padding(vertical = 20.dp)
+                "Mục lục",
+                fontFamily = FontFamily.Serif,
+                fontSize = 22.sp,
+                color = readerInk(dark)
             )
-        } else {
-            LazyColumn(Modifier.height(380.dp)) {
-                items(entries.size) { index ->
-                    val entry = entries[index]
-                    Text(
-                        entry.title,
-                        fontSize = 14.sp,
-                        color = readerInk(dark),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelect(index) }
-                            .padding(
-                                start = 4.dp + (entry.indent * 14).dp,
-                                top = 13.dp,
-                                bottom = 13.dp,
-                                end = 4.dp
-                            )
-                    )
+            Spacer(Modifier.height(8.dp))
+            if (entries.isEmpty()) {
+                Text(
+                    "Sách này không có mục lục.",
+                    fontSize = 14.sp,
+                    color = readerMuted(dark),
+                    modifier = Modifier.padding(vertical = 20.dp)
+                )
+            } else {
+                LazyColumn(Modifier.height(380.dp)) {
+                    items(entries.size) { index ->
+                        val entry = entries[index]
+                        Text(
+                            entry.title,
+                            fontSize = 14.sp,
+                            color = readerInk(dark),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(index) }
+                                .padding(
+                                    start = 4.dp + (entry.indent * 14).dp,
+                                    top = 13.dp,
+                                    bottom = 13.dp,
+                                    end = 4.dp
+                                )
+                        )
+                    }
                 }
             }
         }
@@ -1115,10 +1257,12 @@ fun PageJumpSheet(
     currentPage: Int,
     dark: Boolean,
     onJump: (Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
 ) {
     var value by remember { mutableStateOf((currentPage + 1).toString()) }
-    ReaderSheet(onDismiss = onDismiss, dark = dark) {
+    ReaderSheet(onDismiss = onDismiss, dark = dark, backdrop = backdrop, hazeState = hazeState) {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 "Tới trang",
@@ -1133,36 +1277,29 @@ fun PageJumpSheet(
                 color = readerMuted(dark)
             )
             Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
+            PaperGlassTextField(
                 value = value,
                 onValueChange = { input -> value = input.filter { it.isDigit() }.take(5) },
+                dark = dark,
                 singleLine = true,
-                label = { Text("Trang") },
+                label = "Trang",
+                placeholder = "1–$pageCount",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(14.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(readerInk(dark))
-                    .clickable {
-                        val page = value.toIntOrNull()
-                        if (page != null) {
-                            onJump((page - 1).coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    "Tới trang",
-                    color = if (dark) Color(0xFF141413) else Color(0xFFFAF8F5),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+            PaperGlassButton(
+                label = "Tới trang",
+                onClick = {
+                    val page = value.toIntOrNull()
+                    if (page != null) {
+                        onJump((page - 1).coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
+                    }
+                },
+                dark = dark,
+                primary = true,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
@@ -1175,9 +1312,11 @@ fun EpubSearchSheet(
     results: List<String>,
     dark: Boolean,
     onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
 ) {
-    ReaderSheet(onDismiss = onDismiss, dark = dark) {
+    ReaderSheet(onDismiss = onDismiss, dark = dark, backdrop = backdrop, hazeState = hazeState) {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 "Tìm chương",
@@ -1186,11 +1325,13 @@ fun EpubSearchSheet(
                 color = readerInk(dark)
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            PaperGlassTextField(
                 value = query,
                 onValueChange = onQueryChange,
+                dark = dark,
                 singleLine = true,
-                label = { Text("Tên chương") },
+                label = "Tên chương",
+                placeholder = "Nhập từ khóa chương...",
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))
@@ -1229,9 +1370,11 @@ fun EpubBookmarksSheet(
     dark: Boolean,
     onAdd: () -> Unit,
     onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
 ) {
-    ReaderSheet(onDismiss = onDismiss, dark = dark) {
+    ReaderSheet(onDismiss = onDismiss, dark = dark, backdrop = backdrop, hazeState = hazeState) {
         Column(Modifier.fillMaxWidth()) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -1302,9 +1445,11 @@ fun BookmarksSheet(
     dark: Boolean,
     onAdd: () -> Unit,
     onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
 ) {
-    ReaderSheet(onDismiss = onDismiss, dark = dark) {
+    ReaderSheet(onDismiss = onDismiss, dark = dark, backdrop = backdrop, hazeState = hazeState) {
         Column(Modifier.fillMaxWidth()) {
             Row(
                 Modifier.fillMaxWidth(),

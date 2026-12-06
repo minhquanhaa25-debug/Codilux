@@ -3,6 +3,7 @@ package com.example.bookreader.reader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,9 +27,9 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import com.example.bookreader.ui.components.PaperGlassTextField
+import com.example.bookreader.ui.pressScale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +52,8 @@ import androidx.compose.ui.unit.sp
 import com.example.bookreader.BookReaderApp
 import com.example.bookreader.ai.AiQueryIntelligence
 import com.example.bookreader.ai.AiReply
+import com.kyant.backdrop.Backdrop
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 
 private data class ReaderAiMessage(
@@ -72,7 +75,9 @@ internal fun ReaderAiSheet(
     bookTitle: String,
     locationLabel: String,
     passage: String?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
 ) {
     val context = LocalContext.current
     val container = remember(context) {
@@ -128,8 +133,10 @@ internal fun ReaderAiSheet(
                     )
                 )
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            null
+            AiReply.Error(null, e.message)
         }
         sending = false
         when (reply) {
@@ -167,7 +174,7 @@ internal fun ReaderAiSheet(
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
 
-    ReaderSheet(onDismiss = onDismiss, dark = dark) {
+    ReaderSheet(onDismiss = onDismiss, dark = dark, backdrop = backdrop, hazeState = hazeState) {
         Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -269,11 +276,17 @@ internal fun ReaderAiSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 quickPrompts.forEach { prompt ->
+                    val promptInteraction = remember { MutableInteractionSource() }
                     Box(
                         Modifier
+                            .pressScale(promptInteraction, pressedScale = 0.91f)
                             .clip(RoundedCornerShape(50))
                             .background(readerField(dark))
-                            .clickable(enabled = !sending && !loadingPassage) {
+                            .clickable(
+                                interactionSource = promptInteraction,
+                                indication = null,
+                                enabled = !sending && !loadingPassage
+                            ) {
                                 scope.launch { ask(prompt) }
                             }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
@@ -291,36 +304,43 @@ internal fun ReaderAiSheet(
             Spacer(Modifier.height(10.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
+                PaperGlassTextField(
                     value = input,
                     onValueChange = { input = it },
-                    placeholder = {
-                        Text(
-                            "Hỏi về đoạn này…",
-                            fontSize = 14.sp,
-                            color = readerMuted(dark)
-                        )
-                    },
-                    textStyle = TextStyle(fontSize = 14.sp, color = readerInk(dark)),
+                    dark = dark,
+                    placeholder = "Hỏi về đoạn này…",
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { submit() }),
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.width(6.dp))
-                IconButton(
-                    onClick = { submit() },
-                    enabled = !sending && input.isNotBlank() && !loadingPassage
+                Spacer(Modifier.width(8.dp))
+                val sendInteraction = remember { MutableInteractionSource() }
+                val canSend = !sending && input.isNotBlank() && !loadingPassage
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .pressScale(sendInteraction, pressedScale = 0.88f)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(if (canSend) readerInk(dark) else readerField(dark))
+                        .clickable(
+                            interactionSource = sendInteraction,
+                            indication = null,
+                            enabled = canSend,
+                            onClick = { submit() }
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.Send,
                         contentDescription = "Gửi câu hỏi",
-                        tint = if (!sending && input.isNotBlank() && !loadingPassage) {
-                            readerInk(dark)
+                        tint = if (canSend) {
+                            if (dark) androidx.compose.ui.graphics.Color(0xFF141413)
+                            else androidx.compose.ui.graphics.Color(0xFFFAF8F5)
                         } else {
                             readerMuted(dark)
-                        }
+                        },
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

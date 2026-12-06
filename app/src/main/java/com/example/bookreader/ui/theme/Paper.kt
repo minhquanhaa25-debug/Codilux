@@ -41,14 +41,14 @@ fun paperPalette(dark: Boolean): PaperPalette = if (dark) {
     )
 } else {
     PaperPalette(
-        background = Color(0xFFFAF8F5),
+        background = Color(0xFFFFFFFF),
         surface = Color(0xFFFFFFFF),
-        chip = Color(0xFFEFECE6),
-        ink = Color(0xFF191816),
-        inkMuted = Color(0xFF847C71),
-        hairline = Color(0xFFE6E0D6),
-        accent = Color(0xFF1C1B19),
-        onAccent = Color(0xFFFAF8F5),
-        shadow = Color(0xFF3A3229)
+        chip = Color(0xFFF2F2F0),
+        ink = Color(0xFF161614),
+        inkMuted = Color(0xFF7B7974),
+        hairline = Color(0xFFE5E5E2),
+        accent = Color(0xFF181816),
+        onAccent = Color(0xFFFFFFFF),
+        shadow = Color(0xFF1A1A18)
     )
 }

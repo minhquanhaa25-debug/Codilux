@@ -12,7 +12,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="BookReader"
+        android:label="Codilux"
         android:supportsRtl="true"
         android:theme="@style/Theme.BookReader"
         android:usesCleartextTraffic="true">

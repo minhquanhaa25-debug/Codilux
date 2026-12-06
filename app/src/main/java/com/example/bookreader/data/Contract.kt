@@ -111,11 +111,17 @@ object FtsStore {
 
     fun upsert(db: SupportSQLiteDatabase, bookId: String, title: String, author: String, body: String) {
         runCatching {
-            db.execSQL("DELETE FROM $TABLE WHERE book_id = ?", arrayOf(bookId))
-            db.execSQL(
-                "INSERT INTO $TABLE (book_id, title, author, body) VALUES (?, ?, ?, ?)",
-                arrayOf(bookId, title, author, body)
-            )
+            db.beginTransaction()
+            try {
+                db.execSQL("DELETE FROM $TABLE WHERE book_id = ?", arrayOf(bookId))
+                db.execSQL(
+                    "INSERT INTO $TABLE (book_id, title, author, body) VALUES (?, ?, ?, ?)",
+                    arrayOf(bookId, title, author, body)
+                )
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
         }
     }
 
@@ -158,7 +164,9 @@ enum class OnlineSource(val displayName: String) {
     WIKIBOOKS("Wikibooks"),
     OPEN_TEXTBOOK_LIBRARY("Open Textbook Library"),
     OPDS("OPDS Catalog"),
-    WEB_SCRAPER("Web tiếng Việt")
+    WEB_SCRAPER("Web tiếng Việt"),
+    TVE4U("TVE-4U"),
+    ANNAS_ARCHIVE("Anna's Archive")
 }
 
 @Serializable
@@ -254,8 +262,8 @@ object OnlineAccess {
 /**
  * Định dạng sách app đọc được.
  *
- * [FB2] và [TXT] được chuyển thành EPUB ngay lúc nhập nên trong thư viện luôn
- * hiện là EPUB; [CBZ] (truyện tranh/manga dạng ảnh) đọc bằng trình đọc riêng.
+ * [FB2], [TXT], [HTML], [MD], [DOCX] và [MOBI]/[AZW3] không DRM được chuyển
+ * thành EPUB ngay lúc nhập để dùng chung trình đọc Readium; [CBZ] đọc bằng trình đọc manga.
  */
 enum class BookFormat(val extension: String, val supported: Boolean = true) {
     EPUB("epub"),
@@ -263,8 +271,11 @@ enum class BookFormat(val extension: String, val supported: Boolean = true) {
     CBZ("cbz"),
     FB2("fb2"),
     TXT("txt"),
-    MOBI("mobi", supported = false),
-    AZW3("azw3", supported = false),
+    HTML("html"),
+    MD("md"),
+    DOCX("docx"),
+    MOBI("mobi"),
+    AZW3("azw3"),
     CBR("cbr", supported = false);
 
     companion object {
@@ -273,9 +284,12 @@ enum class BookFormat(val extension: String, val supported: Boolean = true) {
             name.endsWith(".pdf", ignoreCase = true) -> PDF
             name.endsWith(".cbz", ignoreCase = true) -> CBZ
             name.endsWith(".cbr", ignoreCase = true) -> CBR
-            name.endsWith(".fb2", ignoreCase = true) -> FB2
+            name.endsWith(".fb2", ignoreCase = true) || name.endsWith(".fb2.zip", ignoreCase = true) -> FB2
             name.endsWith(".txt", ignoreCase = true) -> TXT
-            name.endsWith(".mobi", ignoreCase = true) -> MOBI
+            name.endsWith(".html", ignoreCase = true) || name.endsWith(".htm", ignoreCase = true) -> HTML
+            name.endsWith(".md", ignoreCase = true) || name.endsWith(".markdown", ignoreCase = true) -> MD
+            name.endsWith(".docx", ignoreCase = true) -> DOCX
+            name.endsWith(".mobi", ignoreCase = true) || name.endsWith(".prc", ignoreCase = true) -> MOBI
             name.endsWith(".azw3", ignoreCase = true) -> AZW3
             else -> null
         }

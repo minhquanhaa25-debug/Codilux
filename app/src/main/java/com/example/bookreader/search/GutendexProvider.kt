@@ -12,6 +12,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.jsoup.Jsoup
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -53,6 +54,8 @@ class GutendexProvider(
     companion object {
         private const val TAG = "GutendexProvider"
         private const val USER_AGENT = "BookReader/1.0 (Android; open-source-ebook-reader)"
+        private const val MAX_RESULTS = 32
+        private val GUTENBERG_ID_REGEX = Regex("""/ebooks/(\d+)""")
     }
 
     private val client = okHttpClient.newBuilder()
@@ -71,8 +74,13 @@ class GutendexProvider(
         val trimmed = query.trim()
         if (trimmed.isBlank()) return@withContext emptyList()
 
-        // Với thể loại, `topic` lọc theo subject của Gutenberg nên trả về đúng
-        // sách kinh dị / thơ / triết học thay vì chỉ khớp chữ trong tựa đề.
+        // Gutendex hay trả 503/treo; OPDS chính thức của Gutenberg nhanh và ổn
+        // định hơn. Thử OPDS trước để không đốt hết 6.5s timeout của provider
+        // rồi bị báo "Project Gutenberg timeout".
+        val opds = searchGutenbergWeb(trimmed)
+        if (opds.isNotEmpty()) return@withContext opds
+
+        // Dự phòng: Gutendex (nếu sống lại) vẫn lọc được theo thể loại.
         val (param, value) = searchParam(trimmed)
         val url = HttpUrl.Builder()
             .scheme("https")
@@ -103,6 +111,84 @@ class GutendexProvider(
             emptyList()
         } catch (e: Exception) {
             Log.w(TAG, "Unexpected error parsing Gutendex response: ${e.message}", e)
+            emptyList()
+        }
+    }
+
+    /**
+     * Tìm trên Project Gutenberg qua trang HTML chính thức
+     * (`/ebooks/search/?query=`). OPDS search hay trả 404/504 nên HTML ổn định
+     * hơn; Jsoup đã có sẵn trong app.
+     *
+     * Trang chỉ có id + tựa + tác giả, nên link tải được dựng theo quy ước
+     * `https://www.gutenberg.org/ebooks/{id}.epub3.images` (đã kiểm chứng trả
+     * `application/epub+zip`). Ảnh bìa lấy từ cache cover chuẩn của Gutenberg.
+     */
+    private suspend fun searchGutenbergWeb(query: String): List<OnlineBookItem> =
+        withContext(Dispatchers.IO) {
+            val url = HttpUrl.Builder()
+                .scheme("https")
+                .host("www.gutenberg.org")
+                .addPathSegment("ebooks")
+                .addPathSegment("search")
+                .addPathSegment("")
+                .addQueryParameter("query", query)
+                .build()
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml")
+                .build()
+            try {
+                val response = client.fetchText(request)
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Gutenberg search HTTP error: ${response.code}")
+                    return@withContext emptyList()
+                }
+                parseGutenbergHtml(response.body)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Gutenberg search failed: ${e.message}")
+                emptyList()
+            }
+        }
+
+    internal fun parseGutenbergHtml(html: String): List<OnlineBookItem> {
+        return try {
+            val doc = Jsoup.parse(html, "https://www.gutenberg.org")
+            val out = ArrayList<OnlineBookItem>(MAX_RESULTS)
+            for (link in doc.select("li.booklink a.link[href]")) {
+                val href = link.attr("href")
+                val id = GUTENBERG_ID_REGEX.find(href)?.groupValues?.getOrNull(1) ?: continue
+                val title = link.selectFirst("span.title")?.text()?.trim().orEmpty()
+                if (title.isBlank()) continue
+                val authors = link.select("span.subtitle")
+                    .mapNotNull { normalizeAuthor(it.text().trim()) }
+                    .distinct()
+                out.add(
+                    OnlineBookItem(
+                        id = "pg:$id",
+                        title = title,
+                        authors = authors,
+                        thumbnailUrl = "https://www.gutenberg.org/cache/epub/$id/pg$id.cover.medium.jpg",
+                        webUrl = "https://www.gutenberg.org/ebooks/$id",
+                        downloadUrl = "https://www.gutenberg.org/ebooks/$id.epub3.images",
+                        format = "EPUB",
+                        source = OnlineSource.PROJECT_GUTENBERG.name,
+                        sourceDisplayName = OnlineSource.PROJECT_GUTENBERG.displayName,
+                        language = "",
+                        gutenbergId = id,
+                        ebookAccess = OnlineAccess.PUBLIC,
+                        license = "PD",
+                        matchedBy = "title"
+                    )
+                )
+                if (out.size >= MAX_RESULTS) break
+            }
+            out
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to parse Gutenberg search HTML: ${e.message}")
             emptyList()
         }
     }

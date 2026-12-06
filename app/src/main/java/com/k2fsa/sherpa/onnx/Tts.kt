@@ -82,6 +82,8 @@ class OfflineTts(
 ) {
     private var ptr: Long
 
+    private val lock = Any()
+
     init {
         ptr = if (assetManager != null) {
             newFromAsset(assetManager, config)
@@ -90,20 +92,24 @@ class OfflineTts(
         }
     }
 
-    fun sampleRate() = getSampleRate(ptr)
+    fun sampleRate(): Int = synchronized(lock) {
+        if (ptr == 0L) 0 else getSampleRate(ptr)
+    }
 
-    fun numSpeakers() = getNumSpeakers(ptr)
+    fun numSpeakers(): Int = synchronized(lock) {
+        if (ptr == 0L) 0 else getNumSpeakers(ptr)
+    }
 
     fun generate(
         text: String,
         sid: Int = 0,
         speed: Float = 1.0f
-    ): GeneratedAudio {
+    ): GeneratedAudio = synchronized(lock) {
+        check(ptr != 0L) { "OfflineTts native pointer is released" }
         val objArray = generateImpl(ptr, text = text, sid = sid, speed = speed)
-        return GeneratedAudio(
-            samples = objArray[0] as FloatArray,
-            sampleRate = objArray[1] as Int
-        )
+        val samples = objArray.getOrNull(0) as? FloatArray ?: FloatArray(0)
+        val sr = objArray.getOrNull(1) as? Int ?: 22050
+        GeneratedAudio(samples = samples, sampleRate = sr)
     }
 
     fun generateWithCallback(
@@ -111,7 +117,8 @@ class OfflineTts(
         sid: Int = 0,
         speed: Float = 1.0f,
         callback: (samples: FloatArray) -> Int
-    ): GeneratedAudio {
+    ): GeneratedAudio = synchronized(lock) {
+        check(ptr != 0L) { "OfflineTts native pointer is released" }
         val objArray = generateWithCallbackImpl(
             ptr,
             text = text,
@@ -119,13 +126,12 @@ class OfflineTts(
             speed = speed,
             callback = callback
         )
-        return GeneratedAudio(
-            samples = objArray[0] as FloatArray,
-            sampleRate = objArray[1] as Int
-        )
+        val samples = objArray.getOrNull(0) as? FloatArray ?: FloatArray(0)
+        val sr = objArray.getOrNull(1) as? Int ?: 22050
+        GeneratedAudio(samples = samples, sampleRate = sr)
     }
 
-    fun allocate(assetManager: AssetManager? = null) {
+    fun allocate(assetManager: AssetManager? = null) = synchronized(lock) {
         if (ptr == 0L) {
             ptr = if (assetManager != null) {
                 newFromAsset(assetManager, config)
@@ -135,7 +141,7 @@ class OfflineTts(
         }
     }
 
-    fun free() {
+    fun free() = synchronized(lock) {
         if (ptr != 0L) {
             delete(ptr)
             ptr = 0
@@ -143,13 +149,10 @@ class OfflineTts(
     }
 
     protected fun finalize() {
-        if (ptr != 0L) {
-            delete(ptr)
-            ptr = 0
-        }
+        free()
     }
 
-    fun release() = finalize()
+    fun release() = free()
 
     private external fun newFromAsset(
         assetManager: AssetManager,

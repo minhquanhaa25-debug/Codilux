@@ -8,7 +8,10 @@ import com.example.bookreader.data.BookFormat
 import com.example.bookreader.data.OnlineBookItem
 import com.example.bookreader.data.TextNormalizer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -35,16 +38,17 @@ class RemoteBookStore(
     private val bookDao: BookDao
 ) {
 
-    data class Prepared(val filePath: String, val streaming: Boolean)
+    data class Prepared(
+        val filePath: String,
+        val streaming: Boolean,
+        val detectedFormat: BookFormat = BookFormat.EPUB
+    )
 
     private val cacheDir: File by lazy {
         File(context.cacheDir, "remote_books").apply { mkdirs() }
     }
+    private val urlLocks = ConcurrentHashMap<String, Mutex>()
 
-    /**
-     * Chuẩn bị nguồn đọc cho [item]: trả URL (streaming) hoặc file cache,
-     * đồng thời ghi một bản ghi tạm để ReaderActivity mở được bằng id.
-     */
     suspend fun open(item: OnlineBookItem): Result<BookEntity> = withContext(Dispatchers.IO) {
         try {
             val raw = item.downloadUrl ?: item.webUrl
@@ -52,9 +56,10 @@ class RemoteBookStore(
             val url = raw.toHttpUrlOrNull()
                 ?: return@withContext Result.failure(IOException("Liên kết không hợp lệ"))
 
-            val format = BookFormat.fromFileName(".${item.format.lowercase()}")
+            val initialFormat = BookFormat.fromFileName(".${item.format.lowercase()}")
                 ?: BookFormat.EPUB
-            val prepared = prepare(url, format)
+            val prepared = prepare(url, initialFormat)
+            val actualFormat = prepared.detectedFormat
 
             val id = "remote:" + sha256(url.toString()).take(24)
             val title = item.title.ifBlank { url.pathSegments.lastOrNull().orEmpty() }
@@ -65,7 +70,7 @@ class RemoteBookStore(
                 author = author,
                 filePath = prepared.filePath,
                 coverPath = null,
-                format = format.name,
+                format = actualFormat.name,
                 titleNormalized = TextNormalizer.normalize(title),
                 authorNormalized = TextNormalizer.normalize(author),
                 fileSize = if (prepared.streaming) 0L else File(prepared.filePath).length(),
@@ -81,10 +86,21 @@ class RemoteBookStore(
 
     private suspend fun prepare(url: HttpUrl, format: BookFormat): Prepared {
         val canStream = format == BookFormat.EPUB && supportsRanges(url)
-        if (canStream) return Prepared(url.toString(), streaming = true)
+        if (canStream) return Prepared(url.toString(), streaming = true, detectedFormat = BookFormat.EPUB)
 
         val cached = ensureCached(url, format.extension)
-        return Prepared(cached.path, streaming = false)
+        val actual = detectCachedFormat(cached) ?: format
+        return Prepared(cached.path, streaming = false, detectedFormat = actual)
+    }
+
+    private fun detectCachedFormat(file: File): BookFormat? {
+        if (!file.isFile || file.length() < 4) return null
+        val header = ByteArray(4)
+        file.inputStream().use { if (it.read(header) < 4) return null }
+        if (header[0] == 0x25.toByte() && header[1] == 0x50.toByte() &&
+            header[2] == 0x44.toByte() && header[3] == 0x46.toByte()
+        ) return BookFormat.PDF
+        return BookFormat.EPUB
     }
 
     /** Chỉ xin đúng 1 byte: vừa kiểm tra range, vừa không tốn băng thông. */
@@ -102,31 +118,41 @@ class RemoteBookStore(
         }
     }.getOrDefault(false)
 
-    /** Progressive cache: tải vào `.part` rồi đổi tên, bỏ qua nếu đã có. */
+    /** Progressive cache: tải vào `.part` rồi kiểm tra định dạng trước khi lưu. */
     suspend fun ensureCached(url: HttpUrl, extension: String): File = withContext(Dispatchers.IO) {
-        val target = File(cacheDir, "${sha256(url.toString())}.$extension")
-        if (target.isFile && target.length() > 0) return@withContext target
+        val lock = urlLocks.computeIfAbsent(url.toString()) { Mutex() }
+        lock.withLock {
+            val target = File(cacheDir, "${sha256(url.toString())}.$extension")
+            if (target.isFile && target.length() > 0) return@withLock target
 
-        val part = File(cacheDir, "${target.name}.part")
-        try {
-            val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                val body = response.body ?: throw IOException("Phản hồi rỗng")
-                FileOutputStream(part).use { out ->
-                    body.byteStream().use { it.copyTo(out, 64 * 1024) }
+            val part = File(cacheDir, "${target.name}.part")
+            try {
+                val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                    val body = response.body
+                    FileOutputStream(part).use { out ->
+                        body.byteStream().use { it.copyTo(out, 64 * 1024) }
+                    }
                 }
-            }
-            if (part.length() <= 0) throw IOException("File tải về rỗng")
-            if (target.exists()) target.delete()
-            if (!part.renameTo(target)) {
-                part.copyTo(target, overwrite = true)
+                if (part.length() < 4) throw IOException("File tải về rỗng")
+                val header = ByteArray(4)
+                part.inputStream().use { it.read(header) }
+                val isZip = header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() &&
+                    header[2] == 0x03.toByte() && header[3] == 0x04.toByte()
+                val isPdf = header[0] == 0x25.toByte() && header[1] == 0x50.toByte() &&
+                    header[2] == 0x44.toByte() && header[3] == 0x46.toByte()
+                if (!isZip && !isPdf) throw IOException("Tệp đọc trực tuyến không hợp lệ")
+                if (target.exists()) target.delete()
+                if (!part.renameTo(target)) {
+                    part.copyTo(target, overwrite = true)
+                    part.delete()
+                }
+                target
+            } catch (e: Exception) {
                 part.delete()
+                throw e
             }
-            target
-        } catch (e: Exception) {
-            part.delete()
-            throw e
         }
     }
 

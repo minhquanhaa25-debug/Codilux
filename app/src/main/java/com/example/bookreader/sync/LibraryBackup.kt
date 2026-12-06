@@ -10,6 +10,7 @@ import android.util.Log
 import com.example.bookreader.data.AppDatabase
 import com.example.bookreader.data.BookDao
 import com.example.bookreader.data.BookEntity
+import com.example.bookreader.data.FtsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -61,18 +62,18 @@ class LibraryBackup(
         }
 
     suspend fun backupNow(): Result<BackupInfo> = withContext(Dispatchers.IO) {
+        val temp = File(context.cacheDir, TEMP_ZIP)
         try {
-            File(context.cacheDir, TEMP_ZIP).delete()
+            temp.delete()
 
-            // Room ghi vào WAL; checkpoint để tệp .db đứng một mình là đủ dữ liệu.
+            // Room ghi vào WAL; TRUNCATE checkpoint để dữ liệu dồn hẳn vào books.db.
             runCatching {
                 database.openHelper.writableDatabase
-                    .query("PRAGMA wal_checkpoint(FULL)")
+                    .query("PRAGMA wal_checkpoint(TRUNCATE)")
                     .use { it.moveToFirst() }
             }
 
             val books = bookDao.getAllBooks()
-            val temp = File(context.cacheDir, TEMP_ZIP)
             val bytes = zipLibrary(temp, books)
 
             val uri = writeToDownloads(temp)
@@ -88,11 +89,12 @@ class LibraryBackup(
                 .putInt(KEY_LAST_COUNT, info.bookCount)
                 .apply()
             Log.i(TAG, "backup ok: ${books.size} books, $bytes bytes, $uri")
-            temp.delete()
             Result.success(info)
         } catch (e: Exception) {
             Log.w(TAG, "backup failed: ${e.javaClass.simpleName}")
             Result.failure(e)
+        } finally {
+            temp.delete()
         }
     }
 
@@ -126,13 +128,22 @@ class LibraryBackup(
 
                 var restored = 0
                 var skipped = 0
+                val booksRoot = File(context.filesDir, "Books").canonicalFile.toPath()
                 val valid = imported.filter { book ->
-                    val exists = File(book.filePath).isFile
+                    val path = book.filePath
+                    val insideBooks = path.isNotBlank() && runCatching {
+                        File(path).canonicalFile.toPath().startsWith(booksRoot)
+                    }.getOrDefault(false)
+                    val exists = insideBooks && File(path).isFile
                     if (!exists) skipped++ else restored++
                     exists
                 }
                 if (valid.isNotEmpty()) {
                     bookDao.insertBooks(valid)
+                    val db = database.openHelper.writableDatabase
+                    valid.forEach { b ->
+                        FtsStore.upsert(db, b.id, b.titleNormalized, b.authorNormalized, "${b.titleNormalized} ${b.authorNormalized}")
+                    }
                 }
                 Log.i(TAG, "restore: $restored books, $skipped skipped")
                 RestoreResult.Success(restored, skipped)
@@ -192,18 +203,20 @@ class LibraryBackup(
         val all = context.getSharedPreferences("reading_progress", Context.MODE_PRIVATE).all
         val floats = JSONObject()
         val ints = JSONObject()
+        val longs = JSONObject()
         val strings = JSONObject()
         all.forEach { (key, value) ->
             when (value) {
                 is Float -> floats.put(key, value.toDouble())
                 is Int -> ints.put(key, value)
-                is Long -> ints.put(key, value)
+                is Long -> longs.put(key, value)
                 is String -> strings.put(key, value)
             }
         }
         return JSONObject().apply {
             put("floats", floats)
             put("ints", ints)
+            put("longs", longs)
             put("strings", strings)
         }.toString()
     }
@@ -218,6 +231,9 @@ class LibraryBackup(
         }
         json.optJSONObject("ints")?.let { ints ->
             ints.keys().forEach { key -> editor.putInt(key, ints.optInt(key)) }
+        }
+        json.optJSONObject("longs")?.let { longs ->
+            longs.keys().forEach { key -> editor.putLong(key, longs.optLong(key)) }
         }
         json.optJSONObject("strings")?.let { strings ->
             strings.keys().forEach { key ->
@@ -265,31 +281,49 @@ class LibraryBackup(
         }
         val uri = resolver.insert(collection, values)
             ?: error("Không tạo được tệp trong Download/$FOLDER")
-        resolver.openOutputStream(uri)?.use { output ->
-            temp.inputStream().buffered().use { it.copyTo(output) }
-        } ?: error("Không ghi được bản sao lưu")
+        try {
+            resolver.openOutputStream(uri)?.use { output ->
+                temp.inputStream().buffered().use { it.copyTo(output) }
+            } ?: error("Không ghi được bản sao lưu")
 
-        values.clear()
-        values.put(MediaStore.Downloads.IS_PENDING, 0)
-        resolver.update(uri, values, null, null)
-        return uri
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            return uri
+        } catch (e: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw e
+        }
     }
 
     // ------------------------------------------------------------ giải nén
 
     private fun extract(uri: Uri, target: File): Boolean {
         val input = context.contentResolver.openInputStream(uri) ?: return false
+        val targetRoot = target.canonicalFile.toPath()
+        var totalBytes = 0L
+        val maxExtractBytes = 1_500_000_000L
         ZipInputStream(input.buffered()).use { zip ->
             var entry: ZipEntry? = zip.nextEntry
             var files = 0
             while (entry != null) {
-                val name = entry.name
-                // Chặn đường dẫn thoát khỏi thư mục tạm (zip slip).
-                if (!entry.isDirectory && !name.contains("..")) {
-                    val out = File(target, name)
-                    out.parentFile?.mkdirs()
-                    out.outputStream().buffered().use { zip.copyTo(it) }
-                    files++
+                if (!entry.isDirectory) {
+                    val out = File(target, entry.name)
+                    // Kiểm tra canonical path chống Zip Slip + giới hạn tổng dung lượng giải nén.
+                    if (out.canonicalFile.toPath().startsWith(targetRoot)) {
+                        out.parentFile?.mkdirs()
+                        out.outputStream().buffered().use { outStream ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = zip.read(buf)
+                                if (read == -1) break
+                                totalBytes += read
+                                if (totalBytes > maxExtractBytes) error("Bản sao lưu vượt quá giới hạn dung lượng")
+                                outStream.write(buf, 0, read)
+                            }
+                        }
+                        files++
+                    }
                 }
                 zip.closeEntry()
                 entry = zip.nextEntry
@@ -342,15 +376,23 @@ class LibraryBackup(
         return result
     }
 
-    /** Đường dẫn trong bản sao lưu trỏ về thư mục files hiện tại của app. */
+    /** Đường dẫn trong bản sao lưu chỉ được trỏ về thư mục Books hoặc Covers hiện tại của app. */
     private fun remap(path: String?): String {
         if (path.isNullOrBlank()) return ""
+        if (path.startsWith("http://", ignoreCase = true) || path.startsWith("https://", ignoreCase = true)) {
+            return path
+        }
         val marker = "/files/"
         val index = path.indexOf(marker)
-        return if (index >= 0) {
-            context.filesDir.absolutePath + path.substring(index + "/files".length)
+        if (index < 0) return ""
+        val relative = path.substring(index + marker.length).trimStart('/')
+        if (!relative.startsWith("Books/") && !relative.startsWith("Covers/")) return ""
+        val candidate = File(context.filesDir, relative)
+        val allowedRoot = File(context.filesDir, relative.substringBefore('/')).canonicalFile.toPath()
+        return if (runCatching { candidate.canonicalFile.toPath().startsWith(allowedRoot) }.getOrDefault(false)) {
+            candidate.absolutePath
         } else {
-            path
+            ""
         }
     }
 

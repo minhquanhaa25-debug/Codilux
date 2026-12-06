@@ -11,11 +11,11 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.LogSeverity
 import com.google.ai.edge.litertlm.SamplerConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -55,113 +55,139 @@ object AiKeywordExtractor {
         f.exists() && f.length() == MODEL_SIZE_BYTES
     }
 
+    private val downloadMutex = Mutex()
+    private val downloadClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
+
     suspend fun ensureModel(context: Context, onProgress: (Float) -> Unit): Result<File> =
         withContext(Dispatchers.IO) {
-            val dir = modelsDir(context)
-            val target = File(dir, MODEL_FILE_NAME)
-            val part = File(dir, MODEL_FILE_NAME + ".part")
-            try {
-                if (target.exists() && target.length() == MODEL_SIZE_BYTES) {
-                    onProgress(1f)
-                    return@withContext Result.success(target)
-                }
+            downloadMutex.withLock {
+                val dir = modelsDir(context)
+                val target = File(dir, MODEL_FILE_NAME)
+                val part = File(dir, "$MODEL_FILE_NAME.part")
+                try {
+                    if (target.exists() && target.length() == MODEL_SIZE_BYTES) {
+                        onProgress(1f)
+                        return@withLock Result.success(target)
+                    }
 
-                val start = if (part.exists()) part.length() else 0L
+                    val start = if (part.exists()) part.length() else 0L
+                    if (start > MODEL_SIZE_BYTES) {
+                        part.delete()
+                    }
+                    val resumeFrom = if (part.exists()) part.length() else 0L
 
-                val client = OkHttpClient.Builder()
-                    .connectTimeout(10, TimeUnit.SECONDS)
-                    .readTimeout(30, TimeUnit.SECONDS)
-                    .callTimeout(120, TimeUnit.SECONDS)
-                    .build()
+                    val requestBuilder = Request.Builder().url(MODEL_URL)
+                    if (resumeFrom > 0) {
+                        requestBuilder.header("Range", "bytes=$resumeFrom-")
+                    }
 
-                val requestBuilder = Request.Builder().url(MODEL_URL)
-                if (start > 0) {
-                    requestBuilder.header("Range", "bytes=$start-")
-                }
-
-                client.newCall(requestBuilder.build()).execute().use { response ->
-                    when (response.code) {
-                        206, 200 -> {
-                            val resumed = response.code == 206
-                            val raf = if (resumed) {
-                                RandomAccessFile(part, "rw").apply { seek(start) }
-                            } else {
-                                RandomAccessFile(part, "rw").apply { setLength(0) }
-                            }
-                            raf.use { out ->
-                                response.body?.byteStream()?.use { input ->
-                                    val buffer = ByteArray(64 * 1024)
-                                    var downloaded = if (resumed) start else 0L
-                                    while (true) {
-                                        val read = input.read(buffer)
-                                        if (read == -1) break
-                                        out.write(buffer, 0, read)
-                                        downloaded += read
-                                        onProgress(downloaded.toFloat() / MODEL_SIZE_BYTES)
+                    downloadClient.newCall(requestBuilder.build()).execute().use { response ->
+                        when (response.code) {
+                            206, 200 -> {
+                                val resumed = response.code == 206 && resumeFrom > 0
+                                val raf = if (resumed) {
+                                    RandomAccessFile(part, "rw").apply { seek(resumeFrom) }
+                                } else {
+                                    RandomAccessFile(part, "rw").apply { setLength(0) }
+                                }
+                                raf.use { out ->
+                                    response.body.byteStream().use { input ->
+                                        val buffer = ByteArray(64 * 1024)
+                                        var downloaded = if (resumed) resumeFrom else 0L
+                                        while (true) {
+                                            val read = input.read(buffer)
+                                            if (read == -1) break
+                                            out.write(buffer, 0, read)
+                                            downloaded += read
+                                            onProgress(downloaded.toFloat() / MODEL_SIZE_BYTES)
+                                        }
                                     }
                                 }
-                            }
 
-                            if (part.length() != MODEL_SIZE_BYTES) {
-                                part.delete()
-                                return@withContext Result.failure(
-                                    Exception("Kích thước mô hình không khớp")
-                                )
+                                if (part.length() != MODEL_SIZE_BYTES) {
+                                    // Giữ lại file .part nếu chưa đủ kích thước để lần sau resume tiếp.
+                                    if (part.length() > MODEL_SIZE_BYTES) part.delete()
+                                    return@withLock Result.failure(
+                                        Exception("Kích thước mô hình không khớp (${part.length()} / $MODEL_SIZE_BYTES)")
+                                    )
+                                }
+                                if (target.exists()) target.delete()
+                                if (!part.renameTo(target)) {
+                                    part.copyTo(target, overwrite = true)
+                                    part.delete()
+                                }
+                                onProgress(1f)
+                                Result.success(target)
                             }
-                            if (!part.renameTo(target)) {
+                            416 -> {
+                                // Range không hợp lệ: xoá .part hỏng để lần sau tải lại từ đầu.
                                 part.delete()
-                                return@withContext Result.failure(
-                                    Exception("Không thể hoàn tất tải mô hình")
-                                )
+                                Result.failure(Exception("Lỗi tải mô hình: HTTP 416"))
                             }
-                            onProgress(1f)
-                            Result.success(target)
-                        }
-                        else -> {
-                            part.delete()
-                            Result.failure(Exception("Lỗi tải mô hình: HTTP ${response.code}"))
+                            else -> {
+                                Result.failure(Exception("Lỗi tải mô hình: HTTP ${response.code}"))
+                            }
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Giữ lại .part khi rớt mạng/timeout để Range resume hoạt động thật.
+                    Result.failure(e)
                 }
-            } catch (e: Exception) {
-                part.delete()
-                Result.failure(e)
             }
         }
 
     suspend fun warmUp(context: Context): Result<Unit> = withContext(Dispatchers.Default) {
         try {
             mutex.withLock {
-                if (engine != null) return@withLock Result.success(Unit)
-                val path = modelFile(context)
-                if (!path.exists() || path.length() != MODEL_SIZE_BYTES) {
-                    return@withLock Result.failure(Exception("Mô hình chưa có"))
-                }
-                var created: Engine? = null
-                try {
-                    created = Engine(
-                        EngineConfig(path.path, Backend.GPU(), cacheDir = context.cacheDir.path)
-                    )
-                    created.initialize()
-                } catch (gpuError: Throwable) {
-                    created?.close()
-                    created = Engine(
-                        EngineConfig(
-                            path.path,
-                            Backend.CPU(threadCount = 4),
-                            cacheDir = context.cacheDir.path
-                        )
-                    )
-                    created.initialize()
-                }
-                engine = created
-                Engine.setNativeMinLogSeverity(LogSeverity.ERROR)
-                Result.success(Unit)
+                warmUpLocked(context)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             engine = null
             Result.failure(e)
         }
+    }
+
+    private fun warmUpLocked(context: Context): Result<Unit> {
+        if (engine != null) return Result.success(Unit)
+        val path = modelFile(context)
+        if (!path.exists() || path.length() != MODEL_SIZE_BYTES) {
+            return Result.failure(Exception("Mô hình chưa có"))
+        }
+        var created: Engine? = null
+        try {
+            created = Engine(
+                EngineConfig(path.path, Backend.GPU(), cacheDir = context.cacheDir.path)
+            )
+            created.initialize()
+        } catch (_: Throwable) {
+            runCatching { created?.close() }
+            created = null
+            try {
+                created = Engine(
+                    EngineConfig(
+                        path.path,
+                        Backend.CPU(threadCount = 4),
+                        cacheDir = context.cacheDir.path
+                    )
+                )
+                created.initialize()
+            } catch (cpuError: Throwable) {
+                runCatching { created?.close() }
+                return Result.failure(cpuError)
+            }
+        }
+        engine = created
+        Engine.setNativeMinLogSeverity(LogSeverity.ERROR)
+        return Result.success(Unit)
     }
 
     suspend fun extract(context: Context, query: String): String? {
@@ -171,38 +197,38 @@ object AiKeywordExtractor {
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         if (pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return null
 
-        Log.w("BRSEARCH", "extract: warmUp start")
-        warmUp(context).getOrElse { return null }
-        Log.w("BRSEARCH", "extract: warmUp done")
-        val e = engine ?: return null
+        return withContext(Dispatchers.Default) {
+            mutex.withLock {
+                unloadJob?.cancel()
+                Log.w("BRSEARCH", "extract: warmUp start")
+                warmUpLocked(context).getOrElse { return@withContext null }
+                Log.w("BRSEARCH", "extract: warmUp done")
+                val e = engine ?: return@withContext null
 
-        val conversation = try {
-            e.createConversation(
-                ConversationConfig(
-                    systemInstruction = Contents.of(SYSTEM_PROMPT),
-                    samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.2),
-                    maxOutputToken = 64
-                )
-            )
-        } catch (ex: Throwable) {
-            return null
-        }
+                val conversation = try {
+                    e.createConversation(
+                        ConversationConfig(
+                            systemInstruction = Contents.of(SYSTEM_PROMPT),
+                            samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.2),
+                            maxOutputToken = 64
+                        )
+                    )
+                } catch (_: Throwable) {
+                    scheduleUnload()
+                    return@withContext null
+                }
 
-        val raw = try {
-            withContext(Dispatchers.Default) {
-                conversation.sendMessage(query).contents.contents
-                    .filterIsInstance<Content.Text>()
-                    .joinToString("") { it.text }
+                val raw = try {
+                    conversation.sendMessage(query).contents.contents
+                        .filterIsInstance<Content.Text>()
+                        .joinToString("") { it.text }
+                } finally {
+                    runCatching { conversation.close() }
+                }
+                scheduleUnload()
+                sanitize(raw)
             }
-        } finally {
-            try {
-                conversation.close()
-            } catch (_: Throwable) {
-            }
         }
-
-        scheduleUnload()
-        return sanitize(raw)
     }
 
     private fun sanitize(raw: String?): String? {
@@ -228,13 +254,13 @@ object AiKeywordExtractor {
 
     fun close() {
         unloadJob?.cancel()
-        scope.cancel()
-        engine?.let {
-            try {
-                it.close()
-            } catch (_: Throwable) {
+        scope.launch {
+            mutex.withLock {
+                engine?.let {
+                    runCatching { it.close() }
+                    engine = null
+                }
             }
-            engine = null
         }
     }
 }

@@ -13,14 +13,21 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Toc
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -29,7 +36,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.example.bookreader.ui.components.PaperGlassButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +55,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
@@ -57,7 +66,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.bookreader.R
 import com.example.bookreader.ui.theme.BookReaderTheme
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
@@ -68,22 +82,22 @@ class PdfReaderActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val filePath = intent.getStringExtra(EXTRA_FILE_PATH)
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "PDF"
-        if (filePath == null) {
-            finish()
-            return
-        }
-        val file = File(filePath)
-        if (!file.exists()) {
-            finish()
-            return
-        }
+        val file = filePath?.let { File(it) }
         setContent {
             BookReaderTheme {
-                PdfReaderScreen(
-                    file = file,
-                    title = title,
-                    progressKey = intent.getStringExtra(EXTRA_BOOK_ID)
-                )
+                if (file == null || !file.isFile || file.length() == 0L) {
+                    PdfErrorCard(
+                        message = "Không tìm thấy tệp PDF hoặc tệp bị trống.",
+                        onRetry = { finish() },
+                        actionLabel = "Đóng"
+                    )
+                } else {
+                    PdfReaderScreen(
+                        file = file,
+                        title = title,
+                        progressKey = intent.getStringExtra(EXTRA_BOOK_ID)
+                    )
+                }
             }
         }
 
@@ -130,8 +144,10 @@ private fun PdfReaderScreen(
     title: String,
     progressKey: String?
 ) {
+    var attempt by remember { mutableIntStateOf(0) }
+
     // Hỏng file / PDF mã hoá: bắt ngay tại constructor thay vì crash Compose.
-    val renderer = remember(file) { runCatching { PdfPageRenderer(file) } }
+    val renderer = remember(file, attempt) { runCatching { PdfPageRenderer(file) } }
 
     DisposableEffect(renderer) {
         onDispose { renderer.getOrNull()?.close() }
@@ -140,7 +156,6 @@ private fun PdfReaderScreen(
     // null = đang đọc số trang; 0 hoặc âm = file không có trang.
     var pageCount by remember { mutableStateOf<Int?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var attempt by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(renderer, attempt) {
         pageCount = null
@@ -183,7 +198,11 @@ private fun PdfReaderScreen(
 }
 
 @Composable
-private fun PdfErrorCard(message: String, onRetry: () -> Unit) {
+private fun PdfErrorCard(
+    message: String,
+    onRetry: () -> Unit,
+    actionLabel: String = "Thử lại"
+) {
     Box(
         Modifier.fillMaxSize().background(Color(0xFFFAF8F5)).padding(32.dp),
         contentAlignment = Alignment.Center
@@ -196,7 +215,12 @@ private fun PdfErrorCard(message: String, onRetry: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(Modifier.height(12.dp))
-            TextButton(onClick = onRetry) { Text("Thử lại") }
+            PaperGlassButton(
+                label = actionLabel,
+                onClick = onRetry,
+                dark = false,
+                primary = true
+            )
         }
     }
 }
@@ -232,7 +256,7 @@ private fun PdfCardReader(
     var popoverOpen by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<PdfSheet?>(null) }
     var aiOpen by remember { mutableStateOf(false) }
-    val bookmarks = remember { mutableStateListOf<Int>() }
+    var bookmarks by rememberSaveable { mutableStateOf(listOf<Int>()) }
 
     val palette = ReadingPalettes[themeIndex.coerceIn(0, ReadingPalettes.lastIndex)]
     val dark = palette.dark
@@ -291,14 +315,35 @@ private fun PdfCardReader(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
+
     fun goTo(page: Int) {
-        if (page == currentPage) return
+        val target = page.coerceIn(0, pageCount - 1)
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        currentPage = page.coerceIn(0, pageCount - 1)
+        currentPage = target
+        if (verticalScroll) {
+            scope.launch { listState.scrollToItem(target) }
+        }
+    }
+
+    // Đồng bộ currentPage khi cuộn dọc.
+    LaunchedEffect(verticalScroll, listState.firstVisibleItemIndex) {
+        if (verticalScroll) {
+            val visible = listState.firstVisibleItemIndex.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+            if (visible != currentPage) currentPage = visible
+        }
+    }
+    LaunchedEffect(verticalScroll) {
+        if (verticalScroll) {
+            listState.scrollToItem(currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
+        }
     }
 
     // Menu hoặc sheet đang mở: khoá toàn bộ chạm/vuốt lật trang bên dưới.
     val gesturesLocked = popoverOpen || sheet != null || aiOpen
+    val backdrop = rememberLayerBackdrop()
+    val hazeState = rememberHazeState()
 
     BoxWithConstraints(
         Modifier
@@ -332,13 +377,12 @@ private fun PdfCardReader(
                 }
                 if (bitmap != null) {
                     pageBitmaps[page] = bitmap
-                    renderError = null
-                } else {
-                    // Không có bitmap + không có lỗi thì mãi quay spinner: dừng
-                    // vòng lặp và báo đúng lý do cho người dùng.
+                    if (page == currentPage) renderError = null
+                } else if (page == currentPage) {
+                    // Chỉ dừng & báo lỗi khi chính trang hiện tại không render được;
+                    // lỗi trang lân cận không được chặn việc nạp các trang còn lại.
                     renderError = renderer.lastError
                         ?: "Không hiển thị được trang ${page + 1}."
-                    break
                 }
             }
             val keep = ((currentPage - 2)..(currentPage + 2)).toSet()
@@ -358,33 +402,95 @@ private fun PdfCardReader(
         AnimatedVisibility(
             visible = appeared,
             enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-                scaleIn(initialScale = 0.96f, animationSpec = tween(240, easing = FastOutSlowInEasing))
+                scaleIn(initialScale = 0.96f, animationSpec = tween(240, easing = FastOutSlowInEasing)),
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop)
+                .hazeSource(hazeState)
         ) {
-            AppleBooksCardSlideContainer(
-                current = currentBitmap?.asImageBitmap(),
-                next = nextBitmap?.asImageBitmap(),
-                previous = previousBitmap?.asImageBitmap(),
-                canGoNext = currentPage < pageCount - 1 && nextBitmap != null,
-                canGoBackward = currentPage > 0 && previousBitmap != null,
-                locked = gesturesLocked,
-                background = palette.background,
-                colorFilter = readingColorFilter(palette),
-                cardZoom = fontScale,
-                onTurn = { delta ->
-                    val target = (currentPage + delta).coerceIn(0, pageCount - 1)
-                    if (target != currentPage) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        currentPage = target
+            if (verticalScroll) {
+                val colorFilter = readingColorFilter(palette)
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(palette.background)
+                        .pointerInput(gesturesLocked) {
+                            if (gesturesLocked) return@pointerInput
+                            detectTapGestures(
+                                onTap = { if (chromeVisible) chromeVisible = false },
+                                onLongPress = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    chromeVisible = true
+                                    popoverOpen = false
+                                }
+                            )
+                        },
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 8.dp)
+                ) {
+                    items(pageCount) { pageIndex ->
+                        var pageBitmap by remember(renderer, widthPx, pageIndex) {
+                            mutableStateOf(pageBitmaps[pageIndex])
+                        }
+                        LaunchedEffect(renderer, widthPx, pageIndex) {
+                            val rendered = pageBitmaps[pageIndex] ?: withContext(Dispatchers.IO) {
+                                renderer.render(pageIndex, widthPx)
+                            }
+                            if (rendered != null) {
+                                pageBitmap = rendered
+                                pageBitmaps[pageIndex] = rendered
+                            }
+                        }
+                        val bmp = pageBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Trang ${pageIndex + 1}",
+                                modifier = Modifier.fillMaxWidth(),
+                                contentScale = ContentScale.FillWidth,
+                                colorFilter = colorFilter
+                            )
+                        } else {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(420.dp)
+                                    .background(palette.background),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = palette.ink.copy(alpha = 0.45f))
+                            }
+                        }
                     }
-                },
-                onLongPress = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    chromeVisible = true
-                    popoverOpen = false
-                },
-                onTap = { if (chromeVisible) chromeVisible = false },
-                chromeVisible = chromeVisible
-            )
+                }
+            } else {
+                AppleBooksCardSlideContainer(
+                    current = currentBitmap?.asImageBitmap(),
+                    next = nextBitmap?.asImageBitmap(),
+                    previous = previousBitmap?.asImageBitmap(),
+                    canGoNext = currentPage < pageCount - 1 && nextBitmap != null,
+                    canGoBackward = currentPage > 0 && previousBitmap != null,
+                    locked = gesturesLocked,
+                    background = palette.background,
+                    colorFilter = readingColorFilter(palette),
+                    cardZoom = fontScale,
+                    onTurn = { delta ->
+                        val target = (currentPage + delta).coerceIn(0, pageCount - 1)
+                        if (target != currentPage) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentPage = target
+                        }
+                    },
+                    onLongPress = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        chromeVisible = true
+                        popoverOpen = false
+                    },
+                    onTap = { if (chromeVisible) chromeVisible = false },
+                    chromeVisible = chromeVisible
+                )
+            }
         }
 
         if (currentBitmap == null) {
@@ -405,9 +511,13 @@ private fun PdfCardReader(
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Spacer(Modifier.height(10.dp))
-                        TextButton(onClick = { retryCount++ }) {
-                            Text("Thử lại", color = palette.ink)
-                        }
+                        PaperGlassButton(
+                            label = "Thử lại",
+                            onClick = { retryCount++ },
+                            dark = dark,
+                            primary = false,
+                            compact = true
+                        )
                     }
                 }
             } else {
@@ -455,7 +565,9 @@ private fun PdfCardReader(
             onAiClick = {
                 popoverOpen = false
                 aiOpen = true
-            }
+            },
+            backdrop = backdrop,
+            hazeState = hazeState
         )
 
         when (sheet) {
@@ -468,7 +580,9 @@ private fun PdfCardReader(
                     goTo(index)
                     sheet = null
                 },
-                onDismiss = { sheet = null }
+                onDismiss = { sheet = null },
+                backdrop = backdrop,
+                hazeState = hazeState
             )
             PdfSheet.SEARCH -> PageJumpSheet(
                 pageCount = pageCount,
@@ -478,18 +592,22 @@ private fun PdfCardReader(
                     goTo(it)
                     sheet = null
                 },
-                onDismiss = { sheet = null }
+                onDismiss = { sheet = null },
+                backdrop = backdrop,
+                hazeState = hazeState
             )
             PdfSheet.BOOKMARKS -> BookmarksSheet(
                 bookmarks = bookmarks.toList(),
                 currentPage = currentPage,
                 dark = dark,
-                onAdd = { if (!bookmarks.contains(currentPage)) bookmarks.add(currentPage) },
+                onAdd = { if (currentPage !in bookmarks) bookmarks = bookmarks + currentPage },
                 onSelect = {
                     goTo(it)
                     sheet = null
                 },
-                onDismiss = { sheet = null }
+                onDismiss = { sheet = null },
+                backdrop = backdrop,
+                hazeState = hazeState
             )
             PdfSheet.SETTINGS -> ReadingSettingsSheet(
                 dark = dark,
@@ -508,7 +626,10 @@ private fun PdfCardReader(
                 verticalScroll = verticalScroll,
                 onVerticalScroll = { verticalScroll = it },
                 onDismiss = { sheet = null },
-                typographyEnabled = false
+                typographyEnabled = false,
+                verticalScrollEnabled = true,
+                backdrop = backdrop,
+                hazeState = hazeState
             )
             null -> Unit
         }
@@ -519,7 +640,9 @@ private fun PdfCardReader(
                 bookTitle = title,
                 locationLabel = "Trang ${currentPage + 1}/${pageCount}",
                 passage = "",
-                onDismiss = { aiOpen = false }
+                onDismiss = { aiOpen = false },
+                backdrop = backdrop,
+                hazeState = hazeState
             )
         }
     }

@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,19 +60,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.bookreader.ui.BookCover
+import com.example.bookreader.ui.LiquidGlassSheetSpring
+import com.example.bookreader.ui.components.drawLiquidGlassSheen
+import com.example.bookreader.ui.components.liquidGlassHighlight
+import com.example.bookreader.ui.components.liquidGlassInnerShadow
+import com.example.bookreader.ui.components.liquidGlassOptics
 import com.example.bookreader.ui.pressScale
 import com.example.bookreader.ui.theme.PaperPalette
 import com.example.bookreader.ui.theme.paperPalette
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.shadow.Shadow
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.hazeBlur
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Tấm chi tiết sách kiểu Apple Books, giờ là bottom sheet: bìa + thông tin nằm
- * cạnh nhau để nội dung gọn trong một màn, nút "Đọc" là điểm nhấn duy nhất và
- * hai hành động phụ (Khám phá / Xóa) nằm dưới dạng icon + nhãn.
- *
- * Chuyển động: scrim mờ dần, tấm trượt lên bằng spring (nảy rất nhẹ ở cuối) kèm
- * fade và scale 0.98 → 1, đúng nhịp "sách lướt lên" của lưới thư viện.
+ * Tấm chi tiết sách kiểu Apple Books dùng Liquid Glass thực: bìa + thông tin
+ * nằm cạnh nhau, nút "Đọc" là điểm nhấn duy nhất và hai hành động phụ
+ * (Khám phá / Xóa) nằm dưới dạng nút kính có lò xo nảy nhẹ.
  */
 @Composable
 fun BookPullout(
@@ -84,7 +92,9 @@ fun BookPullout(
     onExplore: (ShelfBook) -> Unit,
     /** Truy vấn "sách tương tự" do AI gợi ý cho cuốn đang mở. */
     similarQueries: List<String> = emptyList(),
-    onSearchSimilar: (String) -> Unit = {}
+    onSearchSimilar: (String) -> Unit = {},
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
 ) {
     if (selected == null) return
 
@@ -97,10 +107,11 @@ fun BookPullout(
     var closing by remember { mutableStateOf(false) }
 
     LaunchedEffect(selected.book.id) {
+        closing = false
         anim.snapTo(0f)
         anim.animateTo(
             targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.86f, stiffness = 300f)
+            animationSpec = LiquidGlassSheetSpring
         )
     }
 
@@ -120,8 +131,13 @@ fun BookPullout(
 
     BackHandler { finishThen {} }
 
-    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    val scrimBase = if (dark) 0.62f else 0.34f
+    val sheetShape = RoundedCornerShape(
+        topStart = 30.dp,
+        topEnd = 30.dp,
+        bottomStart = 2.dp,
+        bottomEnd = 2.dp
+    )
+    val scrimBase = if (dark) 0.62f else 0.30f
     val eased = anim.value
     val translate = (1f - eased) * 260f
 
@@ -139,29 +155,83 @@ fun BookPullout(
                 }
         )
 
-        Surface(
+        val glassBorder = if (dark) {
+            Color.White.copy(alpha = 0.20f)
+        } else {
+            Color.White.copy(alpha = 0.84f)
+        }
+        val glassSurfaceModifier = when {
+            backdrop != null -> Modifier
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { sheetShape },
+                    effects = {
+                        liquidGlassOptics(pill = false, pulse = 0f, blurScale = 1.9f)
+                    },
+                    highlight = { liquidGlassHighlight(0f) },
+                    shadow = { Shadow.Default },
+                    innerShadow = { liquidGlassInnerShadow(dark = dark) },
+                    layerBlock = {
+                        translationY = translate.dp.toPx()
+                        val s = 0.95f + 0.05f * eased
+                        scaleX = s
+                        scaleY = s
+                        alpha = eased.coerceIn(0f, 1f)
+                    },
+                    onDrawSurface = {
+                        drawLiquidGlassSheen(
+                            tint = palette.surface.copy(alpha = if (dark) 0.64f else 0.66f),
+                            dark = dark,
+                            strength = 0.9f
+                        )
+                    }
+                )
+                .border(0.8.dp, glassBorder, sheetShape)
+
+            hazeState != null -> Modifier
+                .graphicsLayer {
+                    translationY = translate.dp.toPx()
+                    val s = 0.95f + 0.05f * eased
+                    scaleX = s
+                    scaleY = s
+                    alpha = eased.coerceIn(0f, 1f)
+                }
+                .clip(sheetShape)
+                .hazeBlur(
+                    input = HazeInput.Sources(hazeState),
+                    style = HazeBlurStyle {
+                        blurRadius(38.dp)
+                        backgroundColor(palette.surface)
+                        alpha(if (dark) 0.82f else 0.84f)
+                    }
+                )
+                .border(0.5.dp, glassBorder, sheetShape)
+
+            else -> Modifier
+                .graphicsLayer {
+                    translationY = translate.dp.toPx()
+                    val s = 0.95f + 0.05f * eased
+                    scaleX = s
+                    scaleY = s
+                    alpha = eased.coerceIn(0f, 1f)
+                }
+                .clip(sheetShape)
+                .background(palette.surface.copy(alpha = 0.95f))
+                .border(0.5.dp, palette.hairline, sheetShape)
+        }
+
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
-                .graphicsLayer {
-                    translationY = translate.dp.toPx()
-                    val s = 0.98f + 0.02f * eased
-                    scaleX = s
-                    scaleY = s
-                    alpha = eased.coerceIn(0f, 1f)
-                },
-            shape = sheetShape,
-            color = palette.surface,
-            contentColor = palette.ink,
-            tonalElevation = 2.dp,
-            shadowElevation = 18.dp
+                .then(glassSurfaceModifier)
         ) {
             Column(
                 Modifier
+                    .heightIn(max = 640.dp)
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
-                    .heightIn(max = 640.dp)
                     .padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 14.dp)
             ) {
                 // Tay nắm của bottom sheet.
@@ -292,7 +362,7 @@ fun BookPullout(
                         label = "Xóa sách",
                         icon = Icons.Filled.DeleteOutline,
                         palette = palette,
-                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.9f),
+                        tint = Color(0xFFD9534F),
                         modifier = Modifier.weight(1f)
                     ) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -316,16 +386,21 @@ fun BookPullout(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         similarQueries.forEach { query ->
+                            val chipInteraction = remember { MutableInteractionSource() }
                             Text(
                                 query,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.ink,
                                 maxLines = 1,
                                 modifier = Modifier
+                                    .pressScale(chipInteraction, pressedScale = 0.91f)
                                     .clip(RoundedCornerShape(50))
                                     .background(palette.chip)
                                     .border(0.5.dp, palette.hairline, RoundedCornerShape(50))
-                                    .clickable {
+                                    .clickable(
+                                        interactionSource = chipInteraction,
+                                        indication = null
+                                    ) {
                                         haptics.performHapticFeedback(
                                             HapticFeedbackType.TextHandleMove
                                         )
@@ -357,9 +432,9 @@ private fun ReadButton(
         Modifier
             .fillMaxWidth()
             .height(50.dp)
+            .pressScale(interaction, pressedScale = 0.92f)
             .clip(RoundedCornerShape(16.dp))
             .background(palette.accent)
-            .pressScale(interaction, pressedScale = 0.97f)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
@@ -392,12 +467,17 @@ private fun SheetAction(
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val dark = palette.background.red < 0.25f
     Row(
         modifier
             .height(44.dp)
+            .pressScale(interaction, pressedScale = 0.90f)
             .clip(RoundedCornerShape(14.dp))
-            .border(0.5.dp, palette.hairline, RoundedCornerShape(14.dp))
-            .pressScale(interaction, pressedScale = 0.96f)
+            .background(
+                if (dark) Color.White.copy(alpha = 0.08f)
+                else Color.White.copy(alpha = 0.42f)
+            )
+            .border(0.5.dp, palette.hairline.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically

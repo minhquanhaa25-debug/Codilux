@@ -11,11 +11,20 @@ import android.view.ViewTreeObserver
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.commitNow
 import androidx.lifecycle.Lifecycle
@@ -48,9 +57,15 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
 
     private var bookId: String = ""
     private var slideLayout: AppleBooksCardSlideLayout? = null
+    private var navigatorContainerView: FrameLayout? = null
     private var navigatorRoot: View? = null
     private var configuredPager: R2ViewPager? = null
     private var pagerWatcher: ViewTreeObserver.OnGlobalLayoutListener? = null
+    private val pagerShadows = mutableMapOf<View, PageHingeShadow>()
+    private val pagerLayered = mutableSetOf<View>()
+
+    /** Đánh dấu yêu cầu nghe sách hợp lệ; bị huỷ ngay khi người dùng bấm Stop hoặc rời màn hình. */
+    private var ttsIntentActive = false
 
     /**
      * Thanh điều khiển đang hiện hay ẩn. Giữ ở Fragment (không phải trong
@@ -82,7 +97,14 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
         childFragmentManager.fragmentFactory =
             EpubNavigatorFactory(publication).createFragmentFactory(
                 initialLocator = readInitialLocator(publication),
-                listener = this
+                listener = this,
+                // Mỗi chương mới là một WebView mới: chèn lại CSS chặn bôi đen
+                // ngay khi trang load xong, trước khi người dùng kịp nhấn giữ.
+                paginationListener = object : EpubNavigatorFragment.PaginationListener {
+                    override fun onPageLoaded() {
+                        view?.post { injectReadingStyleGuard() }
+                    }
+                }
             )
         super.onCreate(savedInstanceState)
     }
@@ -101,13 +123,14 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
             )
         }
         root.addView(navigatorContainer)
+        navigatorContainerView = navigatorContainer
         root.probeTapTarget = { x, y, onResult -> probeTapTarget(x, y, onResult) }
         root.composeTapTarget = { x, y ->
             ttsState.value.status != TtsStatus.IDLE &&
                 ttsBarBounds?.contains(x.toInt(), y.toInt()) == true
         }
         root.onTap = { if (chromeVisible.value) chromeVisible.value = false }
-        root.onLongPressBlank = { chromeVisible.value = true }
+        root.onLongPressPage = { chromeVisible.value = true }
         slideLayout = root
 
         if (savedInstanceState == null) {
@@ -135,6 +158,7 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
         (view as FrameLayout).addView(overlay)
 
         view.post {
+            if (!isAdded || this.view == null) return@post
             val navigator = childFragmentManager
                 .findFragmentByTag(TAG) as? EpubNavigatorFragment ?: return@post
             val publication = ReaderRepository.get(bookId) ?: return@post
@@ -145,36 +169,64 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                 BookReaderTheme {
                     val chrome by chromeVisible.collectAsState()
                     val speech by ttsState.collectAsState()
+                    var readingBg by remember { mutableIntStateOf(android.graphics.Color.WHITE) }
+                    // Dùng CanvasBackdrop nhẹ trên nền giấy để WebView giữ nguyên vị trí
+                    // trong AppleBooksCardSlideLayout, tránh lỗi kẹt/cắt vùng vẽ Android 16.
+                    val backdrop = rememberCanvasBackdrop {
+                        val base = Color(readingBg)
+                        drawRect(base)
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.08f),
+                                0.5f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.05f)
+                            )
+                        )
+                    }
+
                     LaunchedEffect(chrome) {
                         slideLayout?.chromeVisible = chrome
                     }
-                    EpubReaderOverlay(
-                        navigator = navigator,
-                        publication = publication,
-                        controlsVisible = chrome,
-                        onControlsVisibleChange = { chromeVisible.value = it },
-                        onControlsVisible = { visible ->
-                            slideLayout?.locked = visible
-                        },
-                        onReadingBackground = { color ->
-                            slideLayout?.setBackgroundColor(color)
-                        },
-                        fetchPassage = { callback -> readVisiblePassage(callback) },
-                        ttsState = speech,
-                        onTtsStart = { startListening() },
-                        onTtsToggle = { toggleListening() },
-                        onTtsStop = { stopListening() },
-                        onTtsSpeed = { cycleTtsSpeed() },
-                        onTtsLang = { lang -> tts?.setLang(lang) },
-                        onTtsBarBounds = { bounds ->
-                            ttsBarBounds = android.graphics.Rect(
-                                bounds.left.toInt(),
-                                bounds.top.toInt(),
-                                bounds.right.toInt(),
-                                bounds.bottom.toInt()
-                            )
-                        }
-                    )
+
+                    Box(Modifier.fillMaxSize()) {
+                        // Lớp điều khiển Liquid Glass nằm trong suốt phía trên Readium.
+                        EpubReaderOverlay(
+                            navigator = navigator,
+                            publication = publication,
+                            controlsVisible = chrome,
+                            onControlsVisibleChange = { chromeVisible.value = it },
+                            onControlsVisible = { visible ->
+                                slideLayout?.locked = visible
+                                navigatorContainerView?.postInvalidateOnAnimation()
+                                if (!visible) {
+                                    snapWebViewColumns()
+                                }
+                            },
+                            onReadingBackground = { color ->
+                                readingBg = color
+                                slideLayout?.setBackgroundColor(color)
+                                navigatorContainerView?.setBackgroundColor(color)
+                                navigatorContainerView?.postInvalidateOnAnimation()
+                            },
+                            fetchPassage = { callback -> readVisiblePassage(callback) },
+                            ttsState = speech,
+                            onTtsStart = { startListening() },
+                            onTtsToggle = { toggleListening() },
+                            onTtsStop = { stopListening() },
+                            onTtsSpeed = { cycleTtsSpeed() },
+                            onTtsLang = { lang -> tts?.setLang(lang) },
+                            onTtsBarBounds = { bounds ->
+                                ttsBarBounds = android.graphics.Rect(
+                                    bounds.left.toInt(),
+                                    bounds.top.toInt(),
+                                    bounds.right.toInt(),
+                                    bounds.bottom.toInt()
+                                )
+                            },
+                            backdrop = backdrop,
+                            hazeState = null
+                        )
+                    }
                 }
             }
 
@@ -241,8 +293,10 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
     }
 
     private fun attachPageTransformer(pager: R2ViewPager) {
-        val shadows = mutableMapOf<View, PageHingeShadow>()
-        val layered = mutableSetOf<View>()
+        val shadows = pagerShadows
+        val layered = pagerLayered
+        shadows.clear()
+        layered.clear()
 
         pager.setPageTransformer(true) { page, position ->
             val pageWidth = page.width.toFloat()
@@ -252,8 +306,8 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                 PageHingeShadow().also { page.foreground = it }
             }
 
-            // Bật hardware layer đúng lúc trang di chuyển để chữ không nhoè,
-            // và trả về NONE khi trang đã đứng yên.
+            // Bật hardware layer đúng lúc trang di chuyển để WebView không bị
+            // trắng/nhoè khi trượt thẻ, và trả về NONE khi trang đã đứng yên.
             if (distance > 0.001f && distance < 0.999f) {
                 if (layered.add(page)) {
                     page.setLayerType(View.LAYER_TYPE_HARDWARE, null)
@@ -294,23 +348,41 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                 override fun onPageSelected(position: Int) {
                     pager.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     injectReadingStyleGuard()
+                    snapWebViewColumns()
                 }
             }
         )
     }
 
-    /**
-     * Dò loại nội dung dưới cú chạm: link/nút, chữ, hay giấy trắng.
-     *
-     * Toạ độ được quy về tỷ lệ 0..1 của WebView rồi để JavaScript tự nhân với
-     * `window.innerWidth/innerHeight`, nhờ vậy không phụ thuộc mật độ màn hình
-     * hay tỷ lệ thu phóng. `caretRangeFromPoint` cho biết điểm chạm có nằm
-     * đúng trên một ký tự hay không.
-     */
+    /** Căn lại vị trí cuộn ngang của WebView đúng mép cột để tránh lỗi kẹt nửa trang. */
+    private fun snapWebViewColumns() {
+        val root = view ?: return
+        val script = """
+            (function() {
+              try {
+                var w = window.innerWidth || document.documentElement.clientWidth;
+                if (!w || w <= 0) return;
+                var sx = window.scrollX || document.documentElement.scrollLeft || 0;
+                var remainder = sx % w;
+                if (remainder > 2 && w - remainder > 2) {
+                  window.scrollTo(Math.round(sx / w) * w, 0);
+                }
+              } catch (e) {}
+            })()
+        """.trimIndent()
+        findWebViews(root).forEach { web ->
+            if (web.width > 0) web.evaluateJavascript(script, null)
+        }
+    }
+
     /**
      * CSS của sách thường đặt `body { background: #fff }` và đè nền Dark/Sepia.
      * Chèn stylesheet cuối `<head>` với `!important` để nền luôn trong suốt,
      * nhường màu cho Readium; ảnh quá khổ được thu về bề rộng trang.
+     *
+     * Đồng thời tắt bôi đen native của WebView: app dùng long-press để mở
+     * thanh điều khiển, nếu WebView cũng bắt long-press (~500ms) thì sẽ hiện
+     * thêm thanh "Dịch/Copy/Chọn tất cả" + tay nắm, gây nháy trang.
      */
     private fun injectReadingStyleGuard() {
         val root = view ?: return
@@ -331,16 +403,35 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                   '}',
                   'body { -webkit-text-size-adjust: 100% !important; }',
                   'img, svg, video { max-width: 100% !important; height: auto !important; }',
-                  'table, pre { max-width: 100% !important; }'
+                  'table, pre { max-width: 100% !important; }',
+                  'html, body, body * {',
+                  '  -webkit-user-select: none !important;',
+                  '  user-select: none !important;',
+                  '  -webkit-touch-callout: none !important;',
+                  '}',
+                  'body input, body textarea, body [contenteditable="true"] {',
+                  '  -webkit-user-select: text !important;',
+                  '  user-select: text !important;',
+                  '}'
                 ].join('\n');
               } catch (e) {}
             })()
         """.trimIndent()
         findWebViews(root).forEach { web ->
+            // Chặn nốt long-click/context menu native của WebView (link, ảnh).
+            web.setOnLongClickListener { true }
             if (web.width > 0) web.evaluateJavascript(script, null)
         }
     }
 
+    /**
+     * Dò loại nội dung dưới cú chạm: link/nút, chữ, hay giấy trắng.
+     *
+     * Toạ độ được quy về tỷ lệ 0..1 của WebView rồi để JavaScript tự nhân với
+     * `window.innerWidth/innerHeight`, nhờ vậy không phụ thuộc mật độ màn hình
+     * hay tỷ lệ thu phóng. `caretRangeFromPoint` cho biết điểm chạm có nằm
+     * đúng trên một ký tự hay không.
+     */
     private fun probeTapTarget(x: Float, y: Float, onResult: (TapTarget) -> Unit) {
         val layout = slideLayout
         val web = layout?.let { findWebViewAt(it, x, y) }
@@ -402,6 +493,7 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
             val cleaned = result?.trim('"')
             val target = when (cleaned) {
                 "link" -> TapTarget.LINK
+                "text" -> TapTarget.TEXT
                 "blank" -> TapTarget.BLANK
                 // null = WebView chưa chạy được JS: coi như giấy trắng để
                 // nhấn giữ vẫn mở được thanh điều khiển.
@@ -413,6 +505,7 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
 
     override fun onPause() {
         // TTS không chạy foreground service: rời app thì dừng đọc, quay lại bấm tiếp.
+        ttsIntentActive = false
         tts?.pause()
         saveReadingLocation()
         super.onPause()
@@ -470,16 +563,33 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                 observer.removeOnGlobalLayoutListener(watcher)
             }
         }
+        ttsIntentActive = false
         ttsCollector?.cancel()
         ttsCollector = null
         tts?.shutdown()
         tts = null
         ttsState.value = TtsState()
+        pagerShadows.clear()
+        pagerLayered.clear()
         pagerWatcher = null
         navigatorRoot = null
+        navigatorContainerView = null
         configuredPager = null
         slideLayout = null
         super.onDestroyView()
+    }
+
+    /** Tìm WebView thực sự nằm trong khung hình đang hiển thị (bỏ qua chương offscreen của ViewPager). */
+    private fun findVisibleWebView(container: View): WebView? {
+        val rootRect = android.graphics.Rect()
+        if (!container.getGlobalVisibleRect(rootRect)) return null
+        return findWebViews(container).firstOrNull { web ->
+            if (!web.isShown || web.width <= 0 || web.height <= 0) return@firstOrNull false
+            val webRect = android.graphics.Rect()
+            web.getGlobalVisibleRect(webRect) &&
+                webRect.intersect(rootRect) &&
+                webRect.width() > container.width / 3
+        }
     }
 
     /** Tìm WebView đang hiển thị dưới toạ độ chạm (hệ của layout). */
@@ -526,9 +636,7 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
      */
     internal fun readVisiblePassage(onText: (String) -> Unit) {
         val root = view ?: return onText("")
-        val web = findWebViews(root).firstOrNull {
-            it.isShown && it.width > 0 && it.height > 0
-        } ?: return onText("")
+        val web = findVisibleWebView(root) ?: return onText("")
 
         val script = """
             (function() {
@@ -560,10 +668,14 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
         ttsCollector?.cancel()
         tts?.shutdown()
         val controller = TtsController(requireContext(), viewLifecycleOwner.lifecycleScope)
-        controller.onChapterFinished = { view?.post { playNextChapter() } }
+        controller.onChapterFinished = {
+            view?.post {
+                if (isAdded && view != null && ttsIntentActive) playNextChapter()
+            }
+        }
         controller.onError = { message ->
             view?.post {
-                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+                context?.let { Toast.makeText(it, message, Toast.LENGTH_SHORT).show() }
             }
         }
         tts = controller
@@ -574,9 +686,13 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
 
     internal fun startListening() {
         val controller = tts ?: return
+        ttsIntentActive = true
         readChapterForSpeech(attempt = 0) { text, chapter ->
+            if (!isAdded || view == null || !ttsIntentActive) return@readChapterForSpeech
             if (text.isBlank()) {
-                Toast.makeText(requireContext(), "Trang này không có chữ để đọc.", Toast.LENGTH_SHORT).show()
+                context?.let {
+                    Toast.makeText(it, "Trang này không có chữ để đọc.", Toast.LENGTH_SHORT).show()
+                }
             } else {
                 controller.play(text, chapter)
             }
@@ -586,13 +702,20 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
     internal fun toggleListening() {
         val controller = tts ?: return
         when (controller.state.value.status) {
-            TtsStatus.PLAYING -> controller.pause()
-            TtsStatus.PAUSED -> controller.resume()
+            TtsStatus.PLAYING -> {
+                ttsIntentActive = false
+                controller.pause()
+            }
+            TtsStatus.PAUSED -> {
+                ttsIntentActive = true
+                controller.resume()
+            }
             TtsStatus.IDLE, TtsStatus.PREPARING -> startListening()
         }
     }
 
     internal fun stopListening() {
+        ttsIntentActive = false
         tts?.stop()
     }
 
@@ -611,18 +734,20 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
      */
     private fun readChapterForSpeech(attempt: Int, onText: (String, String) -> Unit) {
         val root = view
-        if (root == null) {
+        if (root == null || !isAdded) {
             onText("", "")
             return
         }
-        val web = findWebViews(root).firstOrNull {
-            it.isShown && it.width > 0 && it.height > 0
-        }
+        val web = findVisibleWebView(root)
         if (web == null) {
             if (attempt >= 8) {
                 onText("", "")
             } else {
-                view?.postDelayed({ readChapterForSpeech(attempt + 1, onText) }, 300L)
+                view?.postDelayed({
+                    if (isAdded && view != null && ttsIntentActive) {
+                        readChapterForSpeech(attempt + 1, onText)
+                    }
+                }, 300L)
             }
             return
         }
@@ -655,13 +780,18 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
         }
         val next = publication.readingOrder.getOrNull(index + 1)
         if (next == null) {
+            ttsIntentActive = false
             controller.stop()
-            Toast.makeText(requireContext(), "Đã nghe hết cuốn sách.", Toast.LENGTH_SHORT).show()
+            context?.let {
+                Toast.makeText(it, "Đã nghe hết cuốn sách.", Toast.LENGTH_SHORT).show()
+            }
             return
         }
         navigator.go(next, animated = false)
         view?.postDelayed({
+            if (!isAdded || view == null || !ttsIntentActive) return@postDelayed
             readChapterForSpeech(attempt = 0) { text, chapter ->
+                if (!isAdded || view == null || !ttsIntentActive) return@readChapterForSpeech
                 if (text.isBlank()) {
                     playNextChapter()
                 } else {

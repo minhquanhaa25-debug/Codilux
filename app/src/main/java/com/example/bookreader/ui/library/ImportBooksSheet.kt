@@ -3,6 +3,8 @@ package com.example.bookreader.ui.library
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,19 +21,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,17 +39,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.bookreader.data.LocalBookCandidate
+import com.example.bookreader.ui.components.PaperGlassButton
+import com.example.bookreader.ui.components.PaperGlassSheet
 import com.example.bookreader.ui.pressScale
 import com.example.bookreader.ui.theme.PaperPalette
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import kotlinx.coroutines.launch
+import com.kyant.backdrop.Backdrop
+import dev.chrisbanes.haze.HazeState
 
 /**
  * Bảng "Thêm sách vào máy": chọn từng tệp hoặc quét cả thư mục đã tải sẵn
  * (Download, Documents...). Danh sách tìm được hiện kèm dung lượng, định dạng
  * và thư mục để người dùng biết mình đang nhập gì.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImportBooksSheet(
     visible: Boolean,
@@ -67,150 +64,131 @@ fun ImportBooksSheet(
     onPickFolder: () -> Unit,
     onToggle: (String) -> Unit,
     onToggleAll: (Boolean) -> Unit,
-    onImport: () -> Unit
+    onImport: () -> Unit,
+    dark: Boolean = isSystemInDarkTheme(),
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
 ) {
-    if (!visible) return
-
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = palette.surface,
-        contentColor = palette.ink,
-        shape = shape,
-        dragHandle = {
-            Box(
-                Modifier
-                    .padding(top = 10.dp, bottom = 6.dp)
-                    .size(width = 36.dp, height = 4.dp)
-                    .clip(CircleShape)
-                    .background(palette.ink.copy(alpha = 0.16f))
-            )
-        }
+    PaperGlassSheet(
+        visible = visible,
+        onDismiss = onDismiss,
+        dark = dark,
+        backdrop = backdrop,
+        hazeState = hazeState
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(start = 22.dp, end = 22.dp, bottom = 16.dp)
-        ) {
-            Text(
-                "Thêm sách vào máy",
-                fontFamily = FontFamily.Serif,
-                fontSize = 24.sp,
-                color = palette.ink
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Chọn tệp EPUB, PDF, CBZ (manga), FB2 hoặc TXT — hoặc quét thư mục " +
-                    "đã tải sẵn. Sách được sao vào bộ nhớ riêng của app nên mở được " +
-                    "cả khi file gốc bị xoá.",
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                color = palette.inkMuted
-            )
-            Spacer(Modifier.height(16.dp))
+        Text(
+            "Thêm sách vào máy",
+            fontFamily = FontFamily.Serif,
+            fontSize = 24.sp,
+            color = palette.ink
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Chọn tệp EPUB, PDF, CBZ, FB2, TXT, MOBI/AZW3 (không DRM), DOCX, HTML hoặc MD — " +
+                "hoặc quét thư mục đã tải sẵn. Sách được sao vào bộ nhớ riêng của app nên mở được " +
+                "cả khi file gốc bị xoá.",
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            color = palette.inkMuted
+        )
+        Spacer(Modifier.height(16.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SourceButton(
-                    label = "Chọn tệp",
-                    icon = { tint ->
-                        Icon(
-                            Icons.Outlined.InsertDriveFile,
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    },
-                    palette = palette,
-                    enabled = !importing,
-                    onClick = onPickFiles,
-                    modifier = Modifier.weight(1f)
-                )
-                SourceButton(
-                    label = "Quét thư mục",
-                    icon = { tint ->
-                        Icon(
-                            Icons.Outlined.FolderOpen,
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    },
-                    palette = palette,
-                    enabled = !importing,
-                    onClick = onPickFolder,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            when {
-                scanning -> ScanningRow(palette)
-                candidates.isEmpty() -> EmptyHint(palette)
-                else -> {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "TÌM THẤY ${candidates.size} SÁCH",
-                            fontSize = 11.sp,
-                            letterSpacing = 1.1.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = palette.inkMuted,
-                            modifier = Modifier.weight(1f)
-                        )
-                        val allSelected = selected.size == candidates.size
-                        TextButton(
-                            onClick = { onToggleAll(!allSelected) },
-                            enabled = !importing
-                        ) {
-                            Text(
-                                if (allSelected) "Bỏ chọn" else "Chọn tất cả",
-                                fontSize = 12.sp,
-                                color = palette.ink.copy(alpha = 0.72f),
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    LazyColumn(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 300.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        items(candidates, key = { it.documentId }) { candidate ->
-                            CandidateRow(
-                                candidate = candidate,
-                                checked = candidate.documentId in selected,
-                                palette = palette,
-                                enabled = !importing,
-                                onClick = { onToggle(candidate.documentId) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-            ImportButton(
-                label = when {
-                    importing -> "Đang nhập…"
-                    selected.isEmpty() -> "Chọn sách để nhập"
-                    else -> "Nhập ${selected.size} sách"
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SourceButton(
+                label = "Chọn tệp",
+                icon = { tint ->
+                    Icon(
+                        Icons.AutoMirrored.Outlined.InsertDriveFile,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(17.dp)
+                    )
                 },
-                enabled = selected.isNotEmpty() && !importing,
                 palette = palette,
-                onClick = {
-                    scope.launch { sheetState.hide() }.invokeOnCompletion { onImport() }
-                }
+                enabled = !importing,
+                onClick = onPickFiles,
+                modifier = Modifier.weight(1f)
+            )
+            SourceButton(
+                label = "Quét thư mục",
+                icon = { tint ->
+                    Icon(
+                        Icons.Outlined.FolderOpen,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                palette = palette,
+                enabled = !importing,
+                onClick = onPickFolder,
+                modifier = Modifier.weight(1f)
             )
         }
+
+        Spacer(Modifier.height(16.dp))
+
+        when {
+            scanning -> ScanningRow(palette)
+            candidates.isEmpty() -> EmptyHint(palette)
+            else -> {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "TÌM THẤY ${candidates.size} SÁCH",
+                        fontSize = 11.sp,
+                        letterSpacing = 1.1.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.inkMuted,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val allSelected = selected.size == candidates.size
+                    PaperGlassButton(
+                        label = if (allSelected) "Bỏ chọn" else "Chọn tất cả",
+                        onClick = { onToggleAll(!allSelected) },
+                        dark = dark,
+                        primary = false,
+                        compact = true,
+                        enabled = !importing,
+                        palette = palette
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                LazyColumn(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    items(candidates, key = { it.documentId }) { candidate ->
+                        CandidateRow(
+                            candidate = candidate,
+                            checked = candidate.documentId in selected,
+                            palette = palette,
+                            enabled = !importing,
+                            onClick = { onToggle(candidate.documentId) }
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        ImportButton(
+            label = when {
+                importing -> "Đang nhập…"
+                selected.isEmpty() -> "Chọn sách để nhập"
+                else -> "Nhập ${selected.size} sách"
+            },
+            enabled = selected.isNotEmpty() && !importing,
+            palette = palette,
+            onClick = {
+                onDismiss()
+                onImport()
+            }
+        )
     }
 }
 

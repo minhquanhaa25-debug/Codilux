@@ -16,8 +16,8 @@ android {
         applicationId = "com.example.bookreader"
         minSdk = 34
         targetSdk = 35
-        versionCode = 177
-        versionName = "1.7.7"
+        versionCode = 178
+        versionName = "1.8.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "GOOGLE_BOOKS_API_KEY", "\"\"")
@@ -38,8 +38,14 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("dev")
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // Bật R8 + shrink tài nguyên: bản trước để false nên toàn bộ
+            // material-icons-extended (~35 MB) và code không dùng bị nhét vào dex.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 
@@ -93,8 +99,6 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
-    implementation(libs.androidx.work.runtime)
-
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.okhttp)
@@ -105,10 +109,13 @@ dependencies {
     implementation(libs.readium.shared)
     implementation(libs.readium.streamer)
     implementation(libs.readium.navigator)
-    implementation(libs.readium.opds)
     implementation(libs.jsoup)
 
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.backdrop)
+    implementation(libs.haze)
+    implementation(libs.haze.blur)
+    implementation(libs.haze.glass)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)

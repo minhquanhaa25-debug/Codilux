@@ -104,10 +104,12 @@ class DiscoverViewModel(
         val trimmed = query.trim()
         val generation = ++searchGeneration
         _state.update {
+            val sameQuery = trimmed.isNotEmpty() &&
+                it.snapshot?.query.equals(trimmed, ignoreCase = true)
             it.copy(
                 query = query,
                 searching = trimmed.isNotEmpty(),
-                snapshot = if (trimmed.isEmpty()) null else it.snapshot,
+                snapshot = if (sameQuery) it.snapshot else null,
                 aiUsed = false,
                 aiQuery = null,
                 aiRefining = false,
@@ -179,7 +181,7 @@ class DiscoverViewModel(
             }
             val done = base?.done == true
             val error = if (done && online.isEmpty()) {
-                base?.error ?: extra?.error
+                base.error ?: extra?.error
             } else {
                 null
             }
@@ -229,6 +231,8 @@ class DiscoverViewModel(
         // AI là tùy chọn: chạy song song, không chặn kết quả cơ bản, lỗi thì bỏ qua.
         val aiEnabled = try {
             withContext(Dispatchers.IO) { container.aiSettings.read().enabled }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             false
         }
@@ -236,74 +240,67 @@ class DiscoverViewModel(
             if (generation == searchGeneration) it.copy(aiEnabled = aiEnabled) else it
         }
         if (aiEnabled) {
-            // Insight chạy độc lập với refine: chỉ cập nhật phần "AI hiểu ý bạn".
-            insightJob = viewModelScope.launch {
-                _state.update {
-                    if (generation == searchGeneration) it.copy(aiInsightLoading = true) else it
-                }
-                val insight = try {
-                    withTimeoutOrNull(AI_INSIGHT_TIMEOUT_MS) {
-                        container.aiQueryIntelligence.insight(query)
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    null
-                }
-                if (generation != searchGeneration) return@launch
-                _state.update {
-                    if (generation != searchGeneration) {
-                        it
-                    } else {
-                        it.copy(
-                            aiInsightLoading = false,
-                            aiIntent = insight?.intent?.takeIf { value -> value.isNotBlank() },
-                            aiSuggestions = insight?.suggestions.orEmpty(),
-                            aiSummary = insight?.summary?.takeIf { value -> value.isNotBlank() }
-                        )
-                    }
-                }
-            }
-
+            // Nối thẳng AI Query Expansion (1 request duy nhất) vào thanh tìm kiếm:
+            // vừa giải thích ý định, vừa mở rộng 1–2 truy vấn chuẩn để gom đủ bản đầy đủ.
             aiJob = viewModelScope.launch {
                 _state.update {
-                    if (generation == searchGeneration) it.copy(aiRefining = true) else it
+                    if (generation == searchGeneration) {
+                        it.copy(aiRefining = true, aiInsightLoading = true)
+                    } else {
+                        it
+                    }
                 }
-                val refined = try {
+                val expansion = try {
                     withTimeoutOrNull(AI_REFINE_TIMEOUT_MS) {
-                        container.aiQueryIntelligence.refine(query)
+                        container.aiQueryIntelligence.expandSearch(query)
                     }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     null
                 }
                 if (generation != searchGeneration) return@launch
 
-                val usable = refined?.trim()?.takeIf {
-                    it.isNotBlank() && !it.equals(query, ignoreCase = true)
-                }
-                if (usable == null) {
-                    _state.update {
-                        if (generation == searchGeneration) {
-                            it.copy(aiRefining = false, aiQuery = null, aiUsed = false)
-                        } else {
-                            it
-                        }
+                val expandedList = expansion?.expandedQueries
+                    ?.filter { it.isNotBlank() && !it.equals(query, ignoreCase = true) }
+                    .orEmpty()
+                val usable = expandedList.firstOrNull()
+                    ?: try {
+                        withTimeoutOrNull(AI_REFINE_TIMEOUT_MS) {
+                            container.aiQueryIntelligence.refine(query)
+                        }?.trim()?.takeIf { it.isNotBlank() && !it.equals(query, ignoreCase = true) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
                     }
-                    return@launch
-                }
+
+                if (generation != searchGeneration) return@launch
+
+                val expandedDisplay = expandedList.ifEmpty { listOfNotNull(usable) }
+                    .joinToString(" · ")
+                    .takeIf { it.isNotBlank() }
 
                 refinedQuery = usable
                 _state.update {
                     if (generation == searchGeneration) {
-                        it.copy(aiUsed = true, aiQuery = usable, aiRefining = false)
+                        it.copy(
+                            aiUsed = expandedDisplay != null,
+                            aiQuery = expandedDisplay,
+                            aiRefining = false,
+                            aiInsightLoading = false,
+                            aiIntent = expansion?.intent?.takeIf { value -> value.isNotBlank() },
+                            aiSuggestions = expansion?.suggestions.orEmpty(),
+                            aiSummary = expansion?.summary?.takeIf { value -> value.isNotBlank() }
+                        )
                     } else {
                         it
                     }
                 }
+
+                val targetQuery = usable ?: return@launch
                 try {
-                    container.searchManager.searchFlow(usable).collect { snapshot ->
+                    container.searchManager.searchFlow(targetQuery).collect { snapshot ->
                         if (generation != searchGeneration) return@collect
                         aiSnapshot = snapshot
                         render()
@@ -311,7 +308,6 @@ class DiscoverViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // AI chỉ là phụ trợ: lỗi ở nhánh này không được làm hỏng tìm kiếm.
                     Log.w("BRSEARCH", "AI search failed: ${e.javaClass.simpleName}")
                 }
             }
@@ -360,6 +356,7 @@ class DiscoverViewModel(
      * cho nguồn không hỗ trợ range. Sách này KHÔNG vào FTS5 (xem RemoteBookStore).
      */
     fun readOnline(item: OnlineBookItem) {
+        if (_state.value.onlineOpening || _state.value.downloading) return
         viewModelScope.launch {
             _state.update { it.copy(onlineOpening = true, error = null) }
             container.remoteBookStore.open(item).fold(
@@ -392,6 +389,7 @@ class DiscoverViewModel(
     }
 
     fun download(item: OnlineBookItem) {
+        if (_state.value.downloading || _state.value.onlineOpening) return
         viewModelScope.launch {
             _state.update { it.copy(downloading = true, error = null) }
             container.downloadManager.downloadOnlineBook(item).fold(
@@ -483,20 +481,17 @@ object DiscoverFilters {
         FilterOption("other", "Ngôn ngữ khác")
     )
 
-    /** Chip nguồn cố định; [value] null = tất cả. */
+    /** Chip nguồn đã tinh gọn (chỉ giữ nguồn tải được bản đầy đủ + TVE-4U & Anna's Archive). */
     val SourceOptions: List<SourceOption> = listOf(
         SourceOption(null, "Tất cả"),
-        SourceOption(OnlineSource.PROJECT_GUTENBERG.name, "Gutenberg"),
-        SourceOption(OnlineSource.OPEN_LIBRARY.name, "Open Library"),
-        SourceOption(OnlineSource.GOOGLE_BOOKS.name, "Google Books"),
+        SourceOption(OnlineSource.TVE4U.name, "TVE-4U"),
+        SourceOption(OnlineSource.ANNAS_ARCHIVE.name, "Anna's Archive"),
         SourceOption(OnlineSource.INTERNET_ARCHIVE.name, "Internet Archive"),
-        SourceOption(OnlineSource.WIKISOURCE.name, "Wikisource"),
+        SourceOption(OnlineSource.PROJECT_GUTENBERG.name, "Gutenberg"),
         SourceOption(OnlineSource.STANDARD_EBOOKS.name, "Standard Ebooks"),
-        SourceOption(OnlineSource.OPENSTAX.name, "OpenStax"),
-        SourceOption(OnlineSource.ANILIST.name, "AniList"),
-        SourceOption(OnlineSource.NCBI_BOOKSHELF.name, "NCBI"),
-        SourceOption(OnlineSource.WIKIBOOKS.name, "Wikibooks"),
-        SourceOption(OnlineSource.OPEN_TEXTBOOK_LIBRARY.name, "Open Textbook")
+        SourceOption(OnlineSource.OPEN_LIBRARY.name, "Open Library"),
+        SourceOption(OnlineSource.WIKISOURCE.name, "Wikisource"),
+        SourceOption(OnlineSource.OPENSTAX.name, "OpenStax")
     )
 
     /** Phạm vi: tất cả / chỉ trong máy / chỉ kết quả online. */

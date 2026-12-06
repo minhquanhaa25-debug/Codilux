@@ -13,7 +13,9 @@ import com.example.bookreader.data.OnlineBookItem
 import com.example.bookreader.ui.bookshelf.Shelf
 import com.example.bookreader.ui.bookshelf.ShelfBook
 import com.example.bookreader.ui.bookshelf.ShelfBooks
+import com.example.bookreader.ui.bookshelf.inProgressBook
 import com.example.bookreader.sync.LibraryBackup
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +34,7 @@ class LibraryViewModel(
 
     data class UiState(
         val books: List<BookEntity> = emptyList(),
-        val loading: Boolean = false,
+        val loading: Boolean = true,
         val error: String? = null,
         val aiModelReady: Boolean = false,
         val aiDownloadProgress: Float? = null,
@@ -64,14 +66,21 @@ class LibraryViewModel(
     private val _selected = MutableStateFlow<ShelfBook?>(null)
     val selected: StateFlow<ShelfBook?> = _selected.asStateFlow()
 
-    private val allBooks = MutableStateFlow<List<BookEntity>>(emptyList())
+    private val allBooks = MutableStateFlow<List<BookEntity>?>(null)
     private val query = MutableStateFlow("")
+    val queryText: StateFlow<String> = query.asStateFlow()
     private val refreshTick = MutableStateFlow(0)
 
     /** Gợi ý "sách tương tự" do AI sinh cho cuốn đang mở chi tiết. */
     private val _similarQueries = MutableStateFlow<List<String>>(emptyList())
     val similarQueries: StateFlow<List<String>> = _similarQueries.asStateFlow()
     private var similarJob: Job? = null
+
+    /** Gợi ý trang chủ cho tab "Gợi ý" (AI + fallback theo tủ sách). */
+    private val _homeRecommendations = MutableStateFlow<List<String>>(emptyList())
+    val homeRecommendations: StateFlow<List<String>> = _homeRecommendations.asStateFlow()
+    private var homeRecSeedId: String? = null
+    private var homeRecJob: Job? = null
 
     /** Cache màu gáy theo id sách — chỉ phân tích bìa một lần. */
     private val colorCache = HashMap<String, Int>()
@@ -85,12 +94,16 @@ class LibraryViewModel(
         viewModelScope.launch {
             combine(allBooks, query, refreshTick) { books, q, _ -> books to q }
                 .collectLatest { (books, q) ->
+                    if (books == null) return@collectLatest
                     val visible = if (q.isBlank()) books else searchLocalWithAi(q)
                     val shelves = withContext(Dispatchers.Default) {
                         buildShelfData(visible)
                     }
-                    _state.update { it.copy(books = books) }
                     _shelves.value = shelves
+                    _state.update { it.copy(books = books, loading = false) }
+                    if (q.isBlank() && books.isNotEmpty()) {
+                        refreshHomeRecommendations(books, shelves)
+                    }
                 }
         }
         viewModelScope.launch {
@@ -149,6 +162,47 @@ class LibraryViewModel(
         _selected.value = null
     }
 
+    private fun refreshHomeRecommendations(books: List<BookEntity>, shelves: List<Shelf>) {
+        val seed = shelves.inProgressBook()?.book ?: books.firstOrNull() ?: return
+        if (seed.id == homeRecSeedId && _homeRecommendations.value.isNotEmpty()) return
+        homeRecSeedId = seed.id
+
+        val localFallback = buildList {
+            if (seed.author.isNotBlank() && !seed.author.equals("Unknown", ignoreCase = true)) {
+                add(seed.author.trim())
+            }
+            shelves.filter { it.books.isNotEmpty() && it.label != "Sách khác" }
+                .map { it.label }
+                .forEach { add(it) }
+            add("Văn học")
+            add("Kinh điển")
+            add("Tâm lý học")
+        }.distinct().take(6)
+
+        if (_homeRecommendations.value.isEmpty()) {
+            _homeRecommendations.value = localFallback
+        }
+
+        homeRecJob?.cancel()
+        homeRecJob = viewModelScope.launch {
+            val aiSuggestions = runCatching {
+                withTimeoutOrNull(4_000L) {
+                    container.aiQueryIntelligence.similarQueries(
+                        title = seed.title,
+                        author = seed.author
+                    )
+                }
+            }.getOrNull().orEmpty()
+            if (aiSuggestions.isNotEmpty()) {
+                _homeRecommendations.value = (aiSuggestions + localFallback)
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .take(8)
+            }
+        }
+    }
+
     private suspend fun buildShelfData(books: List<BookEntity>): List<Shelf> =
         withContext(Dispatchers.IO) {
             val store = container.progressStore
@@ -166,8 +220,8 @@ class LibraryViewModel(
         }
 
     /**
-     * Tìm trong máy; nếu không có kết quả thì nhờ AI mở rộng truy vấn đúng một
-     * lần. AI tắt / lỗi / chậm đều trả về kết quả gốc, không chặn ô tìm kiếm.
+     * Nối AI Query Expansion trực tiếp với ô tìm kiếm trong máy: tìm chính xác
+     * trước, sau đó tự động mở rộng truy vấn qua [AiQueryIntelligence.expandSearch].
      */
     private suspend fun searchLocalWithAi(q: String): List<BookEntity> {
         val direct = container.searchManager.searchLocal(q)
@@ -175,19 +229,37 @@ class LibraryViewModel(
             _state.update { it.copy(aiSearchNote = null) }
             return direct
         }
-        val refined = try {
-            withTimeoutOrNull(2_200L) { container.aiQueryIntelligence.refine(q) }
-        } catch (e: Exception) {
+        val expanded = try {
+            withTimeoutOrNull(3_200L) { container.aiQueryIntelligence.expandSearch(q) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             null
-        }?.takeIf { it.isNotBlank() && !it.equals(q, ignoreCase = true) }
-
-        if (refined == null) {
-            _state.update { it.copy(aiSearchNote = null) }
-            return direct
         }
-        val expanded = container.searchManager.searchLocal(refined)
-        _state.update { it.copy(aiSearchNote = refined.takeIf { expanded.isNotEmpty() }) }
-        return expanded.ifEmpty { direct }
+        val candidates = expanded?.expandedQueries
+            ?.filter { it.isNotBlank() && !it.equals(q, ignoreCase = true) }
+            .orEmpty()
+            .ifEmpty {
+                listOfNotNull(
+                    try {
+                        withTimeoutOrNull(2_200L) { container.aiQueryIntelligence.refine(q) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }?.takeIf { it.isNotBlank() && !it.equals(q, ignoreCase = true) }
+                )
+            }
+
+        for (candidate in candidates) {
+            val hits = container.searchManager.searchLocal(candidate)
+            if (hits.isNotEmpty()) {
+                _state.update { it.copy(aiSearchNote = candidate) }
+                return hits
+            }
+        }
+        _state.update { it.copy(aiSearchNote = null) }
+        return direct
     }
 
     fun downloadAiModel() {
@@ -227,6 +299,7 @@ class LibraryViewModel(
                     importSheetOpen = true,
                     scanning = true,
                     error = null,
+                    backupMessage = null,
                     importCandidates = emptyList(),
                     importSelected = emptySet()
                 )
@@ -286,7 +359,7 @@ class LibraryViewModel(
     fun importLocal(uris: List<android.net.Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, importing = true, error = null) }
+            _state.update { it.copy(loading = true, importing = true, error = null, backupMessage = null) }
             container.downloadManager.importLocalFiles(uris).fold(
                 onSuccess = { n ->
                     _state.update {
@@ -310,6 +383,7 @@ class LibraryViewModel(
                         it.copy(
                             loading = false,
                             importing = false,
+                            importSheetOpen = false,
                             error = e.message ?: "Không thể nhập sách."
                         )
                     }
@@ -383,9 +457,10 @@ class LibraryViewModel(
     }
 
     fun restoreBackup(uri: android.net.Uri) {
+        if (_state.value.backupBusy) return
         viewModelScope.launch {
             _state.update {
-                it.copy(backupBusy = true, backupMessage = "Đang khôi phục…", syncSheetOpen = true)
+                it.copy(backupBusy = true, backupMessage = "Đang khôi phục…", error = null)
             }
             val result = container.libraryBackup.restoreFrom(uri)
             val message = when (result) {
@@ -395,7 +470,7 @@ class LibraryViewModel(
                     append(".")
                 }
                 LibraryBackup.RestoreResult.InvalidArchive ->
-                    "Tệp này không phải bản sao lưu của BookReader."
+                    "Tệp này không phải bản sao lưu của Codilux."
                 is LibraryBackup.RestoreResult.Failed ->
                     "Khôi phục thất bại: ${result.message}"
             }

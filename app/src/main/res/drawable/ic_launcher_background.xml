@@ -1,9 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Warm peach-mist gradient foundation (simpmusic style) -->
+    <path android:pathData="M0,0 L108,0 L108,108 L0,108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="12"
+                android:startY="2"
+                android:endX="108"
+                android:endY="110">
+                <item android:offset="0" android:color="#FFF8F0E8" />
+                <item android:offset="0.35" android:color="#FFFAE2D5" />
+                <item android:offset="0.70" android:color="#FFFAE2D5" />
+                <item android:offset="1" android:color="#FFF8F0E8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft iridescent tint at top (very subtle) -->
     <path
-        android:fillColor="#F1EDE4"
-        android:pathData="M0,0 L108,0 L108,108 L0,108 Z" />
+        android:fillColor="#66FFFFFF"
+        android:pathData="M0,0 L108,0 L54,56 0,28 Z" />
+
+    <!-- Warm edge glow at bottom -->
+    <path
+        android:fillColor="#32F5E2E2"
+        android:pathData="M0,108 L108,108 L108,84 Q54,100 0,84 Z" />
+
+    <!-- Minimal corner definitions -->
+    <path
+        android:fillColor="#20000000"
+        android:pathData="M0,0 L22,0 Q6,18 0,22 Z" />
+    <path
+        android:fillColor="#20000000"
+        android:pathData="M108,108 L86,108 Q102,88 108,82 Z" />
 </vector>

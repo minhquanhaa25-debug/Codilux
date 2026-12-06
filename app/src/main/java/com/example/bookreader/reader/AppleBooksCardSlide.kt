@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +85,14 @@ internal fun AppleBooksCardSlideContainer(
     var direction by remember { mutableIntStateOf(0) } // -1: sang sau, 1: lùi
     var animating by remember { mutableStateOf(false) }
 
+    val latestLocked by rememberUpdatedState(locked)
+    val latestCanGoNext by rememberUpdatedState(canGoNext)
+    val latestCanGoBackward by rememberUpdatedState(canGoBackward)
+    val latestChromeVisible by rememberUpdatedState(chromeVisible)
+    val latestOnTurn by rememberUpdatedState(onTurn)
+    val latestOnLongPress by rememberUpdatedState(onLongPress)
+    val latestOnTap by rememberUpdatedState(onTap)
+
     BoxWithConstraints(modifier.fillMaxSize()) {
         val width = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         // Tiến độ theo đúng chiều: lùi bắt đầu ở dragOffset = -width nên phải
@@ -111,12 +120,12 @@ internal fun AppleBooksCardSlideContainer(
 
         fun runTurn(dir: Int) {
             if (animating) return
-            if (dir == -1 && !canGoNext) return
-            if (dir == 1 && !canGoBackward) return
+            if (dir == -1 && !latestCanGoNext) return
+            if (dir == 1 && !latestCanGoBackward) return
             direction = dir
             dragOffset = if (dir == 1) -width else 0f
             animateOffset(if (dir == -1) -width else 0f) {
-                onTurn(if (dir == -1) 1 else -1)
+                latestOnTurn(if (dir == -1) 1 else -1)
             }
         }
 
@@ -180,16 +189,17 @@ internal fun AppleBooksCardSlideContainer(
         }
 
         // Lớp bắt cử chỉ: nằm trên thẻ, dưới thanh điều khiển của màn đọc.
+        // Chỉ key theo `width` để không huỷ cử chỉ kéo giữa chừng khi trang kế vừa decode xong.
         Box(
             Modifier
                 .fillMaxSize()
-                .pointerInput(locked, canGoNext, canGoBackward, width, chromeVisible) {
-                    if (locked) return@pointerInput
+                .pointerInput(width) {
                     awaitEachGesture {
                         val down = awaitFirstDown(
                             requireUnconsumed = false,
                             pass = PointerEventPass.Initial
                         )
+                        if (latestLocked) return@awaitEachGesture
                         var dx = 0f
                         var dy = 0f
                         var dragging = false
@@ -197,8 +207,13 @@ internal fun AppleBooksCardSlideContainer(
                         var aborted = false
                         var longPressFired = false
                         val startedAt = down.uptimeMillis
+                        var lastEventAt = startedAt
                         val pressAt = System.currentTimeMillis()
                         val tracker = VelocityTracker()
+                        val inChrome = latestChromeVisible &&
+                            down.position.x > size.width - 132.dp.toPx() &&
+                            down.position.y > size.height - 170.dp.toPx()
+                        if (inChrome) return@awaitEachGesture
 
                         while (true) {
                             // Chờ tối đa 40ms để vẫn phát hiện được nhấn giữ khi
@@ -213,11 +228,12 @@ internal fun AppleBooksCardSlideContainer(
                                     System.currentTimeMillis() - pressAt >= LONG_PRESS_MS
                                 ) {
                                     longPressFired = true
-                                    onLongPress()
+                                    latestOnLongPress()
                                 }
                                 continue
                             }
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            lastEventAt = change.uptimeMillis
                             tracker.addPosition(change.uptimeMillis, change.position)
                             dx = change.position.x - down.position.x
                             dy = change.position.y - down.position.y
@@ -227,7 +243,7 @@ internal fun AppleBooksCardSlideContainer(
                                     abs(dx) > abs(dy) * 1.3f
                                 ) {
                                     val dir = if (dx < 0f) -1 else 1
-                                    if ((dir == -1 && canGoNext) || (dir == 1 && canGoBackward)) {
+                                    if ((dir == -1 && latestCanGoNext) || (dir == 1 && latestCanGoBackward)) {
                                         decidedDir = dir
                                         direction = dir
                                         dragOffset = if (dir == -1) 0f else -width
@@ -268,30 +284,23 @@ internal fun AppleBooksCardSlideContainer(
                                 },
                                 velocity = releaseVelocity
                             ) {
-                                if (commit) onTurn(if (dir == -1) 1 else -1)
+                                if (commit) latestOnTurn(if (dir == -1) 1 else -1)
                             }
                         } else if (!aborted && !longPressFired &&
                             abs(dx) < viewConfiguration.touchSlop &&
                             abs(dy) < viewConfiguration.touchSlop &&
-                            down.uptimeMillis - startedAt < 400
+                            lastEventAt - startedAt < 400
                         ) {
-                            // Vùng nút (≡) / menu popup thuộc về Compose: không
-                            // lật trang để cú bấm nút không bị tranh chấp.
-                            val inChrome = chromeVisible &&
-                                down.position.x > size.width - 120.dp.toPx() &&
-                                down.position.y > size.height - 170.dp.toPx()
-                            if (!inChrome) {
-                                // Chạm mép trái/phải: lật một trang. Chạm giữa:
-                                // ẩn thanh điều khiển (chỉ nhấn giữ mới hiện).
-                                val edgeDir = when {
-                                    down.position.x < size.width * 0.18f -> 1
-                                    down.position.x > size.width * 0.82f -> -1
-                                    else -> 0
-                                }
-                                if (edgeDir == 1 && canGoBackward) runTurn(1)
-                                else if (edgeDir == -1 && canGoNext) runTurn(-1)
-                                else onTap()
+                            // Chạm mép trái/phải: lật một trang. Chạm giữa:
+                            // ẩn thanh điều khiển (chỉ nhấn giữ mới hiện).
+                            val edgeDir = when {
+                                down.position.x < size.width * 0.18f -> 1
+                                down.position.x > size.width * 0.82f -> -1
+                                else -> 0
                             }
+                            if (edgeDir == 1 && latestCanGoBackward) runTurn(1)
+                            else if (edgeDir == -1 && latestCanGoNext) runTurn(-1)
+                            else latestOnTap()
                         }
                     }
                 }

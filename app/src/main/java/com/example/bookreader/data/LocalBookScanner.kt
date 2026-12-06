@@ -113,6 +113,9 @@ object LocalBookScanner {
         "application/x-mobipocket-ebook",
         "application/vnd.amazon.ebook" -> BookFormat.MOBI
         "application/vnd.amazon.ebook.azw3" -> BookFormat.AZW3
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> BookFormat.DOCX
+        "text/html", "application/xhtml+xml" -> BookFormat.HTML
+        "text/markdown", "text/x-markdown" -> BookFormat.MD
         "application/x-cbr",
         "application/vnd.comicbook-rar" -> BookFormat.CBR
         "text/plain" -> BookFormat.TXT

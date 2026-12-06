@@ -4,22 +4,30 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -29,21 +37,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,11 +49,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,28 +67,42 @@ import com.example.bookreader.settings.AiConfig
 import com.example.bookreader.settings.AiProvider
 import com.example.bookreader.sync.LibraryBackup
 import com.example.bookreader.ui.LibraryViewModel
+import com.example.bookreader.ui.components.liquidAurora
+import com.example.bookreader.ui.components.PaperGlassButton
+import com.example.bookreader.ui.components.PaperGlassSwitch
+import com.example.bookreader.ui.components.PaperGlassTextField
+import com.example.bookreader.ui.components.PaperHairline
+import com.example.bookreader.ui.components.paperGlassSurface
 import com.example.bookreader.ui.library.ImportBooksSheet
 import com.example.bookreader.ui.library.SyncBooksSheet
+import com.example.bookreader.ui.pressScale
+import com.example.bookreader.ui.theme.PaperPalette
 import com.example.bookreader.ui.theme.paperPalette
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsRoute(
     container: AppContainer,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    libraryViewModel: LibraryViewModel = viewModel { LibraryViewModel(container) }
 ) {
     val aiSettings = remember { container.aiSettings }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    // Nhập sách nội bộ + sao lưu thư viện: dùng chung ViewModel với Thư viện
-    // để hai bảng này hoạt động y như trước, chỉ đổi chỗ đặt nút.
-    val libraryViewModel: LibraryViewModel = viewModel { LibraryViewModel(container) }
     val libraryState by libraryViewModel.state.collectAsStateWithLifecycle()
     val darkTheme = isSystemInDarkTheme()
     val palette = remember(darkTheme) { paperPalette(darkTheme) }
+    val backdrop = rememberLayerBackdrop {
+        drawRect(palette.background)
+        drawContent()
+    }
+    val hazeState = rememberHazeState()
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -124,7 +136,6 @@ fun SettingsRoute(
     var testGeneration by remember { mutableStateOf(0) }
 
     val update: (AiConfig) -> Unit = { updated ->
-        // Huỷ lần thử đang chạy để kết quả cũ không ghi đè sau khi người dùng sửa.
         testGeneration++
         testJob?.cancel()
         testJob = null
@@ -134,7 +145,6 @@ fun SettingsRoute(
         testResult = null
     }
 
-    // Chọn preset: điền Base URL + model gợi ý, KHÔNG đụng tới API key đang nhập.
     val selectProvider: (AiProvider) -> Unit = { provider ->
         val usePreset = provider != AiProvider.CUSTOM
         update(
@@ -146,7 +156,6 @@ fun SettingsRoute(
         )
     }
 
-    // Dán nhanh từ clipboard — không cần quyền mới, chỉ đọc khi app đang mở.
     val pasteApiKey: () -> Unit = {
         val clipboard =
             context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -164,302 +173,228 @@ fun SettingsRoute(
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = { Text("Cài đặt", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
-                    }
-                }
-            )
-        }
-    ) { padding ->
+    Box(
+        Modifier
+            .fillMaxSize()
+            .liquidAurora(darkTheme)
+    ) {
+        // Nguồn nền để thanh tiêu đề và các bảng Liquid Glass khúc xạ trực tiếp ở 120 Hz.
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .layerBackdrop(backdrop)
+                .hazeSource(hazeState)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .navigationBarsPadding()
+                .padding(top = 74.dp, start = 22.dp, end = 22.dp, bottom = 36.dp)
         ) {
-            Text(
-                "AI TÌM SÁCH",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                letterSpacing = 2.sp
-            )
+            SectionEyebrow("AI TÌM SÁCH", palette)
             Spacer(Modifier.height(4.dp))
             Text(
                 "Trí tuệ nhân tạo (AI)",
                 style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground
+                fontFamily = FontFamily.Serif,
+                color = palette.ink
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 "Chọn nhà cung cấp, dán API key rồi bấm Kiểm tra kết nối. " +
                     "Để trống nếu không dùng AI — app tự dùng bộ ánh xạ từ khoá thông minh " +
                     "có sẵn, tìm kiếm vẫn hoạt động thông suốt.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = palette.inkMuted
             )
             Spacer(Modifier.height(20.dp))
 
-            Text(
-                "NHÀ CUNG CẤP",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                letterSpacing = 2.sp
-            )
-            Spacer(Modifier.height(8.dp))
+            SectionEyebrow("NHÀ CUNG CẤP", palette)
+            Spacer(Modifier.height(10.dp))
             ProviderSelector(
                 selected = cfg.provider,
+                dark = darkTheme,
+                palette = palette,
                 onSelect = selectProvider
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 providerHelp(cfg.provider),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                color = palette.inkMuted
             )
             Spacer(Modifier.height(16.dp))
 
-            // Khối form đặt trên một surface Material 3 có tonal elevation.
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 2.dp,
-                shadowElevation = 2.dp
+            // Thẻ Paper ấm tối giản (không dùng Surface tonal elevation của Material 3).
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(palette.surface)
+                    .border(0.6.dp, palette.hairline, RoundedCornerShape(22.dp))
+                    .padding(horizontal = 16.dp, vertical = 18.dp)
             ) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 16.dp)) {
-                    OutlinedTextField(
-                        value = cfg.baseUrl,
-                        onValueChange = { update(cfg.copy(baseUrl = it)) },
-                        label = { Text("Base URL") },
-                        placeholder = {
-                            Text(
-                                cfg.provider.defaultBaseUrl
-                                    .ifBlank { "https://api.example.com/v1" }
-                            )
-                        },
-                        singleLine = true,
-                        supportingText = {
-                            val target = cfg.chatCompletionsUrl()
-                            Text(
-                                if (target.isBlank()) {
-                                    "Tự thêm https:// và /v1 nếu thiếu."
-                                } else {
-                                    "Gọi tới: $target"
-                                },
-                                fontSize = 11.sp,
-                                maxLines = 2
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = cfg.apiKey,
-                        onValueChange = { update(cfg.copy(apiKey = it)) },
-                        label = { Text("API Key") },
-                        placeholder = {
-                            Text(
-                                when (cfg.provider) {
-                                    AiProvider.OPENAI -> "sk-..."
-                                    AiProvider.GEMINI -> "AIza..."
-                                    AiProvider.CUSTOM -> "API key của endpoint"
-                                }
-                            )
-                        },
-                        singleLine = true,
-                        visualTransformation = if (showKey) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        trailingIcon = {
-                            IconButton(onClick = { showKey = !showKey }) {
-                                Icon(
-                                    if (showKey) {
-                                        Icons.Filled.VisibilityOff
-                                    } else {
-                                        Icons.Filled.Visibility
-                                    },
-                                    contentDescription = if (showKey) "Ẩn key" else "Hiện key"
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            keyHelp(cfg.provider),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(
-                            onClick = pasteApiKey,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                "Dán nhanh",
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                PaperGlassTextField(
+                    value = cfg.baseUrl,
+                    onValueChange = { update(cfg.copy(baseUrl = it)) },
+                    dark = darkTheme,
+                    palette = palette,
+                    label = "Base URL",
+                    placeholder = cfg.provider.defaultBaseUrl.ifBlank { "https://api.example.com/v1" },
+                    supportingText = cfg.chatCompletionsUrl().let { target ->
+                        if (target.isBlank()) "Tự thêm https:// và /v1 nếu thiếu."
+                        else "Gọi tới: $target"
                     }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = cfg.modelName,
-                        onValueChange = { update(cfg.copy(modelName = it)) },
-                        label = { Text("Model") },
-                        placeholder = {
-                            Text(
-                                cfg.provider.suggestedModel.ifBlank { "tên-model" }
-                            )
-                        },
-                        singleLine = true,
-                        supportingText = {
-                            Text(modelHelp(cfg.provider), fontSize = 11.sp, maxLines = 2)
-                        },
-                        modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(14.dp))
+                PaperGlassTextField(
+                    value = cfg.apiKey,
+                    onValueChange = { update(cfg.copy(apiKey = it)) },
+                    dark = darkTheme,
+                    palette = palette,
+                    label = "API Key",
+                    placeholder = when (cfg.provider) {
+                        AiProvider.OPENAI -> "sk-..."
+                        AiProvider.GEMINI -> "AIza..."
+                        AiProvider.CUSTOM -> "API key của endpoint"
+                    },
+                    isPassword = !showKey,
+                    trailingContent = {
+                        VisibilityToggleIcon(
+                            shown = showKey,
+                            palette = palette,
+                            onClick = { showKey = !showKey }
+                        )
+                    }
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        keyHelp(cfg.provider),
+                        fontSize = 12.sp,
+                        color = palette.inkMuted,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PaperGlassButton(
+                        label = "Dán nhanh",
+                        onClick = pasteApiKey,
+                        dark = darkTheme,
+                        primary = false,
+                        compact = true,
+                        palette = palette
                     )
                 }
+                Spacer(Modifier.height(12.dp))
+                PaperGlassTextField(
+                    value = cfg.modelName,
+                    onValueChange = { update(cfg.copy(modelName = it)) },
+                    dark = darkTheme,
+                    palette = palette,
+                    label = "Model",
+                    placeholder = cfg.provider.suggestedModel.ifBlank { "tên-model" },
+                    supportingText = modelHelp(cfg.provider)
+                )
             }
-            Spacer(Modifier.height(20.dp))
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(22.dp))
+            PaperHairline(darkTheme)
+            Spacer(Modifier.height(22.dp))
 
-            Text(
-                "GOOGLE BOOKS API KEY (TÙY CHỌN)",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                letterSpacing = 2.sp
-            )
-            Spacer(Modifier.height(4.dp))
+            SectionEyebrow("GOOGLE BOOKS API KEY (TÙY CHỌN)", palette)
+            Spacer(Modifier.height(6.dp))
             Text(
                 "Nhập key để thoát giới hạn tốc độ (429) của Google Books API — " +
                     "để trống thì app vẫn chạy keyless nhưng mạng nhà mình dễ bị chặn.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = palette.inkMuted
             )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
+            Spacer(Modifier.height(10.dp))
+            PaperGlassTextField(
                 value = cfg.googleBooksKey,
                 onValueChange = { update(cfg.copy(googleBooksKey = it)) },
-                label = { Text("Google Books API Key") },
-                placeholder = { Text("AIzaSy...") },
-                singleLine = true,
-                visualTransformation = if (showGoogleKey) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                trailingIcon = {
-                    IconButton(onClick = { showGoogleKey = !showGoogleKey }) {
-                        Icon(
-                            if (showGoogleKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = if (showGoogleKey) "Ẩn key" else "Hiện key"
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
+                dark = darkTheme,
+                palette = palette,
+                label = "Google Books API Key",
+                placeholder = "AIzaSy...",
+                isPassword = !showGoogleKey,
+                trailingContent = {
+                    VisibilityToggleIcon(
+                        shown = showGoogleKey,
+                        palette = palette,
+                        onClick = { showGoogleKey = !showGoogleKey }
+                    )
+                }
             )
+
             Spacer(Modifier.height(20.dp))
 
-            // Dock Material 3 cho cặp nút: một hàng, surface tonal + bóng nổi nhẹ.
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 2.dp,
-                shadowElevation = 2.dp
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(palette.surface)
+                    .border(0.6.dp, palette.hairline, RoundedCornerShape(22.dp))
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            testGeneration++
-                            testJob?.cancel()
-                            testJob = null
-                            testing = false
-                            aiSettings.save(cfg)
-                            // Đọc lại để hiển thị Base URL đã được chuẩn hoá.
-                            cfg = aiSettings.read()
-                            saved = true
-                            testResult = null
-                        },
-                        contentPadding = PaddingValues(
-                            horizontal = 12.dp,
-                            vertical = 10.dp
-                        ),
-                        modifier = Modifier.weight(0.72f)
-                    ) {
-                        Text(
-                            "Lưu",
-                            maxLines = 1,
-                            softWrap = false,
-                            fontSize = 13.sp
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            testJob?.cancel()
-                            val generation = ++testGeneration
-                            val toTest = cfg
-                            testing = true
-                            testResult = null
-                            testJob = scope.launch {
-                                try {
-                                    val result =
-                                        container.aiQueryIntelligence.testConnection(toTest)
-                                    if (generation == testGeneration) {
-                                        testResult = result
-                                    }
-                                } finally {
-                                    if (generation == testGeneration) {
-                                        testing = false
-                                    }
+                PaperGlassButton(
+                    label = "Lưu",
+                    onClick = {
+                        testGeneration++
+                        testJob?.cancel()
+                        testJob = null
+                        testing = false
+                        aiSettings.save(cfg)
+                        cfg = aiSettings.read()
+                        saved = true
+                        testResult = null
+                    },
+                    dark = darkTheme,
+                    primary = true,
+                    palette = palette,
+                    modifier = Modifier.weight(0.72f)
+                )
+                PaperGlassButton(
+                    label = if (testing) "Đang thử..." else "Kiểm tra kết nối",
+                    onClick = {
+                        testJob?.cancel()
+                        val generation = ++testGeneration
+                        val toTest = cfg
+                        testing = true
+                        testResult = null
+                        testJob = scope.launch {
+                            try {
+                                val result =
+                                    container.aiQueryIntelligence.testConnection(toTest)
+                                if (generation == testGeneration) {
+                                    testResult = result
+                                }
+                            } finally {
+                                if (generation == testGeneration) {
+                                    testing = false
                                 }
                             }
-                        },
-                        enabled = !testing,
-                        contentPadding = PaddingValues(
-                            horizontal = 12.dp,
-                            vertical = 10.dp
-                        ),
-                        modifier = Modifier.weight(1.28f)
-                    ) {
-                        Text(
-                            if (testing) "Đang thử..." else "Kiểm tra kết nối",
-                            maxLines = 1,
-                            softWrap = false,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
+                        }
+                    },
+                    dark = darkTheme,
+                    primary = false,
+                    enabled = !testing,
+                    palette = palette,
+                    modifier = Modifier.weight(1.28f)
+                )
             }
 
             if (saved) {
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "Đã lưu ✓",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.ink
                 )
             }
 
@@ -468,54 +403,53 @@ fun SettingsRoute(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp
+                        strokeWidth = 2.dp,
+                        color = palette.accent
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
                         "Đang gửi yêu cầu thử tới ${cfg.provider.displayName}…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 14.sp,
+                        color = palette.inkMuted
                     )
                 }
             }
 
             testResult?.let { result ->
                 Spacer(Modifier.height(12.dp))
-                ConnectionResultCard(result = result, modelName = cfg.modelName)
+                ConnectionResultCard(result = result, modelName = cfg.modelName, palette = palette)
             }
 
             Spacer(Modifier.height(28.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(Modifier.height(20.dp))
+            PaperHairline(darkTheme)
+            Spacer(Modifier.height(22.dp))
 
-            Text(
-                "THƯ VIỆN",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                letterSpacing = 2.sp
-            )
+            SectionEyebrow("THƯ VIỆN", palette)
             Spacer(Modifier.height(4.dp))
             Text(
                 "Sách & sao lưu",
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground
+                fontFamily = FontFamily.Serif,
+                color = palette.ink
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 "Sao lưu toàn bộ sách, ảnh bìa và tiến độ đọc thành một tệp zip " +
                     "trong Download/BookReader — gỡ app vẫn khôi phục lại được.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = palette.inkMuted
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
             LibraryDataCard(
                 lastBackup = libraryState.lastBackup,
                 autoBackup = libraryState.autoBackup,
                 busy = libraryState.backupBusy,
                 importing = libraryState.importing,
-                // Lỗi/kết quả nhập sách hiện cùng chỗ với thông báo sao lưu.
-                message = libraryState.backupMessage ?: libraryState.error,
+                message = libraryState.error ?: libraryState.backupMessage,
+                dark = darkTheme,
+                palette = palette,
                 onAddBooks = { libraryViewModel.openImportSheet() },
                 onBackup = { libraryViewModel.backupNow() },
                 onRestore = {
@@ -527,80 +461,269 @@ fun SettingsRoute(
             )
 
             Spacer(Modifier.height(28.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(Modifier.height(20.dp))
+            PaperHairline(darkTheme)
+            Spacer(Modifier.height(22.dp))
 
             Text(
                 "Nguồn tìm kiếm",
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground
+                fontFamily = FontFamily.Serif,
+                color = palette.ink
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Khám phá quét song song 11 nguồn: Open Library, Project Gutenberg, " +
-                    "Internet Archive, Wikisource (VI + EN), Standard Ebooks, OpenStax, " +
-                    "AniList (manga metadata), Google Books, NCBI Bookshelf, Wikibooks (EN + VI) " +
-                    "và Open Textbook Library (Google Books chỉ bật khi có API key). " +
-                    "Nguồn nào có dữ liệu trước sẽ hiện trước; " +
-                    "kết quả được nhớ đệm để bấm lại là hiện tức thì.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                "Khám phá tìm song song trên các kho sách bản đầy đủ: TVE-4U, " +
+                    "Anna's Archive, Internet Archive, Project Gutenberg, Standard Ebooks, " +
+                    "Open Library (bản mở), Wikisource (VI + EN) và OpenStax. " +
+                    "Nguồn nào có dữ liệu trước sẽ hiện trước; kết quả được nhớ đệm.",
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = palette.inkMuted
             )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(22.dp))
 
             Text(
-                "Về BookReader",
+                "Về Codilux",
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground
+                fontFamily = FontFamily.Serif,
+                color = palette.ink
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Lưới bìa tối giản · chuyển động lò xo · tìm kiếm đa nguồn streaming · " +
-                    "đọc EPUB/PDF/CBZ toàn màn hình.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                "Lưới bìa tối giản · Liquid Glass đàn hồi 120Hz · " +
+                    "hỗ trợ EPUB, PDF, CBZ, FB2, TXT, MOBI/AZW3 (không DRM), DOCX, HTML & Markdown.",
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = palette.inkMuted
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Hiện hỗ trợ Android 14 trở lên. Phiên bản iOS sẽ ra mắt sớm.",
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = palette.inkMuted
+            )
+            Spacer(Modifier.height(22.dp))
+
+            Text(
+                "Đóng góp",
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = FontFamily.Serif,
+                color = palette.ink
+            )
+            Spacer(Modifier.height(8.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.surface)
+                    .border(0.6.dp, palette.hairline, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Text(
+                    "SimpMusic",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.ink
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "by maxrave-dev",
+                    fontSize = 13.sp,
+                    color = palette.inkMuted
+                )
+            }
+            Spacer(Modifier.height(22.dp))
+
+            Text(
+                "Nhà phát triển",
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = FontFamily.Serif,
+                color = palette.ink
+            )
+            Spacer(Modifier.height(8.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.surface)
+                    .border(0.6.dp, palette.hairline, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Text(
+                    "Dev: Minh Quân",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.ink
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "TikTok: pipipun26",
+                    fontSize = 13.sp,
+                    color = palette.inkMuted
+                )
+            }
+        }
+
+        // Thanh tiêu đề nổi Liquid Glass trượt qua các thẻ Cài đặt.
+        SettingsFloatingHeader(
+            dark = darkTheme,
+            palette = palette,
+            backdrop = backdrop,
+            hazeState = hazeState,
+            onBack = onBack,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+
+        ImportBooksSheet(
+            visible = libraryState.importSheetOpen,
+            scanning = libraryState.scanning,
+            importing = libraryState.importing,
+            candidates = libraryState.importCandidates,
+            selected = libraryState.importSelected,
+            palette = palette,
+            dark = darkTheme,
+            backdrop = backdrop,
+            hazeState = hazeState,
+            onDismiss = libraryViewModel::closeImportSheet,
+            onPickFiles = { importLauncher.launch(arrayOf("*/*")) },
+            onPickFolder = { folderLauncher.launch(null) },
+            onToggle = libraryViewModel::toggleImportSelection,
+            onToggleAll = libraryViewModel::toggleAllImport,
+            onImport = libraryViewModel::importSelected
+        )
+
+        SyncBooksSheet(
+            visible = libraryState.syncSheetOpen,
+            busy = libraryState.backupBusy,
+            message = libraryState.backupMessage,
+            lastBackup = libraryState.lastBackup,
+            autoBackup = libraryState.autoBackup,
+            palette = palette,
+            dark = darkTheme,
+            backdrop = backdrop,
+            hazeState = hazeState,
+            onDismiss = libraryViewModel::closeSyncSheet,
+            onBackup = libraryViewModel::backupNow,
+            onRestore = {
+                restoreLauncher.launch(
+                    arrayOf("application/zip", "application/octet-stream", "*/*")
+                )
+            },
+            onAutoBackupChange = libraryViewModel::setAutoBackup
+        )
+    }
+}
+
+@Composable
+private fun SettingsFloatingHeader(
+    dark: Boolean,
+    palette: PaperPalette,
+    backdrop: com.kyant.backdrop.Backdrop,
+    hazeState: dev.chrisbanes.haze.HazeState,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val backInteraction = remember { MutableInteractionSource() }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(42.dp)
+                .paperGlassSurface(
+                    backdrop = backdrop,
+                    hazeState = hazeState,
+                    shape = CircleShape,
+                    dark = dark,
+                    pill = false,
+                    tintAlpha = if (dark) 0.60f else 0.72f,
+                    interactionSource = backInteraction,
+                    pressedScale = 0.88f
+                )
+                .clickable(
+                    interactionSource = backInteraction,
+                    indication = null,
+                    onClick = onBack
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Quay lại",
+                tint = palette.ink,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(
+            Modifier
+                .paperGlassSurface(
+                    backdrop = backdrop,
+                    hazeState = hazeState,
+                    shape = RoundedCornerShape(50),
+                    dark = dark,
+                    pill = true,
+                    tintAlpha = if (dark) 0.56f else 0.70f
+                )
+                .padding(horizontal = 16.dp, vertical = 9.dp)
+        ) {
+            Text(
+                "Cài đặt",
+                fontFamily = FontFamily.Serif,
+                fontSize = 18.sp,
+                color = palette.ink
             )
         }
     }
+}
 
-    // Hai bảng dùng chung với Thư viện, đặt ở đây để mở được từ Cài đặt.
-    ImportBooksSheet(
-        visible = libraryState.importSheetOpen,
-        scanning = libraryState.scanning,
-        importing = libraryState.importing,
-        candidates = libraryState.importCandidates,
-        selected = libraryState.importSelected,
-        palette = palette,
-        onDismiss = libraryViewModel::closeImportSheet,
-        onPickFiles = { importLauncher.launch(arrayOf("*/*")) },
-        onPickFolder = { folderLauncher.launch(null) },
-        onToggle = libraryViewModel::toggleImportSelection,
-        onToggleAll = libraryViewModel::toggleAllImport,
-        onImport = libraryViewModel::importSelected
-    )
-
-    SyncBooksSheet(
-        visible = libraryState.syncSheetOpen,
-        busy = libraryState.backupBusy,
-        message = libraryState.backupMessage,
-        lastBackup = libraryState.lastBackup,
-        autoBackup = libraryState.autoBackup,
-        palette = palette,
-        onDismiss = libraryViewModel::closeSyncSheet,
-        onBackup = libraryViewModel::backupNow,
-        onRestore = {
-            restoreLauncher.launch(
-                arrayOf("application/zip", "application/octet-stream", "*/*")
-            )
-        },
-        onAutoBackupChange = libraryViewModel::setAutoBackup
+@Composable
+private fun SectionEyebrow(
+    text: String,
+    palette: PaperPalette
+) {
+    Text(
+        text = text,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = palette.inkMuted,
+        letterSpacing = 1.6.sp
     )
 }
 
-/**
- * Khối "Sách & sao lưu" trong Cài đặt: nhập sách nội bộ, sao lưu ngay, khôi
- * phục từ tệp zip và công tắc tự động sao lưu sau mỗi lần thêm sách.
- */
+@Composable
+private fun VisibilityToggleIcon(
+    shown: Boolean,
+    palette: PaperPalette,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .size(30.dp)
+            .pressScale(interaction, pressedScale = 0.88f)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            if (shown) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+            contentDescription = if (shown) "Ẩn key" else "Hiện key",
+            tint = palette.inkMuted,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
 @Composable
 private fun LibraryDataCard(
     lastBackup: LibraryBackup.BackupInfo?,
@@ -608,136 +731,136 @@ private fun LibraryDataCard(
     busy: Boolean,
     importing: Boolean,
     message: String?,
+    dark: Boolean,
+    palette: PaperPalette,
     onAddBooks: () -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
     onAutoBackupChange: (Boolean) -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = 2.dp,
-        shadowElevation = 2.dp
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface)
+            .border(0.6.dp, palette.hairline, shape)
+            .padding(horizontal = 16.dp, vertical = 16.dp)
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (busy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Icon(
-                        Icons.Filled.CloudDone,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (lastBackup == null) {
-                            "Chưa có bản sao lưu"
-                        } else {
-                            "Bản sao lưu gần nhất"
-                        },
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        if (lastBackup == null) {
-                            "Bấm Sao lưu ngay để tạo bản đầu tiên."
-                        } else {
-                            "${formatBackupTime(lastBackup.timeMillis)} · " +
-                                "${lastBackup.bookCount} sách · " +
-                                formatBackupSize(lastBackup.sizeBytes)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2
-                    )
-                }
-            }
-
-            if (!message.isNullOrBlank()) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = palette.accent
                 )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = onBackup,
-                    enabled = !busy,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        if (busy) "Đang sao lưu…" else "Sao lưu ngay",
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-                OutlinedButton(
-                    onClick = onRestore,
-                    enabled = !busy,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Khôi phục", fontSize = 13.sp, maxLines = 1, softWrap = false)
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            OutlinedButton(
-                onClick = onAddBooks,
-                enabled = !importing,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            } else {
                 Icon(
-                    Icons.Filled.Add,
+                    Icons.Filled.CloudDone,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    tint = palette.accent,
+                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(Modifier.width(8.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    if (importing) "Đang nhập sách…" else "Thêm sách từ thiết bị",
-                    fontSize = 13.sp,
-                    maxLines = 1
+                    if (lastBackup == null) "Chưa có bản sao lưu" else "Bản sao lưu gần nhất",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.ink
+                )
+                Text(
+                    if (lastBackup == null) {
+                        "Bấm Sao lưu ngay để tạo bản đầu tiên."
+                    } else {
+                        "${formatBackupTime(lastBackup.timeMillis)} · " +
+                            "${lastBackup.bookCount} sách · " +
+                            formatBackupSize(lastBackup.sizeBytes)
+                    },
+                    fontSize = 12.sp,
+                    color = palette.inkMuted,
+                    maxLines = 2
                 )
             }
+        }
 
-            Spacer(Modifier.height(6.dp))
+        if (!message.isNullOrBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                message,
+                fontSize = 12.sp,
+                color = palette.inkMuted
+            )
+        }
 
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Tự động sao lưu", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "Cập nhật bản sao lưu mỗi khi thêm sách mới",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(checked = autoBackup, onCheckedChange = onAutoBackupChange)
+        Spacer(Modifier.height(14.dp))
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            PaperGlassButton(
+                label = if (busy) "Đang sao lưu…" else "Sao lưu ngay",
+                onClick = onBackup,
+                dark = dark,
+                primary = true,
+                enabled = !busy,
+                palette = palette,
+                modifier = Modifier.weight(1f)
+            )
+            PaperGlassButton(
+                label = "Khôi phục",
+                onClick = onRestore,
+                dark = dark,
+                primary = false,
+                enabled = !busy,
+                palette = palette,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        PaperGlassButton(
+            label = if (importing) "Đang nhập sách…" else "Thêm sách từ thiết bị",
+            onClick = onAddBooks,
+            dark = dark,
+            primary = false,
+            enabled = !importing,
+            leadingIcon = Icons.Filled.Add,
+            palette = palette,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onAutoBackupChange(!autoBackup) }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Tự động sao lưu",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.ink
+                )
+                Text(
+                    "Cập nhật bản sao lưu mỗi khi thêm sách mới",
+                    fontSize = 12.sp,
+                    color = palette.inkMuted
+                )
             }
+            PaperGlassSwitch(
+                checked = autoBackup,
+                onCheckedChange = onAutoBackupChange,
+                dark = dark
+            )
         }
     }
 }
@@ -758,6 +881,8 @@ private fun formatBackupTime(millis: Long): String =
 @Composable
 private fun ProviderSelector(
     selected: AiProvider,
+    dark: Boolean,
+    palette: PaperPalette,
     onSelect: (AiProvider) -> Unit
 ) {
     Row(
@@ -769,49 +894,38 @@ private fun ProviderSelector(
         AiProvider.entries.forEach { provider ->
             val isSelected = provider == selected
             val shape = RoundedCornerShape(50)
-            // Pill Material 3: viên đang chọn dùng primary, còn lại là surface tonal.
-            Surface(
+            val interaction = remember { MutableInteractionSource() }
+            Box(
                 modifier = Modifier
                     .weight(1f)
+                    .pressScale(interaction, pressedScale = 0.91f)
+                    .clip(shape)
+                    .background(if (isSelected) palette.accent else palette.chip.copy(alpha = 0.85f))
+                    .border(
+                        width = 0.5.dp,
+                        color = if (isSelected) Color.Transparent else palette.hairline,
+                        shape = shape
+                    )
                     .selectable(
                         selected = isSelected,
+                        interactionSource = interaction,
+                        indication = null,
                         role = Role.RadioButton,
                         onClick = { onSelect(provider) }
-                    ),
-                shape = shape,
-                color = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                contentColor = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                tonalElevation = if (isSelected) 2.dp else 0.dp,
-                shadowElevation = if (isSelected) 2.dp else 0.dp
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp, horizontal = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = provider.displayName,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
                     )
-                }
+                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = provider.displayName,
+                    color = if (isSelected) palette.onAccent else palette.inkMuted,
+                    fontSize = 11.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
@@ -820,19 +934,20 @@ private fun ProviderSelector(
 @Composable
 private fun ConnectionResultCard(
     result: AiConnectionResult,
-    modelName: String
+    modelName: String,
+    palette: PaperPalette
 ) {
     val dark = isSystemInDarkTheme()
     val isSuccess = result is AiConnectionResult.Success
     val containerColor = if (isSuccess) {
         if (dark) Color(0xFF17301F) else Color(0xFFE6F4EA)
     } else {
-        MaterialTheme.colorScheme.errorContainer
+        if (dark) Color(0xFF341818) else Color(0xFFFDECEC)
     }
     val contentColor = if (isSuccess) {
         if (dark) Color(0xFF9BE7AE) else Color(0xFF1B5E20)
     } else {
-        MaterialTheme.colorScheme.onErrorContainer
+        if (dark) Color(0xFFF7A6A4) else Color(0xFF8C1D18)
     }
     val title = when (result) {
         is AiConnectionResult.Success ->
@@ -853,26 +968,30 @@ private fun ConnectionResultCard(
         is AiConnectionResult.InvalidConfig -> null
     }
 
-    Surface(
-        color = containerColor,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(containerColor)
+            .border(0.5.dp, contentColor.copy(alpha = 0.25f), shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Text(
-                text = (if (isSuccess) "✓ " else "✕ ") + title,
-                style = MaterialTheme.typography.labelLarge,
-                color = contentColor
-            )
-            detail?.let {
-                Spacer(Modifier.height(4.dp))
-                SelectionContainer {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = contentColor.copy(alpha = 0.9f)
-                    )
-                }
+        Text(
+            text = (if (isSuccess) "✓ " else "✕ ") + title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor
+        )
+        detail?.let {
+            Spacer(Modifier.height(4.dp))
+            SelectionContainer {
+                Text(
+                    text = it,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = contentColor.copy(alpha = 0.9f)
+                )
             }
         }
     }

@@ -38,7 +38,8 @@ internal data class SearchQueryPlan(
             (provider is WikibooksProvider && provider.language == "en")
         val vietnameseSource =
             (provider is WikisourceProvider && provider.language == "vi") ||
-                (provider is WikibooksProvider && provider.language == "vi")
+                (provider is WikibooksProvider && provider.language == "vi") ||
+                provider.source == OnlineSource.TVE4U
 
         // Kho quốc tế nhận bản bỏ dấu khi truy vấn có dấu tiếng Việt, nhưng giữ
         // nguyên chữ hoa/thường cho câu tiếng Anh ("Online Book").
@@ -145,12 +146,19 @@ internal object SearchQueryPlanner {
         val matchedGenre = GenreCatalog.matchInQuery(prepared)
         val genreKeyword = exactGenre ?: matchedGenre?.keyword
 
-        val preparedTokens = SearchRelevance.clean(prepared)
+        val tokensList = SearchRelevance.clean(prepared)
             .split(' ')
-            .count { it.isNotBlank() }
-        // Chỉ coi là tìm theo thể loại khi câu ngắn; tránh biến một tựa sách dài
-        // có chứa từ "kinh tế" thành cả kệ kinh tế học.
-        val isGenre = genreKeyword != null && (exactGenre != null || preparedTokens <= 2)
+            .filter { it.isNotBlank() }
+        val preparedTokens = tokensList.size
+        // Các cụm thể loại mở rộng (vd: "Manga tiếng Nhật", "Manhwa tiếng Hàn", "Sách khoa học phổ thông").
+        val nonGenreModifiers = setOf("tieng", "nhat", "han", "trung", "anh", "viet", "sach", "truyen", "pho", "thong", "hay", "mien", "phi", "ban", "quoc")
+        val genreWords = matchedGenre?.let {
+            (SearchRelevance.clean(it.label).split(' ') + SearchRelevance.clean(it.keyword).split(' ')).toSet()
+        }.orEmpty()
+        val onlyGenreModifiers = matchedGenre != null &&
+            tokensList.isNotEmpty() &&
+            tokensList.all { it in genreWords || it in nonGenreModifiers }
+        val isGenre = genreKeyword != null && (exactGenre != null || preparedTokens <= 2 || onlyGenreModifiers)
 
         return SearchQueryPlan(
             raw = raw,

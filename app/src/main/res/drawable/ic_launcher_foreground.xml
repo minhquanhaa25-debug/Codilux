@@ -1,18 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Trang giấy -->
+
+    <!-- Glass body: clean white surface with warm edge -->
     <path
-        android:fillColor="#1C1B19"
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M36,22 L72,22 Q86,22 86,36 L86,72 Q86,86 72,86 L36,86 Q22,86 22,72 L22,36 Q22,22 36,22 Z" />
+
+    <!-- Specular highlight chéo nhẹ trên mặt kính -->
+    <path
+        android:fillColor="#40FFFFFF"
+        android:pathData="M24,44 L24,34 Q24,20 38,22 L60,22 L26,56 Z" />
+
+    <!-- Vết specular nhẹ ở góc trái dưới -->
+    <path
+        android:fillColor="#20FFFFFF"
+        android:pathData="M60,84 L74,84 Q82,84 82,72 L82,60 Z" />
+
+    <!-- Bìa sách (nhìn'identité cũ nhưng tinh tế hơn) -->
+    <path
+        android:fillColor="#181817"
         android:pathData="M40,28 L68,28 Q80,28 80,40 L80,68 Q80,80 68,80 L40,80 Q28,80 28,68 L28,40 Q28,28 40,28 Z" />
-    <!-- Góc gập -->
+
+    <!-- Góc gấp terracotta -->
     <path
-        android:fillColor="#C2603F"
+        android:fillColor="#D26E46"
         android:pathData="M80,60 L60,80 L80,80 Z" />
-    <!-- Dòng chữ trừu tượng -->
-    <path
-        android:fillColor="#F1EDE4"
-        android:pathData="M36,50 L60,50 Q62,50 62,52 L62,54 Q62,56 60,56 L36,56 Q34,56 34,54 L34,52 Q34,50 36,50 Z" />
 </vector>

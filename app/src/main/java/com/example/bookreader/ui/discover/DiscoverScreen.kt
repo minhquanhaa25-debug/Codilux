@@ -11,9 +11,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -41,23 +45,17 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +63,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -83,8 +83,18 @@ import com.example.bookreader.search.SearchSnapshot
 import com.example.bookreader.search.engine.SearchDiagnostics
 import com.example.bookreader.ui.BookCover
 import com.example.bookreader.ui.components.BookSearchField
+import com.example.bookreader.ui.components.liquidAurora
+import com.example.bookreader.ui.components.PaperGlassButton
+import com.example.bookreader.ui.components.PaperGlassPopupCard
+import com.example.bookreader.ui.components.PaperGlassPopupItem
+import com.example.bookreader.ui.components.PaperHairline
 import com.example.bookreader.ui.pressScale
 import com.example.bookreader.ui.rememberShimmerBrush
+import com.example.bookreader.ui.theme.paperPalette
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 @Composable
 fun DiscoverRoute(
@@ -95,9 +105,11 @@ fun DiscoverRoute(
     onOpenWeb: (OnlineBookItem) -> Unit
 ) {
     val viewModel: DiscoverViewModel = viewModel { DiscoverViewModel(container) }
+    var consumedInitial by rememberSaveable(initialQuery) { mutableStateOf(false) }
 
     LaunchedEffect(initialQuery) {
-        if (initialQuery.isNotBlank()) {
+        if (initialQuery.isNotBlank() && !consumedInitial) {
+            consumedInitial = true
             viewModel.search(initialQuery)
         }
     }
@@ -155,71 +167,63 @@ private fun DiscoverScreen(
     val filtersActive = state.sourceFilter != null ||
         state.languageFilter != null || state.formatFilter != null
     var visibleCount by remember(state.query) { mutableIntStateOf(PAGE_SIZE) }
+    val dark = isSystemInDarkTheme()
+    val palette = remember(dark) { paperPalette(dark) }
+    val bgColor = palette.background
+    val backdrop = rememberLayerBackdrop {
+        drawRect(palette.background)
+        drawContent()
+    }
+    val hazeState = rememberHazeState()
+    var topChromePx by remember { mutableIntStateOf(0) }
+    val topChromeDp = with(LocalDensity.current) { topChromePx.toDp() }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        DiscoverHeader(
-            onBack = onBack,
-            searching = searching,
-            aiWorking = state.aiRefining || state.aiInsightLoading,
-            aiUnderstood = state.aiUsed || state.aiIntent != null ||
-                state.aiSuggestions.isNotEmpty(),
-            sourceCount = state.sourceCount,
-            resultCount = snapshot?.online?.size ?: 0,
-            queryActive = state.query.isNotBlank()
-        )
-        BookSearchField(
-            query = state.query,
-            onQueryChange = viewModel::search,
-            onClear = { viewModel.search("") },
-            placeholder = "Tên sách, tác giả hoặc thể loại...",
-            horizontalPadding = 20.dp,
-            onSearch = viewModel::submitSearch
-        )
-        if (state.downloading || state.onlineOpening) {
-            LinearProgressIndicator(
-                Modifier.fillMaxWidth().height(1.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = Color.Transparent
-            )
-        }
-
-        GenreQuickChips(onGenre = { label -> viewModel.submitSearch(label) })
-        ScopeChips(
-            selected = state.scopeFilter,
-            onSelect = viewModel::setScopeFilter
-        )
-        SourceChips(
-            selected = state.sourceFilter,
-            onSelect = viewModel::setSourceFilter
-        )
-        FilterRow(
-            languageFilter = state.languageFilter,
-            formatFilter = state.formatFilter,
-            onLanguage = viewModel::setLanguageFilter,
-            onFormat = viewModel::setFormatFilter
-        )
-        state.error?.let { message ->
-            DownloadErrorBanner(message = message, onDismiss = viewModel::clearError)
-        }
-
-        when {
-            state.query.isBlank() -> DiscoverHome(
-                recentSearches = state.recentSearches,
-                onRecent = viewModel::submitSearch,
-                onRemoveRecent = viewModel::removeRecentSearch,
-                onClearHistory = viewModel::clearHistory
+    Box(Modifier.fillMaxSize().liquidAurora(dark)) {
+        Column(Modifier.fillMaxSize()) {
+            DiscoverHeader(
+                onBack = onBack,
+                searching = searching,
+                aiWorking = state.aiRefining || state.aiInsightLoading,
+                aiUnderstood = state.aiUsed || state.aiIntent != null ||
+                    state.aiSuggestions.isNotEmpty(),
+                sourceCount = state.sourceCount,
+                resultCount = snapshot?.online?.size ?: 0,
+                queryActive = state.query.isNotBlank()
             )
 
-            snapshot == null && searching -> LoadingSkeleton(sourceCount = state.sourceCount)
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                // Sibling 1: Danh sách kết quả & gợi ý làm backdrop khúc xạ cho thanh tìm kiếm Liquid Glass.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(backdrop)
+                        .hazeSource(hazeState)
+                ) {
+                    when {
+                        state.query.isBlank() -> Box(Modifier.fillMaxSize().padding(top = topChromeDp)) {
+                            DiscoverHome(
+                                recentSearches = state.recentSearches,
+                                onRecent = viewModel::submitSearch,
+                                onRemoveRecent = viewModel::removeRecentSearch,
+                                onClearHistory = viewModel::clearHistory
+                            )
+                        }
 
-            snapshot == null -> Box(Modifier.fillMaxSize())
+                        snapshot == null && searching -> Box(Modifier.fillMaxSize().padding(top = topChromeDp)) {
+                            LoadingSkeleton(sourceCount = state.sourceCount)
+                        }
 
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-                contentPadding = PaddingValues(
-                    start = 20.dp, end = 20.dp, top = 4.dp, bottom = 32.dp
-                )
-            ) {
+                        snapshot == null -> Box(Modifier.fillMaxSize())
+
+                        else -> LazyColumn(
+                            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                            contentPadding = PaddingValues(
+                                start = 20.dp,
+                                end = 20.dp,
+                                top = if (topChromePx > 0) topChromeDp + 6.dp else 196.dp,
+                                bottom = 32.dp
+                            )
+                        ) {
                 item {
                     AiInsightCard(
                         aiEnabled = state.aiEnabled,
@@ -234,13 +238,17 @@ private fun DiscoverScreen(
                     ResultsHeader(
                         snapshot = snapshot,
                         filteredCount = filtered.size,
+                        scopeFilter = state.scopeFilter,
                         searching = searching,
                         aiUsed = state.aiUsed,
                         aiQuery = state.aiQuery,
                         aiRefining = state.aiRefining
                     )
                 }
-                if (snapshot.failedSources.isNotEmpty() && snapshot.error == null) {
+                if (state.scopeFilter != "LOCAL" &&
+                    snapshot.failedSources.isNotEmpty() &&
+                    snapshot.error == null
+                ) {
                     item { PartialWarning(snapshot.failedSources) }
                 }
 
@@ -257,7 +265,14 @@ private fun DiscoverScreen(
                 }
 
                 if (state.scopeFilter == "LOCAL") {
-                    // Chỉ xem sách trong máy: bỏ toàn bộ nhánh online.
+                    if (snapshot.local.isEmpty()) {
+                        item {
+                            EmptyLocal(
+                                query = state.query,
+                                onSearchOnline = { viewModel.setScopeFilter("ONLINE") }
+                            )
+                        }
+                    }
                 } else if (snapshot.online.isEmpty() && done) {
                     if (snapshot.error != null) {
                         item {
@@ -324,17 +339,23 @@ private fun DiscoverScreen(
                         }
                         if (filtered.size > visibleCount) {
                             item {
-                                Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                                    TextButton(
+                                Column(
+                                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    PaperGlassButton(
+                                        label = "Tải thêm ${minOf(PAGE_SIZE, filtered.size - visibleCount)} kết quả",
                                         onClick = { visibleCount += PAGE_SIZE },
+                                        dark = dark,
+                                        primary = false,
+                                        palette = palette,
                                         modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text("Tải thêm ${minOf(PAGE_SIZE, filtered.size - visibleCount)} kết quả")
-                                    }
+                                    )
+                                    Spacer(Modifier.height(6.dp))
                                     Text(
                                         "Đã hiện ${minOf(visibleCount, filtered.size)} / ${filtered.size} bản",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = palette.inkMuted,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -344,6 +365,61 @@ private fun DiscoverScreen(
                         if (searching) {
                             item { SearchingMoreRow() }
                         }
+                    }
+                }
+            }
+        }
+        }
+
+                // Sibling 2: Thanh tìm kiếm Liquid Glass + bộ lọc nổi phía trên danh sách.
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { topChromePx = it.height }
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to bgColor.copy(alpha = 0.55f),
+                                0.45f to bgColor.copy(alpha = 0.14f),
+                                1.0f to Color.Transparent
+                            )
+                        )
+                ) {
+                    Spacer(Modifier.height(6.dp))
+                    BookSearchField(
+                        query = state.query,
+                        onQueryChange = viewModel::search,
+                        onClear = { viewModel.search("") },
+                        placeholder = "Tên sách, tác giả hoặc thể loại...",
+                        horizontalPadding = 20.dp,
+                        onSearch = viewModel::submitSearch,
+                        backdrop = backdrop,
+                        hazeState = hazeState
+                    )
+                    if (state.downloading || state.onlineOpening) {
+                        LinearProgressIndicator(
+                            Modifier.fillMaxWidth().height(1.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = Color.Transparent
+                        )
+                    }
+
+                    GenreQuickChips(onGenre = { label -> viewModel.submitSearch(label) })
+                    ScopeChips(
+                        selected = state.scopeFilter,
+                        onSelect = viewModel::setScopeFilter
+                    )
+                    SourceChips(
+                        selected = state.sourceFilter,
+                        onSelect = viewModel::setSourceFilter
+                    )
+                    FilterRow(
+                        languageFilter = state.languageFilter,
+                        formatFilter = state.formatFilter,
+                        onLanguage = viewModel::setLanguageFilter,
+                        onFormat = viewModel::setFormatFilter
+                    )
+                    state.error?.let { message ->
+                        DownloadErrorBanner(message = message, onDismiss = viewModel::clearError)
                     }
                 }
             }
@@ -361,47 +437,65 @@ private fun DiscoverHeader(
     resultCount: Int,
     queryActive: Boolean
 ) {
+    val dark = isSystemInDarkTheme()
+    val palette = remember(dark) { paperPalette(dark) }
+    val backInteraction = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(start = 4.dp, end = 20.dp, top = 6.dp, bottom = 2.dp),
+            .padding(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onBack) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .pressScale(backInteraction, pressedScale = 0.88f)
+                .clip(CircleShape)
+                .background(palette.chip.copy(alpha = 0.82f))
+                .border(0.5.dp, palette.hairline, CircleShape)
+                .clickable(
+                    interactionSource = backInteraction,
+                    indication = null,
+                    onClick = onBack
+                ),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Quay lại",
-                tint = MaterialTheme.colorScheme.onBackground
+                tint = palette.ink,
+                modifier = Modifier.size(19.dp)
             )
         }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 "Khám phá",
                 style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onBackground
+                color = palette.ink
             )
             Text(
                 when {
                     queryActive && searching -> "Đang tìm ở ${sourceCount.coerceAtLeast(1)} nguồn..."
                     queryActive -> "$resultCount bản từ ${sourceCount.coerceAtLeast(1)} nguồn sách mở"
-                    else -> "$sourceCount nguồn: Open Library, Gutenberg, Internet Archive, Wikisource, Standard Ebooks, OpenStax, Google Books"
+                    else -> "$sourceCount kho sách đầy đủ: TVE-4U, Anna's Archive, Internet Archive, Gutenberg, Standard Ebooks, Wikisource, OpenStax"
                 },
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = palette.inkMuted
             )
         }
         if (queryActive && (aiWorking || aiUnderstood)) {
             Box(
                 Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .background(palette.accent)
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Text(
                     if (aiWorking) "AI đang hiểu…" else "AI đã hiểu",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = palette.onAccent,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
@@ -413,6 +507,8 @@ private fun DiscoverHeader(
 @Composable
 private fun GenreQuickChips(onGenre: (String) -> Unit) {
     val haptics = LocalHapticFeedback.current
+    val dark = isSystemInDarkTheme()
+    val palette = remember(dark) { paperPalette(dark) }
     LazyRow(
         Modifier.fillMaxWidth().padding(top = 6.dp),
         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -422,12 +518,13 @@ private fun GenreQuickChips(onGenre: (String) -> Unit) {
             val interaction = remember { MutableInteractionSource() }
             Box(
                 Modifier
+                    .pressScale(interaction, pressedScale = 0.91f)
                     .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                    .pressScale(interaction, pressedScale = 0.93f)
+                    .background(palette.chip.copy(alpha = 0.78f))
+                    .border(0.5.dp, palette.hairline, RoundedCornerShape(50))
                     .clickable(
                         interactionSource = interaction,
-                        indication = ripple(bounded = true),
+                        indication = null,
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onGenre(genre.label)
@@ -438,7 +535,7 @@ private fun GenreQuickChips(onGenre: (String) -> Unit) {
                 Text(
                     genre.label,
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = palette.inkMuted
                 )
             }
         }
@@ -448,6 +545,8 @@ private fun GenreQuickChips(onGenre: (String) -> Unit) {
 @Composable
 private fun ScopeChips(selected: String?, onSelect: (String?) -> Unit) {
     val haptics = LocalHapticFeedback.current
+    val dark = isSystemInDarkTheme()
+    val palette = remember(dark) { paperPalette(dark) }
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -456,34 +555,34 @@ private fun ScopeChips(selected: String?, onSelect: (String?) -> Unit) {
             val value = option.value.ifEmpty { null }
             val isSelected = value == selected || (value == null && selected == null)
             val interaction = remember { MutableInteractionSource() }
+            val chipShape = RoundedCornerShape(12.dp)
             Box(
                 Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(
-                        if (isSelected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    .pressScale(interaction, pressedScale = 0.91f)
+                    .clip(chipShape)
+                    .background(if (isSelected) palette.accent else palette.chip.copy(alpha = 0.72f))
+                    .border(
+                        0.5.dp,
+                        if (isSelected) Color.Transparent else palette.hairline,
+                        chipShape
                     )
-                    .pressScale(interaction, pressedScale = 0.96f)
                     .clickable(
                         interactionSource = interaction,
-                        indication = ripple(bounded = true),
+                        indication = null,
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSelect(value)
                         }
                     )
-                    .padding(vertical = 6.dp),
+                    .padding(vertical = 7.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     option.label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = if (isSelected) palette.onAccent else palette.inkMuted,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1
                 )
             }
@@ -494,6 +593,8 @@ private fun ScopeChips(selected: String?, onSelect: (String?) -> Unit) {
 @Composable
 private fun SourceChips(selected: String?, onSelect: (String?) -> Unit) {
     val haptics = LocalHapticFeedback.current
+    val dark = isSystemInDarkTheme()
+    val palette = remember(dark) { paperPalette(dark) }
     LazyRow(
         Modifier.fillMaxWidth().padding(top = 10.dp),
         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -502,32 +603,32 @@ private fun SourceChips(selected: String?, onSelect: (String?) -> Unit) {
         items(DiscoverFilters.SourceOptions, key = { it.label }) { option ->
             val isSelected = option.value == selected
             val interaction = remember { MutableInteractionSource() }
+            val chipShape = RoundedCornerShape(12.dp)
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(
-                        if (isSelected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    .pressScale(interaction, pressedScale = 0.91f)
+                    .clip(chipShape)
+                    .background(if (isSelected) palette.accent else palette.chip.copy(alpha = 0.72f))
+                    .border(
+                        0.5.dp,
+                        if (isSelected) Color.Transparent else palette.hairline,
+                        chipShape
                     )
-                    .pressScale(interaction, pressedScale = 0.95f)
                     .clickable(
                         interactionSource = interaction,
-                        indication = ripple(bounded = true),
+                        indication = null,
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSelect(option.value)
                         }
                     )
-                    .padding(horizontal = 11.dp, vertical = 6.dp)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
             ) {
                 Text(
                     option.label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = if (isSelected) palette.onAccent else palette.inkMuted,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1
                 )
             }
@@ -580,21 +681,25 @@ private fun FilterMenu(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val dark = isSystemInDarkTheme()
+    val palette = remember(dark) { paperPalette(dark) }
     val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(12.dp)
     Box(modifier) {
         Row(
             Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                .pressScale(interaction, pressedScale = 0.95f)
+                .pressScale(interaction, pressedScale = 0.92f)
+                .clip(shape)
+                .background(palette.chip.copy(alpha = 0.78f))
+                .border(0.5.dp, palette.hairline, shape)
                 .clickable(interactionSource = interaction, indication = null) { expanded = true }
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = palette.inkMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -602,21 +707,32 @@ private fun FilterMenu(
             Icon(
                 Icons.Filled.ArrowDropDown,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = palette.inkMuted,
                 modifier = Modifier.size(18.dp)
             )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(if (selected == null) "Tất cả" else "Xóa bộ lọc") },
+        PaperGlassPopupCard(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            dark = dark,
+            alignment = Alignment.TopStart,
+            minWidth = 172.dp,
+            maxWidth = 230.dp
+        ) {
+            PaperGlassPopupItem(
+                label = if (selected == null) "Tất cả" else "Xóa bộ lọc",
+                dark = dark,
+                selected = selected == null,
                 onClick = {
                     expanded = false
                     onClear()
                 }
             )
             options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option) },
+                PaperGlassPopupItem(
+                    label = option,
+                    dark = dark,
+                    selected = option == selected,
                     onClick = {
                         expanded = false
                         onSelect(option)
@@ -650,7 +766,14 @@ private fun DiscoverHome(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = onClearHistory) { Text("Xóa") }
+                    val dark = isSystemInDarkTheme()
+                    PaperGlassButton(
+                        label = "Xóa",
+                        onClick = onClearHistory,
+                        dark = dark,
+                        primary = false,
+                        compact = true
+                    )
                 }
             }
             items(recentSearches, key = { "recent-$it" }) { query ->
@@ -668,34 +791,50 @@ private fun DiscoverHome(
 
 @Composable
 private fun RecentSearchRow(query: String, onClick: () -> Unit, onRemove: () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val palette = remember(dark) { paperPalette(dark) }
+    val interaction = remember { MutableInteractionSource() }
+    val closeInteraction = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .pressScale(interaction, pressedScale = 0.96f)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             Icons.Filled.History,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = palette.inkMuted,
             modifier = Modifier.size(17.dp)
         )
         Spacer(Modifier.width(12.dp))
         Text(
             query,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = palette.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+        Box(
+            Modifier
+                .size(30.dp)
+                .pressScale(closeInteraction, pressedScale = 0.86f)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = closeInteraction,
+                    indication = null,
+                    onClick = onRemove
+                ),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 Icons.Filled.Close,
                 contentDescription = "Xóa khỏi lịch sử",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = palette.inkMuted,
                 modifier = Modifier.size(14.dp)
             )
         }
@@ -863,37 +1002,16 @@ private fun AiInsightCard(
 
 @Composable
 private fun AiInsightLoading() {
-    val brush = rememberShimmerBrush()
-    val shape = RoundedCornerShape(18.dp)
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp, bottom = 4.dp)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
-            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .padding(14.dp)
+            .padding(top = 8.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "AI đang đọc ý bạn...",
-            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+            "AI đang mở rộng truy vấn…",
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
             color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.height(9.dp))
-        Box(
-            Modifier
-                .fillMaxWidth(0.9f)
-                .height(11.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(brush)
-        )
-        Spacer(Modifier.height(7.dp))
-        Box(
-            Modifier
-                .fillMaxWidth(0.62f)
-                .height(11.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(brush)
         )
     }
 }
@@ -902,6 +1020,7 @@ private fun AiInsightLoading() {
 private fun ResultsHeader(
     snapshot: SearchSnapshot,
     filteredCount: Int,
+    scopeFilter: String?,
     searching: Boolean,
     aiUsed: Boolean,
     aiQuery: String?,
@@ -922,18 +1041,22 @@ private fun ResultsHeader(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    buildString {
-                        append("$filteredCount bản")
-                        if (snapshot.online.size > 0) append(" · ${snapshot.online.size} từ nguồn")
-                        if (snapshot.local.isNotEmpty()) append(" · ${snapshot.local.size} trong máy")
+                    if (scopeFilter == "LOCAL") {
+                        "${snapshot.local.size} cuốn trong máy"
+                    } else {
+                        buildString {
+                            append("$filteredCount bản")
+                            if (snapshot.online.isNotEmpty()) append(" · ${snapshot.online.size} từ nguồn")
+                            if (snapshot.local.isNotEmpty()) append(" · ${snapshot.local.size} trong máy")
+                        }
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (searching) StreamingDots()
+            if (searching && scopeFilter != "LOCAL") StreamingDots()
         }
-        if (aiRefining) {
+        if (aiRefining && scopeFilter != "LOCAL") {
             Text(
                 "AI đang bổ sung truy vấn...",
                 style = MaterialTheme.typography.labelSmall,
@@ -1031,11 +1154,14 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun LocalRow(book: BookEntity, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    val dark = isSystemInDarkTheme()
+    val palette = remember(dark) { paperPalette(dark) }
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(interactionSource = interaction, indication = ripple(bounded = true), onClick = onClick)
+            .pressScale(interaction, pressedScale = 0.96f)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1053,7 +1179,7 @@ private fun LocalRow(book: BookEntity, onClick: () -> Unit) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onBackground
+                color = palette.ink
             )
             if (book.author.isNotBlank()) {
                 Text(
@@ -1061,14 +1187,14 @@ private fun LocalRow(book: BookEntity, onClick: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = palette.inkMuted
                 )
             }
         }
         Icon(
             Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
+            tint = palette.inkMuted
         )
     }
 }
@@ -1079,6 +1205,8 @@ private fun MangaRow(
     onWeb: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val dark = isSystemInDarkTheme()
+    val palette = remember(dark) { paperPalette(dark) }
     val haptics = LocalHapticFeedback.current
     val openSource = {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1088,9 +1216,10 @@ private fun MangaRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .pressScale(interaction, pressedScale = 0.97f)
             .clickable(
                 interactionSource = interaction,
-                indication = ripple(bounded = true),
+                indication = null,
                 onClick = openSource
             )
             .padding(vertical = 12.dp),
@@ -1146,25 +1275,27 @@ private fun MangaRow(
         }
         Spacer(Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val pillInteraction = remember { MutableInteractionSource() }
             Row(
                 Modifier
+                    .pressScale(pillInteraction, pressedScale = 0.90f)
                     .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .clickable(onClick = openSource)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .background(palette.accent)
+                    .clickable(interactionSource = pillInteraction, indication = null, onClick = openSource)
+                    .padding(horizontal = 11.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = palette.onAccent,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(Modifier.width(3.dp))
                 Text(
                     if (item.officialUrl.isNullOrBlank()) "AniList" else "Nguồn chính thức",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = palette.onAccent,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -1172,12 +1303,12 @@ private fun MangaRow(
             Text(
                 "Không tải chương",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = palette.inkMuted,
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
     }
-    HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
+    PaperHairline(dark)
 }
 
 private fun publicationStatusLabel(raw: String): String = when (raw.trim().uppercase()) {
@@ -1197,7 +1328,15 @@ private fun DiscoverRow(
     onWeb: () -> Unit
 ) {
     val downloadable = item.isDownloadable
+    // TVE-4U: file thường nằm trong tệp đính kèm của chủ đề (cần đăng nhập),
+    // nên vẫn giữ nút "Tải" để mở thẳng chủ đề thay vì giấu sau nút "Đọc".
+    val tveExternal = !downloadable &&
+        item.source == OnlineSource.TVE4U.name &&
+        !item.webUrl.isNullOrBlank()
+    val showDownloadButton = downloadable || tveExternal
     val interaction = remember { MutableInteractionSource() }
+    val dark = isSystemInDarkTheme()
+    val palette = remember(dark) { paperPalette(dark) }
     val haptics = LocalHapticFeedback.current
     val primaryAction = {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1208,9 +1347,10 @@ private fun DiscoverRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .pressScale(interaction, pressedScale = 0.97f)
             .clickable(
                 interactionSource = interaction,
-                indication = ripple(bounded = true),
+                indication = null,
                 onClick = primaryAction
             )
             .padding(vertical = 12.dp),
@@ -1242,17 +1382,15 @@ private fun DiscoverRow(
                 )
             }
             Spacer(Modifier.height(5.dp))
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 if (accessLabel.isNotBlank()) {
                     Badge(accessLabel)
                 }
-                Badge(
-                    text = item.sourceDisplayName,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
+                Badge(text = item.sourceDisplayName)
                 Badge(item.format.uppercase())
                 if (item.language.isNotBlank()) {
                     Badge(languageLabel(item.language))
@@ -1260,43 +1398,59 @@ private fun DiscoverRow(
             }
         }
         Spacer(Modifier.width(10.dp))
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            val btnInteraction = remember { MutableInteractionSource() }
             Row(
                 Modifier
+                    .pressScale(btnInteraction, pressedScale = 0.89f)
                     .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .clickable(onClick = primaryAction)
-                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                    .background(palette.accent)
+                    .clickable(interactionSource = btnInteraction, indication = null, onClick = primaryAction)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = if (downloadable) Icons.Filled.Download
+                    imageVector = if (showDownloadButton) Icons.Filled.Download
                     else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = palette.onAccent,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    if (downloadable) "Tải" else "Đọc",
+                    if (showDownloadButton) "Tải" else "Đọc",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = palette.onAccent,
                     fontWeight = FontWeight.SemiBold
                 )
             }
             if (downloadable) {
-                TextButton(onClick = onReadOnline, modifier = Modifier.height(28.dp)) {
-                    Text("Đọc ngay", style = MaterialTheme.typography.labelSmall)
-                }
+                PaperGlassButton(
+                    label = "Đọc ngay",
+                    onClick = onReadOnline,
+                    dark = dark,
+                    primary = false,
+                    compact = true,
+                    palette = palette
+                )
             }
-            if (!item.webUrl.isNullOrBlank()) {
-                TextButton(onClick = onWeb, modifier = Modifier.height(28.dp)) {
-                    Text("Web", style = MaterialTheme.typography.labelSmall)
-                }
+            // TVE-4U đã có nút "Tải" mở thẳng chủ đề nên không lặp lại nút "Web".
+            if (!item.webUrl.isNullOrBlank() && !tveExternal) {
+                PaperGlassButton(
+                    label = "Web",
+                    onClick = onWeb,
+                    dark = dark,
+                    primary = false,
+                    compact = true,
+                    palette = palette
+                )
             }
         }
     }
-    HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
+    PaperHairline(dark)
 }
 
 @Composable
@@ -1327,6 +1481,45 @@ private fun languageLabel(raw: String): String {
 }
 
 @Composable
+private fun EmptyLocal(
+    query: String,
+    onSearchOnline: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            Icons.Filled.Search,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(36.dp)
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Không có “$query” trong máy",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Cuốn sách này chưa được tải về thiết bị. Chuyển sang kho Online để tìm và tải bản EPUB đầy đủ.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(14.dp))
+        PaperGlassButton(
+            label = "Tìm trên Online",
+            onClick = onSearchOnline,
+            dark = isSystemInDarkTheme(),
+            primary = true
+        )
+    }
+}
+
+@Composable
 private fun EmptyOnline(
     query: String,
     filtersActive: Boolean,
@@ -1334,6 +1527,7 @@ private fun EmptyOnline(
     onClearFilters: () -> Unit,
     onRetry: () -> Unit
 ) {
+    val dark = isSystemInDarkTheme()
     Column(
         Modifier.fillMaxWidth().padding(vertical = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1363,12 +1557,22 @@ private fun EmptyOnline(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (filtersActive) {
-                TextButton(onClick = onClearFilters) { Text("Bỏ bộ lọc") }
+                PaperGlassButton(
+                    label = "Bỏ bộ lọc",
+                    onClick = onClearFilters,
+                    dark = dark,
+                    primary = false
+                )
             }
-            TextButton(onClick = onRetry) { Text("Thử lại") }
+            PaperGlassButton(
+                label = "Thử lại",
+                onClick = onRetry,
+                dark = dark,
+                primary = true
+            )
         }
     }
 }
@@ -1392,33 +1596,54 @@ private fun EmptyFiltered(onClearFilters: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(10.dp))
-        TextButton(onClick = onClearFilters) { Text("Bỏ bộ lọc") }
+        Spacer(Modifier.height(12.dp))
+        PaperGlassButton(
+            label = "Bỏ bộ lọc",
+            onClick = onClearFilters,
+            dark = isSystemInDarkTheme(),
+            primary = false
+        )
     }
 }
 
 @Composable
 private fun DownloadErrorBanner(message: String, onDismiss: () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val bg = if (dark) Color(0xFF341818) else Color(0xFFFDECEC)
+    val fg = if (dark) Color(0xFFF7A6A4) else Color(0xFF8C1D18)
+    val closeInteraction = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
             .padding(start = 20.dp, end = 20.dp, top = 8.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.errorContainer)
-            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .border(0.5.dp, fg.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             message,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onErrorContainer,
+            color = fg,
             modifier = Modifier.weight(1f)
         )
-        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+        Box(
+            Modifier
+                .size(30.dp)
+                .pressScale(closeInteraction, pressedScale = 0.86f)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = closeInteraction,
+                    indication = null,
+                    onClick = onDismiss
+                ),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 Icons.Filled.Close,
                 contentDescription = "Đóng",
-                tint = MaterialTheme.colorScheme.onErrorContainer,
+                tint = fg,
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -1427,6 +1652,7 @@ private fun DownloadErrorBanner(message: String, onDismiss: () -> Unit) {
 
 @Composable
 private fun NetworkErrorState(message: String, onRetry: () -> Unit) {
+    val dark = isSystemInDarkTheme()
     Column(
         Modifier.fillMaxWidth().padding(vertical = 34.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1452,15 +1678,13 @@ private fun NetworkErrorState(message: String, onRetry: () -> Unit) {
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(14.dp))
-        Button(onClick = onRetry) {
-            Icon(
-                Icons.Filled.Refresh,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text("Thử lại")
-        }
+        PaperGlassButton(
+            label = "Thử lại",
+            onClick = onRetry,
+            dark = dark,
+            primary = true,
+            leadingIcon = Icons.Filled.Refresh
+        )
     }
 }
 

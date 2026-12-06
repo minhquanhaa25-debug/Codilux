@@ -16,14 +16,17 @@ import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentContainerView
-import androidx.fragment.app.commitNow
+import androidx.fragment.app.commit
 import androidx.lifecycle.lifecycleScope
 import com.example.bookreader.BookReaderApp
 import com.example.bookreader.R
+import com.example.bookreader.data.BookConverter
 import com.example.bookreader.data.BookFormat
+import com.example.bookreader.data.isRemote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
@@ -33,7 +36,6 @@ import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.http.DefaultHttpClient
 import org.readium.r2.streamer.PublicationOpener
 import org.readium.r2.streamer.parser.DefaultPublicationParser
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 
 class ReaderActivity : FragmentActivity() {
@@ -42,6 +44,7 @@ class ReaderActivity : FragmentActivity() {
     private lateinit var containerView: FragmentContainerView
     private lateinit var progressBar: ProgressBar
     private var repositoryKey: String? = null
+    private var ownedPublication: Publication? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,14 +71,15 @@ class ReaderActivity : FragmentActivity() {
 
         setContentView(root)
 
+        val bookId = intent.getStringExtra(EXTRA_BOOK_ID)
         // Xoay màn hình: fragment được khôi phục nguyên trạng, không chạy lại
-        // hiệu ứng mở sách (nếu không màn hình sẽ đứng ở alpha 0).
-        if (savedInstanceState != null) {
+        // hiệu ứng mở sách. Nếu bị hệ thống kill process (ReaderRepository trống) thì mở lại sách.
+        if (savedInstanceState != null && bookId != null && ReaderRepository.get(bookId) != null) {
             containerView.alpha = 1f
             progressBar.visibility = View.GONE
-            repositoryKey = intent.getStringExtra(EXTRA_BOOK_ID)
+            repositoryKey = bookId
+            ownedPublication = ReaderRepository.get(bookId)
         } else {
-            val bookId = intent.getStringExtra(EXTRA_BOOK_ID)
             if (bookId == null) {
                 toastAndFinish("Không tìm thấy sách")
                 return
@@ -103,26 +107,78 @@ class ReaderActivity : FragmentActivity() {
                 return@launch
             }
             if (book.format == BookFormat.PDF.name) {
-                PdfReaderActivity.start(this@ReaderActivity, book.filePath, book.title, book.id)
+                val localPath = if (book.isRemote) {
+                    val httpUrl = book.filePath.toHttpUrlOrNull()
+                    val cached = httpUrl?.let { url ->
+                        runCatching { container.remoteBookStore.ensureCached(url, "pdf") }.getOrNull()
+                    }
+                    if (cached == null) {
+                        showError(book.filePath)
+                        return@launch
+                    }
+                    cached.path
+                } else {
+                    book.filePath
+                }
+                PdfReaderActivity.start(this@ReaderActivity, localPath, book.title, book.id)
                 finish()
                 return@launch
             }
             if (book.format == BookFormat.CBZ.name) {
-                MangaReaderActivity.start(this@ReaderActivity, book.filePath, book.title, book.id)
+                val localPath = if (book.isRemote) {
+                    val httpUrl = book.filePath.toHttpUrlOrNull()
+                    val cached = httpUrl?.let { url ->
+                        runCatching { container.remoteBookStore.ensureCached(url, "cbz") }.getOrNull()
+                    }
+                    if (cached == null) {
+                        showError(book.filePath)
+                        return@launch
+                    }
+                    cached.path
+                } else {
+                    book.filePath
+                }
+                MangaReaderActivity.start(this@ReaderActivity, localPath, book.title, book.id)
                 finish()
                 return@launch
             }
 
-            val publication = openPublication(book.filePath)
+            // Nếu sách có định dạng văn bản/tài liệu khác chưa chuyển sang EPUB (từ bản cũ),
+            // tự động chuyển sang file cache EPUB trước khi đưa cho Readium.
+            val bookFormat = runCatching { BookFormat.valueOf(book.format) }.getOrNull()
+            val epubPath = if (!book.isRemote &&
+                bookFormat != null &&
+                bookFormat != BookFormat.EPUB &&
+                bookFormat.supported
+            ) {
+                withContext(Dispatchers.IO) {
+                    val src = File(book.filePath)
+                    val converted = File(cacheDir, "conv_${book.id}.epub")
+                    if (!converted.isFile || converted.length() == 0L) {
+                        BookConverter.convertToEpub(src, bookFormat, converted)
+                    }
+                    if (converted.isFile && converted.length() > 0L) converted.path else book.filePath
+                }
+            } else {
+                book.filePath
+            }
+
+            val publication = openPublication(epubPath)
             if (publication == null) {
                 showError(book.filePath)
                 return@launch
             }
 
+            if (isFinishing || isDestroyed) {
+                runCatching { publication.close() }
+                return@launch
+            }
+
             ReaderRepository.put(bookId, publication)
             repositoryKey = bookId
+            ownedPublication = publication
             val initialLocator = resolveInitialLocator(bookId, publication)
-            supportFragmentManager.commitNow {
+            supportFragmentManager.commit(allowStateLoss = true) {
                 replace(
                     R.id.reader_container,
                     EpubReaderFragment.newInstance(
@@ -267,8 +323,9 @@ class ReaderActivity : FragmentActivity() {
     override fun onDestroy() {
         if (isFinishing) {
             saveReadingProgress()
-            repositoryKey?.let { ReaderRepository.remove(it) }
+            repositoryKey?.let { ReaderRepository.remove(it, ownedPublication) }
         }
+        ownedPublication = null
         super.onDestroy()
     }
 

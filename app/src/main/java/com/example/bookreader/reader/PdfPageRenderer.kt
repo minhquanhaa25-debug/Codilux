@@ -7,6 +7,9 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.util.LruCache
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.Closeable
@@ -30,35 +33,49 @@ class PdfPageRenderer(private val file: File) : Closeable {
     private val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     private val renderer = PdfRenderer(pfd)
 
+    @Volatile
+    private var closed = false
+
     /** Lỗi của lần render gần nhất; null = thành công. */
     @Volatile
     var lastError: String? = null
         private set
 
-    private val cache = object : LruCache<Int, Bitmap>(
+    private val cache = object : LruCache<Long, Bitmap>(
         (Runtime.getRuntime().maxMemory() / 16).toInt().coerceAtMost(72 * 1024 * 1024)
     ) {
-        override fun sizeOf(key: Int, value: Bitmap): Int = value.allocationByteCount
+        override fun sizeOf(key: Long, value: Bitmap): Int = value.allocationByteCount
         // Không recycle ở đây: Compose có thể còn giữ ImageBitmap của trang vừa
         // bị đẩy khỏi cache trong một frame. Bộ nhớ được thu hồi qua GC.
     }
 
-    suspend fun pageCount(): Int = mutex.withLock { renderer.pageCount }
+    private fun cacheKey(index: Int, width: Int): Long =
+        (index.toLong() shl 32) or (width.toLong() and 0xFFFF_FFFFL)
+
+    suspend fun pageCount(): Int = mutex.withLock {
+        if (closed) 0 else renderer.pageCount
+    }
 
     suspend fun render(index: Int, targetWidthPx: Int): Bitmap? = mutex.withLock {
-        if (targetWidthPx <= 0) return@withLock null
+        if (closed || targetWidthPx <= 0) return@withLock null
         if (index < 0 || index >= renderer.pageCount) return@withLock null
 
-        cache.get(index)?.let { return@withLock it }
+        val clampedWidth = targetWidthPx.coerceIn(1, MAX_WIDTH_PX)
+        val key = cacheKey(index, clampedWidth)
+        cache.get(key)?.let { return@withLock it }
 
         var page: PdfRenderer.Page? = null
         try {
             page = renderer.openPage(index)
-            val width = targetWidthPx.coerceIn(1, MAX_WIDTH_PX)
-            val scale = width.toFloat() / page.width
-            val targetHeight = (page.height * scale).toInt().coerceAtLeast(1)
-            // Trang scan dài (truyện tranh dọc) có thể cao gấp nhiều lần bề rộng.
-            val height = targetHeight.coerceAtMost(MAX_HEIGHT_PX)
+            val rawScale = clampedWidth.toFloat() / page.width
+            // Trang scan dài: co đều cả 2 chiều theo MAX_HEIGHT_PX để không cắt mất đáy trang.
+            val scale = if (page.height * rawScale > MAX_HEIGHT_PX) {
+                MAX_HEIGHT_PX.toFloat() / page.height
+            } else {
+                rawScale
+            }
+            val width = (page.width * scale).toInt().coerceIn(1, MAX_WIDTH_PX)
+            val height = (page.height * scale).toInt().coerceIn(1, MAX_HEIGHT_PX)
 
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             // PDF không có alpha: tô trắng để trang không trong suốt trên nền tối.
@@ -66,7 +83,7 @@ class PdfPageRenderer(private val file: File) : Closeable {
             val matrix = Matrix().apply { postScale(scale, scale) }
             page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             lastError = null
-            cache.put(index, bitmap)
+            cache.put(key, bitmap)
             bitmap
         } catch (e: OutOfMemoryError) {
             Log.w("BRPDF", "OOM page $index, evicting cache")
@@ -83,9 +100,14 @@ class PdfPageRenderer(private val file: File) : Closeable {
     }
 
     override fun close() {
+        closed = true
         cache.evictAll()
-        runCatching { renderer.close() }
-        runCatching { pfd.close() }
+        CoroutineScope(Dispatchers.IO).launch {
+            mutex.withLock {
+                runCatching { renderer.close() }
+                runCatching { pfd.close() }
+            }
+        }
     }
 
     private companion object {

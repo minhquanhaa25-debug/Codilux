@@ -22,7 +22,23 @@ internal class PageHingeShadow : Drawable() {
     private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private val edgePath = Path()
-    private val colors = IntArray(2)
+    private val shaderMatrix = android.graphics.Matrix()
+
+    // Gradient 0..1 dùng chung, cập nhật bằng Matrix + Paint.alpha để không
+    // cấp phát object mỗi khung hình khi vuốt ở 120Hz.
+    private val backGradient = LinearGradient(
+        0f, 0f, 1f, 0f,
+        intArrayOf(Color.rgb(255, 252, 244), Color.TRANSPARENT),
+        null,
+        Shader.TileMode.CLAMP
+    ).also { backPaint.shader = it }
+
+    private val shadowGradient = LinearGradient(
+        0f, 0f, 1f, 0f,
+        intArrayOf(Color.BLACK, Color.TRANSPARENT),
+        null,
+        Shader.TileMode.CLAMP
+    ).also { shadowPaint.shader = it }
 
     var onRightEdge: Boolean = false
     var strength: Float = 0f
@@ -56,17 +72,16 @@ internal class PageHingeShadow : Drawable() {
 
         // Mặt sau trang: dải giấy rất mờ men theo nếp gấp.
         if (backside > 0.01f) {
-            val alpha = (255 * backside.coerceIn(0f, 0.12f)).toInt().coerceIn(0, 255)
-            backPaint.shader = LinearGradient(
-                edge, 0f, edge + inward * band * 0.55f, 0f,
-                intArrayOf(Color.argb(alpha, 255, 252, 244), Color.TRANSPARENT),
-                null,
-                Shader.TileMode.CLAMP
-            )
+            val backSpan = inward * band * 0.55f
+            backPaint.alpha = (255 * backside.coerceIn(0f, 0.12f)).toInt().coerceIn(0, 255)
+            shaderMatrix.reset()
+            shaderMatrix.setScale(backSpan, 1f)
+            shaderMatrix.postTranslate(edge, 0f)
+            backGradient.setLocalMatrix(shaderMatrix)
             canvas.drawRect(
-                minOf(edge, edge + inward * band * 0.55f),
+                minOf(edge, edge + backSpan),
                 top,
-                maxOf(edge, edge + inward * band * 0.55f),
+                maxOf(edge, edge + backSpan),
                 bottom,
                 backPaint
             )
@@ -74,12 +89,11 @@ internal class PageHingeShadow : Drawable() {
 
         if (strength <= 0.01f) return
 
-        val alpha = (150 * strength).toInt().coerceIn(0, 255)
-        colors[0] = Color.argb(alpha, 0, 0, 0)
-        colors[1] = Color.TRANSPARENT
-        shadowPaint.shader = LinearGradient(
-            edge, 0f, edge + inward * band, 0f, colors, null, Shader.TileMode.CLAMP
-        )
+        shadowPaint.alpha = (150 * strength).toInt().coerceIn(0, 255)
+        shaderMatrix.reset()
+        shaderMatrix.setScale(inward * band, 1f)
+        shaderMatrix.postTranslate(edge, 0f)
+        shadowGradient.setLocalMatrix(shaderMatrix)
 
         // Bóng cong: mép ngoài phình nhẹ ở giữa trang.
         path.reset()

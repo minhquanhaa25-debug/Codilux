@@ -19,7 +19,7 @@ class HostRateLimiter(
 
     fun acquire(host: String) {
         if (maxRequestsPerSecond <= 0) return
-        repeat(3) {
+        while (true) {
             val waitMs = synchronized(this) {
                 val now = clock()
                 val window = windows.getOrPut(host) { Window(now, 0) }
@@ -35,7 +35,12 @@ class HostRateLimiter(
                 }
             }
             if (waitMs <= 0L) return
-            sleeper(waitMs)
+            try {
+                sleeper(waitMs)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
         }
     }
 }

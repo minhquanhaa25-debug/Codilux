@@ -31,11 +31,14 @@ data class Shelf(
 
 object ShelfBooks {
 
-    private val genreTerms: Map<String, Set<String>> by lazy {
+    private val genrePhrases: Map<String, Set<String>> by lazy {
         GenreCatalog.genres.associate { genre ->
-            val labelWords = TextNormalizer.normalize(genre.label).split(" ")
-            val keywordWords = TextNormalizer.normalize(genre.keyword).split(" ")
-            genre.keyword to (labelWords + keywordWords).filter { it.length >= 3 }.toSet()
+            val labelPhrase = TextNormalizer.normalize(genre.label).trim()
+            val keywordPhrase = TextNormalizer.normalize(genre.keyword).trim()
+            val keywordWords = keywordPhrase.split(" ").filter { it.length >= 4 }
+            genre.keyword to (listOf(labelPhrase, keywordPhrase) + keywordWords)
+                .filter { it.isNotBlank() }
+                .toSet()
         }
     }
 
@@ -55,9 +58,11 @@ object ShelfBooks {
 
         val unmatched = mutableListOf<BookEntity>()
         for (book in books) {
-            val text = TextNormalizer.normalize("${book.title} ${book.author}")
+            val padded = " ${TextNormalizer.normalize("${book.title} ${book.author}")} "
             val hit = GenreCatalog.genres.firstOrNull { genre ->
-                genreTerms[genre.keyword]?.any { text.contains(it) } == true
+                genrePhrases[genre.keyword]?.any { phrase ->
+                    padded.contains(" $phrase ")
+                } == true
             }
             if (hit != null) {
                 byGenre.getValue(hit.keyword).add(book)

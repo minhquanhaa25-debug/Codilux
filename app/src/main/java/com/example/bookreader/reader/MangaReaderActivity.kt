@@ -29,9 +29,9 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.example.bookreader.ui.components.PaperGlassSlider
+import com.example.bookreader.ui.components.PaperGlassSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +61,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.bookreader.R
 import com.example.bookreader.data.MangaArchive
+import androidx.compose.runtime.rememberUpdatedState
 import com.example.bookreader.ui.theme.BookReaderTheme
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -267,14 +272,16 @@ private fun MangaCardReader(
     }
 
     // Lưu trang khi rời màn hình, kể cả khi hệ thống dừng Activity.
-    val latestPage = currentPage
-    val latestPageCount = pageCount
-    val latestRestored = restored
+    val latestPage by rememberUpdatedState(currentPage)
+    val latestPageCount by rememberUpdatedState(pageCount)
+    val latestRestored by rememberUpdatedState(restored)
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, progressKey, progressStore) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && progressKey != null &&
-                latestRestored && latestPageCount > 0
+            if ((event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) &&
+                progressKey != null &&
+                latestRestored &&
+                latestPageCount > 0
             ) {
                 progressStore?.setPage(progressKey, latestPage, latestPageCount)
             }
@@ -291,6 +298,8 @@ private fun MangaCardReader(
     }
 
     val gesturesLocked = popoverOpen || sheet != null || aiOpen
+    val backdrop = rememberLayerBackdrop()
+    val hazeState = rememberHazeState()
 
     BoxWithConstraints(
         Modifier
@@ -338,12 +347,16 @@ private fun MangaCardReader(
                 scaleIn(
                     initialScale = 0.96f,
                     animationSpec = tween(240, easing = FastOutSlowInEasing)
-                )
+                ),
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop)
+                .hazeSource(hazeState)
         ) {
             AppleBooksCardSlideContainer(
                 current = currentBitmap,
-                next = nextBitmap,
-                previous = previousBitmap,
+                next = if (rightToLeft) previousBitmap else nextBitmap,
+                previous = if (rightToLeft) nextBitmap else previousBitmap,
                 canGoNext = if (rightToLeft) {
                     currentPage > 0 && previousBitmap != null
                 } else {
@@ -415,7 +428,9 @@ private fun MangaCardReader(
             onAiClick = {
                 popoverOpen = false
                 aiOpen = true
-            }
+            },
+            backdrop = backdrop,
+            hazeState = hazeState
         )
 
         when (sheet) {
@@ -427,12 +442,16 @@ private fun MangaCardReader(
                     sheet = null
                     goTo(page)
                 },
-                onDismiss = { sheet = null }
+                onDismiss = { sheet = null },
+                backdrop = backdrop,
+                hazeState = hazeState
             )
 
             MangaSheet.SETTINGS -> ReaderSheet(
                 onDismiss = { sheet = null },
-                dark = dark
+                dark = dark,
+                backdrop = backdrop,
+                hazeState = hazeState
             ) {
                 Column(Modifier.fillMaxWidth()) {
                     Text(
@@ -449,10 +468,11 @@ private fun MangaCardReader(
                         color = readerMuted(dark)
                     )
                     Spacer(Modifier.height(4.dp))
-                    Slider(
+                    PaperGlassSlider(
                         value = brightness,
                         onValueChange = { brightness = it },
-                        valueRange = BRIGHTNESS_MIN..1f
+                        valueRange = BRIGHTNESS_MIN..1f,
+                        dark = dark
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(
@@ -473,9 +493,10 @@ private fun MangaCardReader(
                                 color = readerMuted(dark)
                             )
                         }
-                        Switch(
+                        PaperGlassSwitch(
                             checked = rightToLeft,
-                            onCheckedChange = { rightToLeft = it }
+                            onCheckedChange = { rightToLeft = it },
+                            dark = dark
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -497,7 +518,9 @@ private fun MangaCardReader(
                 bookTitle = title,
                 locationLabel = "Trang ${currentPage + 1}/$pageCount",
                 passage = "",
-                onDismiss = { aiOpen = false }
+                onDismiss = { aiOpen = false },
+                backdrop = backdrop,
+                hazeState = hazeState
             )
         }
     }

@@ -2,15 +2,21 @@ package com.example.bookreader.data
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import org.jsoup.Jsoup
+import org.jsoup.parser.Parser
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.RandomAccessFile
 import java.nio.charset.Charset
 import java.util.UUID
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlin.math.max
 
@@ -46,6 +52,10 @@ object BookConverter {
         val book = when (format) {
             BookFormat.FB2 -> readFb2(source)
             BookFormat.TXT -> readTxt(source)
+            BookFormat.HTML -> readHtml(source)
+            BookFormat.MD -> readMarkdown(source)
+            BookFormat.DOCX -> readDocx(source)
+            BookFormat.MOBI, BookFormat.AZW3 -> readMobi(source)
             else -> null
         }
         if (book == null || book.chapters.isEmpty()) {
@@ -86,12 +96,14 @@ object BookConverter {
         val stack = ArrayList<String>(16)
         var inBody = false
         var inTitle = false
+        var hasBookTitle = false
+        var hasAuthor = false
         var titleBuffer: StringBuilder? = null
         var paragraph: StringBuilder? = null
         var currentBinaryId: String? = null
         var binaryBuffer: StringBuilder? = null
 
-        file.inputStream().buffered().use { input ->
+        openFb2Stream(file).use { input ->
             parser.setInput(input, null)
             var event = parser.eventType
             while (event != XmlPullParser.END_DOCUMENT) {
@@ -101,8 +113,10 @@ object BookConverter {
                         stack.add(name)
                         when (name) {
                             "image" -> {
-                                val href = parser.getAttributeValue(null, "l:href")
-                                    ?: parser.getAttributeValue(null, "href")
+                                val href = (0 until parser.attributeCount).firstNotNullOfOrNull { i ->
+                                    val attr = parser.getAttributeName(i).lowercase()
+                                    if (attr == "href" || attr.endsWith(":href")) parser.getAttributeValue(i) else null
+                                }
                                 if (href != null && stack.contains("coverpage")) {
                                     coverId = href.removePrefix("#")
                                 }
@@ -115,9 +129,15 @@ object BookConverter {
                                 val bodyName = parser.getAttributeValue(null, "name")?.lowercase()
                                 inBody = bodyName == null || bodyName == "text"
                             }
-                            "book-title" -> if (!inBody) titleBuffer = StringBuilder()
-                            "first-name" -> if (!inBody) titleBuffer = StringBuilder()
-                            "last-name" -> if (!inBody) titleBuffer = StringBuilder()
+                            "book-title" -> if (!inBody && stack.contains("title-info") && !hasBookTitle) {
+                                titleBuffer = StringBuilder()
+                            }
+                            "first-name" -> if (!inBody && stack.contains("title-info") && stack.contains("author") && !hasAuthor) {
+                                titleBuffer = StringBuilder()
+                            }
+                            "last-name" -> if (!inBody && stack.contains("title-info") && stack.contains("author") && !hasAuthor) {
+                                titleBuffer = StringBuilder()
+                            }
                             "title" -> if (inBody) {
                                 inTitle = true
                                 titleBuffer = StringBuilder()
@@ -158,16 +178,31 @@ object BookConverter {
                                 binaryBuffer = null
                             }
                             "book-title" -> {
-                                title = titleBuffer?.toString()?.trim().orEmpty().ifBlank { title }
+                                if (!hasBookTitle && stack.contains("title-info")) {
+                                    val parsed = titleBuffer?.toString()?.trim().orEmpty()
+                                    if (parsed.isNotBlank()) {
+                                        title = parsed
+                                        hasBookTitle = true
+                                    }
+                                }
                                 titleBuffer = null
                             }
                             "first-name" -> {
-                                authorFirst = titleBuffer?.toString()?.trim().orEmpty()
+                                if (!hasAuthor && stack.contains("title-info") && stack.contains("author")) {
+                                    authorFirst = titleBuffer?.toString()?.trim().orEmpty()
+                                }
                                 titleBuffer = null
                             }
                             "last-name" -> {
-                                authorLast = titleBuffer?.toString()?.trim().orEmpty()
+                                if (!hasAuthor && stack.contains("title-info") && stack.contains("author")) {
+                                    authorLast = titleBuffer?.toString()?.trim().orEmpty()
+                                }
                                 titleBuffer = null
+                            }
+                            "author" -> {
+                                if (stack.contains("title-info") && (authorFirst.isNotBlank() || authorLast.isNotBlank())) {
+                                    hasAuthor = true
+                                }
                             }
                             "title" -> if (inBody && inTitle) {
                                 inTitle = false
@@ -264,7 +299,6 @@ object BookConverter {
                 val line = raw.removePrefix("\uFEFF").trim()
                 if (firstLine) firstLine = false
                 if (line.isEmpty()) {
-                    paragraphs = 0
                     return@forEach
                 }
                 if (heading.matches(line) && line.length <= 90) {
@@ -385,6 +419,338 @@ object BookConverter {
         }
         return score
     }
+
+    // --------------------------------------------------------- HTML / MD / DOCX / MOBI
+
+    /** Hỗ trợ cả file `.fb2` thuần và `.fb2.zip`. */
+    private fun openFb2Stream(file: File): InputStream {
+        val head = ByteArray(4)
+        val n = runCatching { file.inputStream().use { it.read(head) } }.getOrDefault(0)
+        if (n >= 4 && head[0] == 0x50.toByte() && head[1] == 0x4B.toByte() &&
+            head[2] == 0x03.toByte() && head[3] == 0x04.toByte()
+        ) {
+            val zip = ZipFile(file)
+            val entry = zip.entries().asSequence().firstOrNull {
+                !it.isDirectory && it.name.lowercase().endsWith(".fb2")
+            }
+            if (entry != null) {
+                val inner = zip.getInputStream(entry)
+                return object : InputStream() {
+                    override fun read(): Int = inner.read()
+                    override fun read(b: ByteArray, off: Int, len: Int): Int = inner.read(b, off, len)
+                    override fun close() {
+                        runCatching { inner.close() }
+                        runCatching { zip.close() }
+                    }
+                }.buffered()
+            }
+            runCatching { zip.close() }
+        }
+        return file.inputStream().buffered()
+    }
+
+    private fun readHtml(file: File): ConvertedBook? {
+        val bytes = file.readBytes()
+        if (bytes.isEmpty()) return null
+        val text = decodeText(bytes)
+        val doc = Jsoup.parse(text)
+        val title = doc.title().trim().ifBlank { file.nameWithoutExtension }
+        val author = doc.selectFirst("meta[name=author]")?.attr("content")?.trim()
+            ?.takeIf { it.isNotBlank() } ?: "Không rõ"
+        return chaptersFromHtmlDocument(doc, title, author, fallbackName = file.nameWithoutExtension)
+    }
+
+    private fun readMarkdown(file: File): ConvertedBook? {
+        val charset = detectCharset(file)
+        val chapters = mutableListOf<Chapter>()
+        val html = StringBuilder()
+        var chapterTitle: String? = null
+        var paragraphs = 0
+
+        fun flush(force: Boolean) {
+            if (html.isBlank() && !force) return
+            if (html.isNotBlank()) {
+                chapters.add(Chapter(chapterTitle, html.toString()))
+                html.clear()
+            }
+        }
+
+        val mdHeading = Regex("^#{1,3}\\s+(.+)$")
+        file.inputStream().bufferedReader(charset).use { reader ->
+            reader.lineSequence().forEach { raw ->
+                val line = raw.removePrefix("\uFEFF").trim()
+                if (line.isEmpty()) return@forEach
+                val h = mdHeading.matchEntire(line)
+                if (h != null) {
+                    val headingText = h.groupValues[1].trim()
+                    flush(chapterTitle != null || html.isNotBlank())
+                    chapterTitle = headingText
+                    html.append("<h2>").append(escape(headingText)).append("</h2>")
+                    paragraphs = 0
+                } else {
+                    html.append("<p>").append(escape(line)).append("</p>")
+                    paragraphs++
+                    if (paragraphs >= 400) {
+                        flush(true)
+                        chapterTitle = chapterTitle?.let { "$it (tiếp)" }
+                        paragraphs = 0
+                    }
+                }
+            }
+        }
+        flush(false)
+        if (chapters.isEmpty()) return null
+        return ConvertedBook(file.nameWithoutExtension, "Không rõ", chapters, null)
+    }
+
+    private fun readDocx(file: File): ConvertedBook? {
+        ZipFile(file).use { zip ->
+            val docEntry = zip.getEntry("word/document.xml") ?: return null
+            var title = ""
+            var author = ""
+            zip.getEntry("docProps/core.xml")?.let { core ->
+                zip.getInputStream(core).use { input ->
+                    val coreDoc = Jsoup.parse(input, "UTF-8", "", Parser.xmlParser())
+                    title = coreDoc.select("dc|title, title").firstOrNull()?.text()?.trim().orEmpty()
+                    author = coreDoc.select("dc|creator, creator").firstOrNull()?.text()?.trim().orEmpty()
+                }
+            }
+
+            val chapters = mutableListOf<Chapter>()
+            val html = StringBuilder()
+            var currentChapter: String? = null
+            var paragraphs = 0
+
+            val docXml = zip.getInputStream(docEntry).use { input ->
+                Jsoup.parse(input, "UTF-8", "", Parser.xmlParser())
+            }
+            val pElements = docXml.select("w|p, p")
+            for (pEl in pElements) {
+                val pStyle = pEl.selectFirst("w|pStyle, pStyle")?.attr("w:val")
+                    ?.ifBlank { pEl.selectFirst("w|pStyle, pStyle")?.attr("val").orEmpty() }
+                    .orEmpty()
+                    .lowercase()
+                val line = pEl.select("w|t, t").joinToString("") { it.wholeText() }.trim()
+                if (line.isEmpty()) continue
+                val isHeading = pStyle.contains("heading") || (heading.matches(line) && line.length <= 90)
+                if (isHeading) {
+                    if (html.isNotBlank()) {
+                        chapters.add(Chapter(currentChapter, html.toString()))
+                        html.clear()
+                    }
+                    currentChapter = line
+                    html.append("<h2>").append(escape(line)).append("</h2>")
+                    paragraphs = 0
+                } else {
+                    html.append("<p>").append(escape(line)).append("</p>")
+                    paragraphs++
+                    if (paragraphs >= 350) {
+                        chapters.add(Chapter(currentChapter, html.toString()))
+                        html.clear()
+                        currentChapter = currentChapter?.let { "$it (tiếp)" }
+                        paragraphs = 0
+                    }
+                }
+            }
+            if (html.isNotBlank()) chapters.add(Chapter(currentChapter, html.toString()))
+            if (chapters.isEmpty()) return null
+            return ConvertedBook(
+                title = title.ifBlank { file.nameWithoutExtension },
+                author = author.ifBlank { "Không rõ" },
+                chapters = chapters,
+                cover = null
+            )
+        }
+    }
+
+    /** Đọc MOBI/PRC/AZW3 không DRM (PalmDOC raw hoặc LZ77); file có DRM trả null để báo rõ cho người dùng. */
+    private fun readMobi(file: File): ConvertedBook? {
+        if (!file.isFile || file.length() < 86L) return null
+        RandomAccessFile(file, "r").use { raf ->
+            val pdbHeader = ByteArray(78)
+            raf.readFully(pdbHeader)
+            val pdbTitle = String(pdbHeader, 0, 32, Charsets.UTF_8).trimEnd('\u0000').trim()
+            val numRecords = ((pdbHeader[76].toInt() and 0xFF) shl 8) or (pdbHeader[77].toInt() and 0xFF)
+            if (numRecords < 2 || numRecords > 32768) return null
+
+            val offsets = IntArray(numRecords)
+            val recMeta = ByteArray(8)
+            for (i in 0 until numRecords) {
+                raf.readFully(recMeta)
+                offsets[i] = ((recMeta[0].toInt() and 0xFF) shl 24) or
+                    ((recMeta[1].toInt() and 0xFF) shl 16) or
+                    ((recMeta[2].toInt() and 0xFF) shl 8) or
+                    (recMeta[3].toInt() and 0xFF)
+            }
+            val rec0End = if (numRecords > 1) offsets[1].toLong() else file.length()
+            val rec0Len = (rec0End - offsets[0]).toInt()
+            if (offsets[0] < 0 || rec0Len < 16 || rec0Len > 2 * 1024 * 1024) return null
+            val rec0 = ByteArray(rec0Len)
+            raf.seek(offsets[0].toLong())
+            raf.readFully(rec0)
+
+            val compression = readU16(rec0, 0)
+            val textLength = readU32(rec0, 4).coerceAtMost(32L * 1024 * 1024).toInt()
+            val textRecordCount = readU16(rec0, 8)
+            val encryption = readU16(rec0, 12)
+            // Chỉ giải nén PalmDOC (1 = không nén, 2 = LZ77) và không DRM (encryption == 0).
+            if (encryption != 0 || (compression != 1 && compression != 2)) return null
+            if (textRecordCount <= 0 || textRecordCount >= numRecords) return null
+
+            var charset = Charset.forName("windows-1252")
+            var bookTitle = pdbTitle.ifBlank { file.nameWithoutExtension }
+            if (rec0.size >= 104 &&
+                rec0[16] == 'M'.code.toByte() && rec0[17] == 'O'.code.toByte() &&
+                rec0[18] == 'B'.code.toByte() && rec0[19] == 'I'.code.toByte()
+            ) {
+                val encCode = readU32(rec0, 28)
+                if (encCode == 65001L) charset = Charsets.UTF_8
+                val fullNameOffset = readU32(rec0, 84).toInt()
+                val fullNameLength = readU32(rec0, 88).toInt()
+                if (fullNameOffset > 0 && fullNameLength in 1..256 && fullNameOffset + fullNameLength <= rec0.size) {
+                    val decodedTitle = String(rec0, fullNameOffset, fullNameLength, charset).trim()
+                    if (decodedTitle.isNotBlank()) bookTitle = decodedTitle
+                }
+            }
+
+            val out = ByteArrayOutputStream(minOf(textLength.coerceAtLeast(1024), 4 * 1024 * 1024))
+            for (i in 1..textRecordCount) {
+                val start = offsets[i].toLong()
+                val end = if (i + 1 < numRecords) offsets[i + 1].toLong() else file.length()
+                val len = (end - start).toInt()
+                if (start < 0 || len <= 0 || len > 512 * 1024) continue
+                val chunk = ByteArray(len)
+                raf.seek(start)
+                raf.readFully(chunk)
+                if (compression == 1) {
+                    out.write(chunk)
+                } else {
+                    decompressPalmDoc(chunk, out)
+                }
+                if (out.size() >= textLength) break
+            }
+            val rawBytes = out.toByteArray()
+            val trimmedLen = if (textLength in 1..rawBytes.size) textLength else rawBytes.size
+            if (trimmedLen <= 0) return null
+            val decoded = String(rawBytes, 0, trimmedLen, charset)
+            val doc = Jsoup.parse(decoded)
+            return chaptersFromHtmlDocument(doc, bookTitle, "Không rõ", fallbackName = file.nameWithoutExtension)
+        }
+    }
+
+    private fun chaptersFromHtmlDocument(
+        doc: org.jsoup.nodes.Document,
+        title: String,
+        author: String,
+        fallbackName: String
+    ): ConvertedBook? {
+        doc.select("script, style").remove()
+        val chapters = mutableListOf<Chapter>()
+        val buf = StringBuilder()
+        var chapterTitle: String? = null
+        var paragraphs = 0
+
+        fun flush(force: Boolean) {
+            if (buf.isBlank() && !force) return
+            if (buf.isNotBlank()) {
+                chapters.add(Chapter(chapterTitle, buf.toString()))
+                buf.clear()
+            }
+        }
+
+        val blocks = doc.body().select("h1, h2, h3, p, div, blockquote, pre, li")
+        for (el in blocks) {
+            // Bỏ qua thẻ bao ngoài chứa thẻ block con để không lặp nội dung.
+            if (el.tagName() == "div" && el.selectFirst("h1, h2, h3, p, div, blockquote") != null) continue
+            val text = el.text().trim()
+            if (text.isEmpty()) continue
+            val isHeading = el.tagName() in setOf("h1", "h2", "h3") ||
+                (heading.matches(text) && text.length <= 90)
+            if (isHeading) {
+                flush(chapterTitle != null || buf.isNotBlank())
+                chapterTitle = text
+                val tag = if (el.tagName() == "h3") "h3" else "h2"
+                buf.append("<$tag>").append(escape(text)).append("</$tag>")
+                paragraphs = 0
+            } else {
+                buf.append("<p>").append(escape(text)).append("</p>")
+                paragraphs++
+                if (paragraphs >= 300) {
+                    flush(true)
+                    chapterTitle = chapterTitle?.let { "$it (tiếp)" }
+                    paragraphs = 0
+                }
+            }
+        }
+        flush(false)
+        if (chapters.isEmpty()) {
+            val plain = doc.body().text().trim()
+            if (plain.isBlank()) return null
+            chapters.add(Chapter(null, "<p>${escape(plain)}</p>"))
+        }
+        return ConvertedBook(
+            title = title.ifBlank { fallbackName },
+            author = author.ifBlank { "Không rõ" },
+            chapters = chapters,
+            cover = null
+        )
+    }
+
+    private fun decompressPalmDoc(src: ByteArray, dst: ByteArrayOutputStream) {
+        val acc = ByteArrayOutputStream(src.size * 2)
+        var i = 0
+        while (i < src.size) {
+            val b = src[i++].toInt() and 0xFF
+            when {
+                b == 0 -> acc.write(0)
+                b in 1..8 -> {
+                    val count = minOf(b, src.size - i)
+                    if (count > 0) {
+                        acc.write(src, i, count)
+                        i += count
+                    }
+                }
+                b in 0x09..0x7F -> acc.write(b)
+                b in 0x80..0xBF -> {
+                    if (i >= src.size) break
+                    val next = src[i++].toInt() and 0xFF
+                    val combined = (b shl 8) or next
+                    val distance = (combined shr 3) and 0x07FF
+                    val length = (combined and 0x07) + 3
+                    if (distance > 0) {
+                        val current = acc.toByteArray()
+                        if (distance <= current.size) {
+                            var start = current.size - distance
+                            for (k in 0 until length) {
+                                val byteVal = if (start < current.size) {
+                                    current[start]
+                                } else {
+                                    val back = acc.toByteArray()
+                                    back[back.size - distance]
+                                }
+                                acc.write(byteVal.toInt())
+                                start++
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    acc.write(' '.code)
+                    acc.write(b xor 0x80)
+                }
+            }
+        }
+        dst.write(acc.toByteArray())
+    }
+
+    private fun readU16(bytes: ByteArray, offset: Int): Int =
+        ((bytes[offset].toInt() and 0xFF) shl 8) or (bytes[offset + 1].toInt() and 0xFF)
+
+    private fun readU32(bytes: ByteArray, offset: Int): Long =
+        ((bytes[offset].toLong() and 0xFF) shl 24) or
+            ((bytes[offset + 1].toLong() and 0xFF) shl 16) or
+            ((bytes[offset + 2].toLong() and 0xFF) shl 8) or
+            (bytes[offset + 3].toLong() and 0xFF)
 
     // ----------------------------------------------------------------- EPUB
 
@@ -596,12 +962,16 @@ class MangaArchive(file: File) : AutoCloseable {
         .sortedWith { a, b -> naturalCompare(a, b) }
         .toList()
 
-    fun decodePage(index: Int, targetWidth: Int): Bitmap? {
-        val name = pages.getOrNull(index) ?: return null
-        val entry = zip.getEntry(name) ?: return null
+    @Volatile
+    private var closed = false
+
+    fun decodePage(index: Int, targetWidth: Int): Bitmap? = synchronized(zip) {
+        if (closed) return@synchronized null
+        val name = pages.getOrNull(index) ?: return@synchronized null
+        val entry = zip.getEntry(name) ?: return@synchronized null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         zip.getInputStream(entry).use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@synchronized null
 
         var sample = 1
         val width = max(1, targetWidth)
@@ -644,8 +1014,10 @@ class MangaArchive(file: File) : AutoCloseable {
 
     fun pageCount(): Int = pages.size
 
-    override fun close() {
+    override fun close() = synchronized(zip) {
+        closed = true
         runCatching { zip.close() }
+        Unit
     }
 
     private fun isImage(name: String): Boolean {
@@ -677,7 +1049,8 @@ class MangaArchive(file: File) : AutoCloseable {
                 i = ni
                 j = nj
             } else {
-                if (ca != cb) return ca.lowercaseChar().compareTo(cb.lowercaseChar())
+                val cmp = ca.lowercaseChar().compareTo(cb.lowercaseChar())
+                if (cmp != 0) return cmp
                 i++
                 j++
             }
