@@ -1,14 +1,19 @@
 package com.example.bookreader.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,10 +22,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -28,18 +36,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.size.Scale
 import java.io.File
-import kotlin.math.abs
 
-private val CoverInk = Color(0xFFF3EFE6)
-private val CoverInkMuted = Color(0xFFD8CFBE)
+private val CoverInk = Color(0xFFF5F1E8)
+private val CoverInkMuted = Color(0xFFD6CCB9)
 
 /**
- * Bìa sách an toàn: luôn hiển thị một khung có nội dung, không bao giờ để ô xám trống.
+ * Bìa sách an toàn và "đã in": luôn có nền giấy màu theo tên sách, ảnh phủ lên
+ * bằng crossfade, và nếu ảnh thiếu / 0 byte / URL lỗi thì rơi về một bìa chữ
+ * Serif cân đối thay vì ô xám trống.
  *
- * - [imagePath] là đường dẫn file nội bộ hoặc URL http(s) của ảnh bìa.
- * - Nếu ảnh không có, file bị thiếu/0 byte, hoặc giải mã thất bại -> vẽ bìa tối giản
- *   (nền màu trầm cố định theo tên sách + tiêu đề Serif căn giữa + tác giả).
+ * - [imagePath] là đường dẫn file nội bộ, content URI hoặc URL http(s).
+ * - Khung bìa do nơi gọi quyết định (lưới dùng đúng 2:3); ảnh luôn Crop để
+ *   không méo, nhưng decode đúng kích thước khung để không phóng to ảnh mờ.
+ * - [tilt] = true: bìa là vật thể 3D — nghiêng theo ngón tay, có sheen chéo và
+ *   bóng sâu nhiều lớp; mặc định false để mọi call site cũ giữ nguyên hành vi.
  */
 @Composable
 fun BookCover(
@@ -47,88 +61,199 @@ fun BookCover(
     title: String,
     author: String?,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    palette: com.example.bookreader.ui.theme.PaperPalette? = null,
+    tilt: Boolean = false
 ) {
     var failed by remember(imagePath) { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val coverShape = RoundedCornerShape(8.dp)
 
-    val imageModel: Any? = remember(imagePath) {
+    val context = LocalContext.current
+    val model: Any? = remember(imagePath) {
         when {
             imagePath.isNullOrBlank() -> null
-            imagePath.startsWith("http://", true) || imagePath.startsWith("https://", true) -> imagePath
+            imagePath.startsWith("http://", true) ||
+                imagePath.startsWith("https://", true) ||
+                imagePath.startsWith("content://", true) ||
+                imagePath.startsWith("file://", true) -> imagePath
             else -> File(imagePath).takeIf { it.isFile && it.length() > 0L }
         }
     }
 
-    Box(modifier = modifier.background(coverBrush(title))) {
-        if (imageModel != null && !failed) {
+    val background = remember(title) { coverBrush(title) }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .then(
+                if (tilt) {
+                    // Vật thể 3D: bóng nổi Material 3 → clip → nghiêng theo ngón tay.
+                    Modifier
+                        .shadow(
+                            elevation = 14.dp,
+                            shape = coverShape,
+                            clip = false,
+                            ambientColor = (palette?.shadow ?: Color.Black).copy(alpha = 0.24f),
+                            spotColor = (palette?.shadow ?: Color.Black).copy(alpha = 0.32f)
+                        )
+                        .clip(coverShape)
+                        .tilt3D(interaction, maxTilt = 7f, pressedScale = 0.98f)
+                } else {
+                    Modifier
+                }
+            )
+            .background(background)
+    ) {
+        val boundedFrame = constraints.hasBoundedWidth && constraints.hasBoundedHeight &&
+            constraints.maxWidth > 0 && constraints.maxHeight > 0
+        val frameWidth = constraints.maxWidth
+        val frameHeight = constraints.maxHeight
+        val request = remember(model, boundedFrame, frameWidth, frameHeight) {
+            model?.let {
+                ImageRequest.Builder(context)
+                    .data(it)
+                    .apply {
+                        if (boundedFrame) size(frameWidth, frameHeight)
+                        scale(Scale.FIT)
+                    }
+                    .crossfade(200)
+                    .build()
+            }
+        }
+
+        if (request == null || failed) {
+            CoverFallback(
+                title = title,
+                author = author,
+                compact = compact,
+                availableWidth = maxWidth.value,
+                availableHeight = maxHeight.value
+            )
+        }
+        if (request != null && !failed) {
             AsyncImage(
-                model = imageModel,
+                model = request,
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
                 onError = { failed = true }
             )
-        } else {
-            CoverFallback(title = title, author = author, compact = compact)
+        }
+        // Gờ gáy mảnh bên trái: bìa có cảm giác là một vật thể, không phải ô ảnh.
+        if (!compact) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .width(2.5.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color.Black.copy(alpha = 0.22f), Color.Transparent)
+                        )
+                    )
+            )
         }
     }
 }
 
 @Composable
-private fun CoverFallback(title: String, author: String?, compact: Boolean) {
-    if (compact) {
+private fun CoverFallback(
+    title: String,
+    author: String?,
+    compact: Boolean,
+    availableWidth: Float,
+    availableHeight: Float
+) {
+    val width = availableWidth.takeIf { it.isFinite() && it > 0f } ?: 120f
+    val height = availableHeight.takeIf { it.isFinite() && it > 0f } ?: 180f
+
+    if (compact || width < 74f || height < 96f) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                text = title.firstOrNull()?.uppercase() ?: "?",
-                color = CoverInk,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Medium,
-                fontSize = 22.sp
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = title.firstOrNull()?.uppercase() ?: "?",
+                    color = CoverInk,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = (width * 0.40f).coerceIn(15f, 26f).sp
+                )
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    Modifier
+                        .width((width * 0.30f).dp)
+                        .height(0.5.dp)
+                        .background(CoverInk.copy(alpha = 0.42f))
+                )
+            }
         }
         return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = title.ifBlank { "Không tên" },
-            color = CoverInk,
-            fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Medium,
-            fontSize = 14.sp,
-            lineHeight = 18.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 4,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (!author.isNullOrBlank()) {
+    val titleSize = (width * 0.150f).coerceIn(10f, 17f)
+    val authorSize = (width * 0.068f).coerceIn(7f, 9.5f)
+    val inset = (width * 0.105f).coerceIn(9f, 17f)
+
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = inset.dp, vertical = (inset * 0.9f).dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                Modifier
+                    .width((width * 0.20f).dp)
+                    .height(0.5.dp)
+                    .background(CoverInk.copy(alpha = 0.38f))
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = title.ifBlank { "Không tên" },
+                color = CoverInk,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Normal,
+                fontSize = titleSize.sp,
+                lineHeight = (titleSize * 1.30f).sp,
+                letterSpacing = 0.1.sp,
+                textAlign = TextAlign.Center,
+                maxLines = if (width < 120f) 3 else 4,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(Modifier.height(10.dp))
             Box(
                 Modifier
-                    .width(22.dp)
-                    .height(1.dp)
-                    .background(CoverInk.copy(alpha = 0.45f))
+                    .width((width * 0.11f).dp)
+                    .height(0.5.dp)
+                    .background(CoverInk.copy(alpha = 0.30f))
             )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = author.uppercase(),
-                color = CoverInkMuted,
-                fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.Medium,
-                fontSize = 8.sp,
-                lineHeight = 11.sp,
-                letterSpacing = 1.sp,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (!author.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = author.uppercase(),
+                    color = CoverInkMuted,
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = authorSize.sp,
+                    lineHeight = (authorSize * 1.45f).sp,
+                    letterSpacing = 0.9.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = if (width < 120f) 1 else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
+        // Khung kẻ mảnh như bìa sách in, không chạm chữ.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding((width * 0.055f).dp)
+                .border(
+                    width = 0.5.dp,
+                    color = CoverInk.copy(alpha = 0.13f),
+                    shape = RoundedCornerShape(2.dp)
+                )
+        )
     }
 }
 
@@ -145,11 +270,12 @@ private val CoverPalette = listOf(
 )
 
 private fun coverBrush(seed: String): Brush {
-    val base = CoverPalette[abs(seed.hashCode()) % CoverPalette.size]
+    val base = CoverPalette[(seed.hashCode() and 0x7FFFFFFF) % CoverPalette.size]
     return Brush.verticalGradient(
-        listOf(
-            lerp(base, Color.White, 0.08f),
-            lerp(base, Color.Black, 0.22f)
+        colors = listOf(
+            lerp(base, Color.White, 0.10f),
+            base,
+            lerp(base, Color.Black, 0.28f)
         )
     )
 }

@@ -16,8 +16,8 @@ android {
         applicationId = "com.example.bookreader"
         minSdk = 34
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 152
+        versionName = "1.5.2"
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "GOOGLE_BOOKS_API_KEY", "\"\"")
     }
@@ -90,6 +90,8 @@ dependencies {
     implementation(libs.readium.shared)
     implementation(libs.readium.streamer)
     implementation(libs.readium.navigator)
+    implementation(libs.readium.opds)
+    implementation(libs.jsoup)
 
     implementation(libs.androidx.navigation.compose)
 }

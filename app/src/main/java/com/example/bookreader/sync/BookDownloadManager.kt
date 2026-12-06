@@ -10,15 +10,18 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.util.Log
 import com.example.bookreader.data.BookDao
+import com.example.bookreader.data.BookConverter
 import com.example.bookreader.data.BookEntity
 import com.example.bookreader.data.BookFormat
+import com.example.bookreader.data.FullTextIndex
 import com.example.bookreader.data.OnlineBookItem
+import com.example.bookreader.data.OnlineSource
 import com.example.bookreader.data.TextNormalizer
+import com.example.bookreader.search.web.resolveWebDownload
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.readium.r2.shared.publication.Publication
@@ -30,12 +33,14 @@ import org.readium.r2.streamer.parser.DefaultPublicationParser
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.URLEncoder
 import java.security.MessageDigest
 
 class BookDownloadManager(
     private val context: Context,
     private val bookDao: BookDao,
-    private val okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient,
+    private val indexer: FullTextIndex? = null
 ) {
 
     private val booksDir = File(context.filesDir, "Books")
@@ -48,58 +53,13 @@ class BookDownloadManager(
         coversDir.mkdirs()
     }
 
-    suspend fun sync(
-        baseUrl: String,
-        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
-    ): Result<Int> = withContext(Dispatchers.IO) {
-        try {
-            val files = fetchFileList(baseUrl)
-            val valid = files.mapNotNull { remote ->
-                val safe = sanitize(remote.name) ?: return@mapNotNull null
-                val format = BookFormat.fromFileName(safe) ?: return@mapNotNull null
-                remote.copy(name = safe) to format
-            }
-
-            var updated = 0
-            valid.forEachIndexed { index, (remote, format) ->
-                val downloaded = downloadFile(remote, remote.name)
-                if (downloaded.isSuccess) {
-                    val file = downloaded.getOrThrow()
-                    val id = sha256Id(format.name, remote.name)
-                    val meta = extractMetadata(format, file, remote.name)
-                    val coverPath = saveCover(id, meta.cover)
-                    bookDao.insertBooks(
-                        listOf(
-                            BookEntity(
-                                id = id,
-                                title = meta.title,
-                                author = meta.author,
-                                filePath = file.path,
-                                coverPath = coverPath,
-                                format = format.name,
-                                titleNormalized = TextNormalizer.normalize(meta.title),
-                                authorNormalized = TextNormalizer.normalize(meta.author),
-                                fileSize = file.length(),
-                                addedAt = System.currentTimeMillis()
-                            )
-                        )
-                    )
-                    updated++
-                }
-                onProgress(index + 1, valid.size)
-            }
-            Result.success(updated)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
     /** Xoá sách khỏi thư viện: file EPUB/PDF, ảnh bìa và bản ghi trong Room. */
     suspend fun deleteBook(book: BookEntity): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             runCatching { File(book.filePath).delete() }
             book.coverPath?.let { path -> runCatching { File(path).delete() } }
             bookDao.deleteBook(book.id)
+            indexer?.remove(book.id)
             Result.success(Unit)
         } catch (e: Exception) {
             Log.w("BRDL", "deleteBook failed: ${e.message}")
@@ -107,36 +67,74 @@ class BookDownloadManager(
         }
     }
 
-    suspend fun importLocalFiles(uris: List<Uri>): Result<Int> = withContext(Dispatchers.IO) {        var imported = 0
+    suspend fun importLocalFiles(uris: List<Uri>): Result<Int> = withContext(Dispatchers.IO) {
+        var imported = 0
+        var unsupported = 0
         for (uri in uris) {
             try {
                 val name = resolveName(uri) ?: continue
                 val safe = sanitize(name) ?: continue
-                val format = BookFormat.fromFileName(safe) ?: formatFromMime(uri) ?: continue
-                val file = copyToBooksDir(uri, safe) ?: continue
-                val id = sha256Id(format.name, safe)
-                val meta = extractMetadata(format, file, safe)
+                val original = copyToBooksDir(uri, safe) ?: continue
+
+                // Kiểm tra magic bytes: file đổi đuôi thành .epub/.pdf nhưng ruột
+                // là định dạng khác sẽ bị loại, tránh thêm sách "mở không được".
+                val detected = detectBinaryFormat(original)
+                if (detected == null) {
+                    original.delete()
+                    continue
+                }
+                if (!detected.supported) {
+                    original.delete()
+                    unsupported++
+                    continue
+                }
+
+                // FB2 / TXT được chuyển sẵn sang EPUB để dùng chung trình đọc.
+                var format = detected
+                var stored = original
+                var displayName = safe
+                if (detected == BookFormat.FB2 || detected == BookFormat.TXT) {
+                    val base = safe.substringBeforeLast('.', safe)
+                    val epub = File(booksDir, "$base.epub")
+                    if (!BookConverter.convertToEpub(original, detected, epub)) {
+                        original.delete()
+                        epub.delete()
+                        continue
+                    }
+                    original.delete()
+                    stored = epub
+                    format = BookFormat.EPUB
+                    displayName = epub.name
+                }
+
+                val id = sha256Id(format.name, displayName)
+                val meta = extractMetadata(format, stored, displayName)
                 val coverPath = saveCover(id, meta.cover)
-                bookDao.insertBooks(
-                    listOf(
-                        BookEntity(
-                            id = id,
-                            title = meta.title,
-                            author = meta.author,
-                            filePath = file.path,
-                            coverPath = coverPath,
-                            format = format.name,
-                            titleNormalized = TextNormalizer.normalize(meta.title),
-                            authorNormalized = TextNormalizer.normalize(meta.author),
-                            fileSize = file.length(),
-                            addedAt = System.currentTimeMillis()
-                        )
-                    )
+                val entity = BookEntity(
+                    id = id,
+                    title = meta.title,
+                    author = meta.author,
+                    filePath = stored.path,
+                    coverPath = coverPath,
+                    format = format.name,
+                    titleNormalized = TextNormalizer.normalize(meta.title),
+                    authorNormalized = TextNormalizer.normalize(meta.author),
+                    fileSize = stored.length(),
+                    addedAt = System.currentTimeMillis()
                 )
+                bookDao.insertBooks(listOf(entity))
+                indexer?.index(entity)
                 imported++
             } catch (e: Exception) {
                 // bỏ qua file lỗi, tiếp tục file khác
             }
+        }
+        if (imported == 0 && unsupported > 0) {
+            return@withContext Result.failure(
+                IOException(
+                    "MOBI/AZW3 chưa được hỗ trợ trực tiếp. Hãy chọn bản EPUB hoặc PDF."
+                )
+            )
         }
         Result.success(imported)
     }
@@ -149,13 +147,6 @@ class BookDownloadManager(
                 val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (idx >= 0) c.getString(idx) else null
             } else null
-        }
-
-    private fun formatFromMime(uri: Uri): BookFormat? =
-        when (context.contentResolver.getType(uri)?.lowercase()) {
-            "application/epub+zip", "application/epub" -> BookFormat.EPUB
-            "application/pdf" -> BookFormat.PDF
-            else -> null
         }
 
     private fun copyToBooksDir(uri: Uri, name: String): File? {
@@ -171,172 +162,187 @@ class BookDownloadManager(
         }
     }
 
-    private data class RemoteFile(val name: String, val url: String)
+    suspend fun downloadOnlineBook(item: OnlineBookItem): Result<BookEntity> =
+        withContext(Dispatchers.IO) {
+            try {
+                Log.w("BRDL", "downloadOnlineBook: id=${item.id} title=${item.title} source=${item.source} url=${item.downloadUrl}")
+                var urlCandidate = item.downloadUrl
+                var formatCandidate = BookFormat.fromFileName(".${item.format.lowercase()}") ?: BookFormat.EPUB
 
-    /**
-     * Lấy danh sách sách từ máy chủ.
-     *
-     * Hỗ trợ 2 kiểu:
-     *  1. `GET /list` trả về JSON mảng tên file (giao thức gốc, kèm `/files/{name}`).
-     *  2. Bất kỳ web server tĩnh nào (Python `http.server`, Documents Wi-Fi Drive…):
-     *     đọc trang HTML thư mục và lấy các link `.epub` / `.pdf`.
-     */
-    private suspend fun fetchFileList(baseUrl: String): List<RemoteFile> {
-        val base = baseUrl.trimEnd('/')
-        jsonFileList("$base/list", base)?.let { return it }
-        return htmlFileList("$base/")
-    }
-
-    private fun jsonFileList(listUrl: String, base: String): List<RemoteFile>? {
-        return try {
-            val request = Request.Builder().url(listUrl).build()
-            okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                val body = response.body?.string().orEmpty().trimStart()
-                if (!body.startsWith("[")) return null
-                val names = json.decodeFromString<List<String>>(body)
-                names.filter { it.isNotBlank() }.map { name ->
-                    val url = base.toHttpUrl().newBuilder()
-                        .addPathSegment("files")
-                        .addPathSegment(name)
-                        .build()
-                        .toString()
-                    RemoteFile(name, url)
+                // Preserve or add ?source=feed for Standard Ebooks
+                if (urlCandidate != null && (item.source == OnlineSource.STANDARD_EBOOKS.name || urlCandidate.contains("standardebooks.org"))) {
+                    urlCandidate = ensureFeedSourceParam(urlCandidate)
                 }
-            }
-        } catch (e: Exception) {
-            Log.w("BRSYNC", "JSON list failed: ${e.message}")
-            null
-        }
-    }
 
-    private fun htmlFileList(indexUrl: String): List<RemoteFile> {
-        val hrefRegex = Regex("href\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
-        return try {
-            val request = Request.Builder().url(indexUrl).build()
-            okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                val html = response.body?.string().orEmpty()
-                val documentUrl = response.request.url
-                hrefRegex.findAll(html)
-                    .mapNotNull { match ->
-                        val href = match.groupValues[1].replace("&amp;", "&")
-                        if (href.startsWith("?") || href.startsWith("#")) return@mapNotNull null
-                        val resolved = documentUrl.resolve(href) ?: return@mapNotNull null
-                        val name = resolved.pathSegments.lastOrNull()?.takeIf { it.isNotBlank() }
-                            ?: return@mapNotNull null
-                        if (BookFormat.fromFileName(name) == null) return@mapNotNull null
-                        RemoteFile(name, resolved.toString())
-                    }
-                    .distinctBy { it.name }
-                    .toList()
-            }
-        } catch (e: Exception) {
-            Log.w("BRSYNC", "HTML index failed: ${e.message}")
-            emptyList()
-        }
-    }
-
-    private suspend fun downloadFile(remote: RemoteFile, name: String): Result<File> {
-        val target = File(booksDir, name)
-        val part = File(booksDir, name + ".part")
-        try {
-            val request = Request.Builder().url(remote.url).build()
-
-            okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return Result.failure(IOException("HTTP ${response.code}"))
-                }
-                val contentLength = response.body?.contentLength() ?: -1L
-                if (target.exists() && contentLength >= 0 && target.length() == contentLength) {
-                    return Result.success(target)
-                }
-                response.body?.byteStream()?.use { input ->
-                    FileOutputStream(part).use { out ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            out.write(buffer, 0, read)
+                // If downloadUrl is missing, resolve by repository type
+                if (urlCandidate.isNullOrBlank()) {
+                    when {
+                        !item.gutenbergId.isNullOrBlank() -> {
+                            urlCandidate = "https://www.gutenberg.org/ebooks/${item.gutenbergId}.epub3.images"
+                            formatCandidate = BookFormat.EPUB
+                        }
+                        !item.wikisourceTitle.isNullOrBlank() -> {
+                            val encoded = URLEncoder.encode(item.wikisourceTitle.replace(' ', '_'), "UTF-8")
+                            urlCandidate = "https://ws-export.wmcloud.org/tool/book.php?lang=vi&format=epub&page=$encoded"
+                            formatCandidate = BookFormat.EPUB
+                        }
+                        !item.archiveId.isNullOrBlank() -> {
+                            val resolved = resolveIaFile(item.archiveId)
+                            if (resolved != null) {
+                                urlCandidate = resolved.first
+                                formatCandidate = resolved.second
+                            } else {
+                                urlCandidate = "https://archive.org/download/${item.archiveId}/${item.archiveId}.epub"
+                                formatCandidate = BookFormat.EPUB
+                            }
                         }
                     }
                 }
-                if (!part.renameTo(target)) {
-                    part.delete()
-                    return Result.failure(IOException("Không thể lưu file"))
-                }
-                return Result.success(target)
-            }
-        } catch (e: Exception) {
-            part.delete()
-            return Result.failure(e)
-        }
-    }
 
-    suspend fun downloadFromArchive(item: OnlineBookItem): Result<BookEntity> =
-        withContext(Dispatchers.IO) {
-            val ia = item.archiveId
-            if (ia.isNullOrBlank()) {
-                return@withContext Result.failure(IOException("Không có mã tải xuống"))
-            }
-            Log.w("BRDL", "downloadFromArchive: ia=$ia access=${item.ebookAccess}")
-            try {
-                var format = BookFormat.EPUB
-                var fileResult = downloadFromUrl(
-                    "https://archive.org/download/$ia/$ia.epub", "$ia.epub"
-                )
-                if (fileResult.isFailure) {
-                    format = BookFormat.PDF
-                    fileResult = downloadFromUrl(
-                        "https://archive.org/download/$ia/$ia.pdf", "$ia.pdf"
-                    )
+                // Trang sách tiếng Việt thường giấu link tải trong trang chi tiết:
+                // chỉ mở trang đó đúng lúc người dùng bấm tải.
+                if (urlCandidate.isNullOrBlank() && !item.webUrl.isNullOrBlank()) {
+                    val resolved = resolveWebDownload(okHttpClient, item.webUrl!!)
+                    if (resolved != null) {
+                        urlCandidate = resolved.first
+                        formatCandidate = BookFormat.fromFileName(".${resolved.second.lowercase()}")
+                            ?: BookFormat.EPUB
+                    }
                 }
-                val file = fileResult.getOrThrow()
-                Log.w("BRDL", "downloaded $format size=${file.length()}")
-                val id = sha256Id(format.name, file.name)
-                val meta = extractMetadata(format, file, item.title)
-                val cover = meta.cover
-                    ?: item.thumbnailUrl?.let { downloadCoverBitmap(it) }
+
+                if (urlCandidate.isNullOrBlank()) {
+                    return@withContext Result.failure(IOException("Không tìm thấy liên kết tải sách hợp lệ"))
+                }
+
+                val baseName = (item.archiveId ?: item.gutenbergId ?: item.wikisourceTitle ?: item.id)
+                    .ifBlank { "book_${System.currentTimeMillis()}" }
+                    .replace(Regex("[^a-zA-Z0-9_-]"), "_")
+
+                var downloadResult = downloadAndValidate(urlCandidate, baseName, formatCandidate)
+
+                // Fallback for Internet Archive: if initial URL failed or was guessed, resolve actual files from metadata
+                if (downloadResult.isFailure && !item.archiveId.isNullOrBlank()) {
+                    Log.w("BRDL", "Primary download failed for ${item.archiveId}, trying IA metadata resolution...")
+                    val resolved = resolveIaFile(item.archiveId)
+                    if (resolved != null && resolved.first != urlCandidate) {
+                        downloadResult = downloadAndValidate(resolved.first, baseName, resolved.second)
+                    }
+                }
+
+                val (file, actualFormat) = downloadResult.getOrThrow()
+                Log.w("BRDL", "Downloaded ${file.name} format=$actualFormat size=${file.length()}")
+
+                val id = sha256Id(actualFormat.name, file.name)
+                val meta = extractMetadata(actualFormat, file, item.title)
+                val cover = meta.cover ?: item.thumbnailUrl?.let { downloadCoverBitmap(it) }
                 val coverPath = saveCover(id, cover)
                 val title = meta.title.ifBlank { item.title }
                 val fallbackAuthor = item.authors.joinToString(", ").ifBlank { "Unknown" }
-                val author = meta.author
-                    .takeIf { it.isNotBlank() && it != "Unknown" } ?: fallbackAuthor
+                val author = meta.author.takeIf { it.isNotBlank() && it != "Unknown" } ?: fallbackAuthor
+
                 val book = BookEntity(
                     id = id,
                     title = title,
                     author = author,
                     filePath = file.path,
                     coverPath = coverPath,
-                    format = format.name,
+                    format = actualFormat.name,
                     titleNormalized = TextNormalizer.normalize(title),
                     authorNormalized = TextNormalizer.normalize(author),
                     fileSize = file.length(),
                     addedAt = System.currentTimeMillis()
                 )
                 bookDao.insertBooks(listOf(book))
-                Log.w("BRDL", "imported id=$id title=$title")
+                indexer?.index(book)
+                Log.w("BRDL", "Imported book id=$id title=$title format=$actualFormat")
                 Result.success(book)
             } catch (e: Exception) {
-                Log.w("BRDL", "downloadFromArchive failed: ${e.message}")
+                Log.e("BRDL", "downloadOnlineBook failed: ${e.message}", e)
                 Result.failure(e)
             }
         }
 
-    private suspend fun downloadFromUrl(url: String, fileName: String): Result<File> {
-        val target = File(booksDir, fileName)
-        val part = File(booksDir, fileName + ".part")
+    private fun ensureFeedSourceParam(url: String): String {
+        return if (!url.contains("source=feed")) {
+            if (url.contains("?")) "$url&source=feed" else "$url?source=feed"
+        } else {
+            url
+        }
+    }
+
+    private suspend fun resolveIaFile(archiveId: String): Pair<String, BookFormat>? {
         return try {
-            val request = Request.Builder().url(url).build()
+            val url = "https://archive.org/metadata/$archiveId/files"
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", "Codilux/1.0 (Android; open-source-ebook-reader)")
+                .build()
+
             okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return Result.failure(IOException("HTTP ${response.code}"))
-                val contentLength = response.body?.contentLength() ?: -1L
-                if (target.exists() && contentLength >= 0 && target.length() == contentLength) {
-                    return Result.success(target)
+                if (!response.isSuccessful) return null
+                val body = response.body.string()
+                val parsed = json.decodeFromString<IaFilesMetadata>(body)
+                val files = parsed.result
+
+                // Priority 1: EPUB
+                val epubFile = files.firstOrNull { entry ->
+                    entry.name.endsWith(".epub", ignoreCase = true) ||
+                    entry.format?.equals("EPUB", ignoreCase = true) == true
                 }
-                val body = response.body ?: return Result.failure(IOException("Không có dữ liệu"))
-                body.byteStream().use { input ->
-                    FileOutputStream(part).use { out ->
+                if (epubFile != null) {
+                    val cleanName = epubFile.name.trimStart('/')
+                    val encodedName = URLEncoder.encode(cleanName, "UTF-8")
+                        .replace("+", "%20")
+                        .replace("%2F", "/")
+                    val downloadUrl = "https://archive.org/download/$archiveId/$encodedName"
+                    return downloadUrl to BookFormat.EPUB
+                }
+
+                // Priority 2: PDF (prefer Text PDF over image container if available)
+                val pdfFile = files.firstOrNull { entry ->
+                    entry.format?.equals("Text PDF", ignoreCase = true) == true ||
+                    entry.format?.equals("Additional Text PDF", ignoreCase = true) == true
+                } ?: files.firstOrNull { entry ->
+                    entry.name.endsWith(".pdf", ignoreCase = true) ||
+                    entry.format?.contains("PDF", ignoreCase = true) == true
+                }
+                if (pdfFile != null) {
+                    val cleanName = pdfFile.name.trimStart('/')
+                    val encodedName = URLEncoder.encode(cleanName, "UTF-8")
+                        .replace("+", "%20")
+                        .replace("%2F", "/")
+                    val downloadUrl = "https://archive.org/download/$archiveId/$encodedName"
+                    return downloadUrl to BookFormat.PDF
+                }
+
+                null
+            }
+        } catch (e: Exception) {
+            Log.w("BRDL", "Failed to resolve IA metadata for $archiveId: ${e.message}")
+            null
+        }
+    }
+
+    private suspend fun downloadAndValidate(
+        url: String,
+        baseName: String,
+        expectedFormat: BookFormat
+    ): Result<Pair<File, BookFormat>> = withContext(Dispatchers.IO) {
+        val tempFile = File(booksDir, "${baseName}_${System.currentTimeMillis()}.part")
+        try {
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", "Codilux/1.0 (Android; open-source-ebook-reader)")
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(IOException("HTTP ${response.code}: ${response.message}"))
+                }
+                val body = response.body
+
+                FileOutputStream(tempFile).use { out ->
+                    body.byteStream().use { input ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
                             val read = input.read(buffer)
@@ -345,16 +351,116 @@ class BookDownloadManager(
                         }
                     }
                 }
-                if (!part.renameTo(target)) {
-                    part.delete()
-                    return Result.failure(IOException("Không thể lưu file"))
-                }
-                Result.success(target)
             }
+
+            val detectedFormat = detectBinaryFormat(tempFile, expectedFormat.extension)
+            if (detectedFormat == null) {
+                tempFile.delete()
+                return@withContext Result.failure(
+                    IOException("File tải về không hợp lệ (không phải EPUB, PDF hay CBZ)")
+                )
+            }
+            if (!detectedFormat.supported) {
+                tempFile.delete()
+                return@withContext Result.failure(
+                    IOException("Định dạng ${detectedFormat.name} chưa được hỗ trợ. Hãy chọn bản EPUB/PDF.")
+                )
+            }
+
+            val finalExt = detectedFormat.extension
+            val finalFile = File(booksDir, "${baseName}.${finalExt}")
+            if (finalFile.exists()) {
+                finalFile.delete()
+            }
+            if (!tempFile.renameTo(finalFile)) {
+                try {
+                    tempFile.copyTo(finalFile, overwrite = true)
+                    tempFile.delete()
+                } catch (e: Exception) {
+                    tempFile.delete()
+                    return@withContext Result.failure(IOException("Không thể lưu file sách"))
+                }
+            }
+
+            Result.success(Pair(finalFile, detectedFormat))
         } catch (e: Exception) {
-            part.delete()
+            tempFile.delete()
             Result.failure(e)
         }
+    }
+
+    private fun detectBinaryFormat(file: File, nameHint: String? = null): BookFormat? {
+        if (!file.exists() || file.length() < 4) return null
+
+        // Đuôi gốc là nguồn tin đáng tin nhất cho các container độc quyền.
+        val ext = (file.extension.ifBlank { nameHint.orEmpty() }).lowercase()
+        if (ext == "mobi") return BookFormat.MOBI
+        if (ext == "azw3") return BookFormat.AZW3
+
+        val header = ByteArray(8)
+        val read = try {
+            file.inputStream().use { it.read(header) }
+        } catch (e: Exception) {
+            return null
+        }
+        if (read < 4) return null
+
+        // Magic bytes PK\x03\x04: zip container -> EPUB hoặc CBZ (truyện tranh).
+        if (header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() &&
+            header[2] == 0x03.toByte() && header[3] == 0x04.toByte()
+        ) {
+            return detectZipBookFormat(file)
+        }
+        // PDF header %PDF (0x25, 0x50, 0x44, 0x46)
+        if (header[0] == 0x25.toByte() && header[1] == 0x50.toByte() &&
+            header[2] == 0x44.toByte() && header[3] == 0x46.toByte()
+        ) {
+            return BookFormat.PDF
+        }
+
+        // FB2 là XML, TXT là văn bản thuần: chỉ nhận khi ruột không có byte 0.
+        val probeSize = minOf(file.length(), 8192L).toInt()
+        val probeBytes = ByteArray(probeSize)
+        val probeRead = runCatching {
+            file.inputStream().use { it.read(probeBytes) }
+        }.getOrDefault(0)
+        if (probeRead <= 0 || probeBytes.take(probeRead).any { it == 0.toByte() }) {
+            return null
+        }
+        val probe = String(probeBytes, 0, probeRead, Charsets.UTF_8)
+        if (file.extension.equals("fb2", ignoreCase = true) ||
+            probe.contains("<FictionBook", ignoreCase = true)
+        ) {
+            return BookFormat.FB2
+        }
+        if (file.extension.equals("txt", ignoreCase = true) &&
+            probe.none { it.code in 1..8 || it.code in 14..31 }
+        ) {
+            return BookFormat.TXT
+        }
+        return null
+    }
+
+    /** Zip sách: có META-INF/container.xml là EPUB, chỉ toàn ảnh là CBZ. */
+    private fun detectZipBookFormat(file: File): BookFormat? = try {
+        java.util.zip.ZipFile(file).use { zip ->
+            val names = zip.entries().asSequence().map { it.name }.toList()
+            when {
+                names.any { it.equals("META-INF/container.xml", ignoreCase = true) } ->
+                    BookFormat.EPUB
+                names.any { name ->
+                    val lower = name.lowercase()
+                    !name.endsWith('/') && (
+                        lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
+                            lower.endsWith(".png") || lower.endsWith(".webp") ||
+                            lower.endsWith(".bmp") || lower.endsWith(".gif")
+                        )
+                } -> BookFormat.CBZ
+                else -> null
+            }
+        }
+    } catch (e: Exception) {
+        null
     }
 
     private fun downloadCoverBitmap(url: String): Bitmap? = try {
@@ -375,7 +481,21 @@ class BookDownloadManager(
     ): ExtractedMetadata = when (format) {
         BookFormat.EPUB -> extractEpub(file, fileName)
         BookFormat.PDF -> extractPdf(file, fileName)
+        BookFormat.CBZ -> extractCbz(file, fileName)
+        // FB2 / TXT được chuyển sang EPUB trước khi tới đây.
+        BookFormat.FB2, BookFormat.TXT -> fallback(fileName)
+        BookFormat.MOBI, BookFormat.AZW3 -> fallback(fileName)
     }
+
+    private suspend fun extractCbz(file: File, fileName: String): ExtractedMetadata =
+        withContext(Dispatchers.IO) {
+            val cover = try {
+                BookConverter.cbzCover(file)
+            } catch (e: Exception) {
+                null
+            }
+            ExtractedMetadata(fallbackTitle(fileName), "Unknown", cover)
+        }
 
     private suspend fun extractEpub(file: File, fileName: String): ExtractedMetadata =
         withContext(Dispatchers.IO) {
@@ -499,5 +619,18 @@ class BookDownloadManager(
         val title: String,
         val author: String,
         val cover: Bitmap?
+    )
+
+    @Serializable
+    private data class IaFilesMetadata(
+        val result: List<IaFileEntry> = emptyList()
+    )
+
+    @Serializable
+    private data class IaFileEntry(
+        val name: String = "",
+        val source: String? = null,
+        val format: String? = null,
+        val size: String? = null
     )
 }

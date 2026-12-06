@@ -8,6 +8,8 @@
     <application
         android:name=".BookReaderApp"
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="Codilux"
         android:supportsRtl="true"
         android:theme="@style/Theme.BookReader"
@@ -31,6 +33,10 @@
 
         <activity
             android:name=".reader.PdfReaderActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".reader.MangaReaderActivity"
             android:exported="false" />
     </application>
 </manifest>
