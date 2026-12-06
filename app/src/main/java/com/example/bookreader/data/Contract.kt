@@ -42,8 +42,8 @@ data class SearchCacheEntity(
 interface BookDao {
     @Query("""
         SELECT * FROM books
-        WHERE titleNormalized  LIKE '%' || :q || '%' ESCAPE '\'
-           OR authorNormalized LIKE '%' || :q || '%' ESCAPE '\'
+        WHERE titleNormalized  LIKE '%' || :q || '%' ESCAPE '!'
+           OR authorNormalized LIKE '%' || :q || '%' ESCAPE '!'
         ORDER BY title ASC
         LIMIT 200
     """)
@@ -52,11 +52,17 @@ interface BookDao {
     @Query("SELECT * FROM books ORDER BY addedAt DESC")
     fun observeBooks(): Flow<List<BookEntity>>
 
+    @Query("SELECT * FROM books")
+    suspend fun getAllBooks(): List<BookEntity>
+
     @Query("SELECT * FROM books WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): BookEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBooks(books: List<BookEntity>)
+
+    @Query("DELETE FROM books WHERE id = :id")
+    suspend fun deleteBook(id: String)
 
     @Query("SELECT * FROM search_cache WHERE keyword = :k LIMIT 1")
     suspend fun getSearchCache(k: String): SearchCacheEntity?
@@ -81,7 +87,10 @@ abstract class AppDatabase : RoomDatabase() {
 data class OnlineBookItem(
     val title: String,
     val authors: List<String> = emptyList(),
-    val thumbnailUrl: String? = null
+    val thumbnailUrl: String? = null,
+    val webUrl: String? = null,
+    val archiveId: String? = null,
+    val ebookAccess: String = ""
 )
 
 enum class BookFormat {
@@ -107,7 +116,7 @@ object TextNormalizer {
             .replace(Regex("\\s+"), " ")
 
     fun escapeLike(input: String): String =
-        input.replace("\\", "\\\\")
-            .replace("%", "\\%")
-            .replace("_", "\\_")
+        input.replace("!", "!!")
+            .replace("%", "!%")
+            .replace("_", "!_")
 }

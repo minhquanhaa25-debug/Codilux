@@ -1,5 +1,7 @@
 package com.example.bookreader.reader
 
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -139,5 +141,12 @@ class ReaderActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_BOOK_ID = "book_id"
+
+        fun start(context: Context, bookId: String) {
+            context.startActivity(
+                Intent(context, ReaderActivity::class.java)
+                    .putExtra(EXTRA_BOOK_ID, bookId)
+            )
+        }
     }
 }

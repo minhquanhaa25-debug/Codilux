@@ -2,6 +2,7 @@ package com.example.bookreader.ai
 
 import android.content.Context
 import android.os.PowerManager
+import android.util.Log
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -170,7 +171,9 @@ object AiKeywordExtractor {
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         if (pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return null
 
+        Log.w("BRSEARCH", "extract: warmUp start")
         warmUp(context).getOrElse { return null }
+        Log.w("BRSEARCH", "extract: warmUp done")
         val e = engine ?: return null
 
         val conversation = try {

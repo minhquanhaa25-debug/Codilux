@@ -90,4 +90,6 @@ dependencies {
     implementation(libs.readium.shared)
     implementation(libs.readium.streamer)
     implementation(libs.readium.navigator)
+
+    implementation(libs.androidx.navigation.compose)
 }
