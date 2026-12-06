@@ -281,7 +281,7 @@ private fun RecommendationsHeader(
                     shape = CircleShape,
                     dark = dark,
                     pill = false,
-                    tintAlpha = if (dark) 0.52f else 0.62f,
+                    tintAlpha = if (dark) 0.24f else 0.28f,
                     interactionSource = settingsInteraction,
                     pressedScale = 0.88f
                 )

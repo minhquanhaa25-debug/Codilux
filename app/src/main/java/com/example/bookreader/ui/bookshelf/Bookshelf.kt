@@ -298,8 +298,8 @@ private fun GenrePill(
                 shape = RoundedCornerShape(50),
                 dark = dark,
                 pill = true,
-                tintAlpha = if (dark) 0.54f else 0.56f,
-                blurScale = 1.05f,
+                tintAlpha = if (dark) 0.24f else 0.28f,
+                blurScale = 0.9f,
                 interactionSource = interaction,
                 pressedScale = 0.88f
             )

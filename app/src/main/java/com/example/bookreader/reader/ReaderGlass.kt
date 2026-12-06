@@ -250,7 +250,7 @@ internal fun Modifier.paperLiquidGlass(
     shape: Shape,
     dark: Boolean,
     pill: Boolean,
-    tintAlpha: Float = if (dark) 0.54f else 0.52f,
+    tintAlpha: Float = if (dark) 0.26f else 0.28f,
     interactionSource: MutableInteractionSource? = null,
     pressedScale: Float = 0.88f
 ): Modifier {
@@ -272,10 +272,10 @@ internal fun Modifier.paperLiquidGlass(
                 backdrop = backdrop,
                 shape = { shape },
                 effects = {
-                    liquidGlassOptics(pill = pill, pulse = lensPulse, blurScale = 1.2f)
+                    liquidGlassOptics(pill = pill, pulse = lensPulse, blurScale = 0.95f)
                 },
                 highlight = {
-                    if (pill) liquidGlassHighlight(lensPulse) else Highlight.Plain
+                    liquidGlassHighlight(lensPulse)
                 },
                 shadow = { Shadow.Default },
                 innerShadow = { liquidGlassInnerShadow(dark = dark, pulse = lensPulse) },
@@ -309,9 +309,9 @@ internal fun Modifier.paperLiquidGlass(
             .hazeBlur(
                 input = HazeInput.Sources(hazeState),
                 style = HazeBlurStyle {
-                    blurRadius(30.dp)
+                    blurRadius(16.dp)
                     backgroundColor(readerSurface(dark))
-                    alpha((tintAlpha + 0.24f).coerceAtMost(0.92f))
+                    alpha((tintAlpha + 0.24f).coerceAtMost(0.76f))
                 }
             )
             .border(0.5.dp, borderColor, shape)

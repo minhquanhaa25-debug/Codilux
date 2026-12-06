@@ -126,23 +126,21 @@ internal fun BackdropEffectScope.liquidGlassOptics(
     blurScale: Float = 1f
 ) {
     val minSide = size.minDimension.coerceAtLeast(1f)
-    val extra = pulse * 5.0.dp.toPx()
-    val blurRadius = (if (pill) 32.dp else 26.dp).toPx() * blurScale
+    val extra = pulse * 6.0.dp.toPx()
+    val blurRadius = minOf(
+        (if (pill) 7.dp else 5.5.dp).toPx() * blurScale,
+        20.dp.toPx()
+    )
     val refractionHeight = minOf(
-        (if (pill) 18.dp else 14.dp).toPx() + extra * 1.1f,
-        minSide * 0.42f
+        (if (pill) 22.dp else 16.dp).toPx() + extra * 1.4f,
+        minSide * 0.46f
     )
     val refractionAmount = minOf(
-        (if (pill) 44.dp else 34.dp).toPx() + extra * 2.4f,
-        minSide * 0.60f
+        (if (pill) 52.dp else 40.dp).toPx() + extra * 3.0f,
+        minSide * 0.72f
     )
     vibrancy()
-    if (blurScale >= 1.4f) {
-        blur(radius = blurRadius * 0.58f)
-        blur(radius = blurRadius * 0.52f)
-    } else {
-        blur(radius = blurRadius)
-    }
+    blur(radius = blurRadius)
     lens(
         refractionHeight = refractionHeight,
         refractionAmount = refractionAmount,
@@ -156,9 +154,9 @@ internal fun BackdropEffectScope.liquidGlassOptics(
  */
 internal fun liquidGlassHighlight(pulse: Float): Highlight =
     Highlight.Default.copy(
-        width = 1.8.dp + (pulse * 1.6f).dp,
-        blurRadius = 6.dp,
-        alpha = (0.94f + 0.06f * pulse).coerceAtMost(1f)
+        width = 1.5.dp + (pulse * 1.2f).dp,
+        blurRadius = 2.5.dp,
+        alpha = (0.96f + 0.04f * pulse).coerceAtMost(1f)
     )
 
 /**
@@ -166,18 +164,18 @@ internal fun liquidGlassHighlight(pulse: Float): Highlight =
  */
 internal fun liquidGlassInnerShadow(dark: Boolean, pulse: Float = 0f): InnerShadow =
     InnerShadow(
-        radius = 8.dp,
-        offset = DpOffset(0.dp, 1.5.dp),
+        radius = 6.dp,
+        offset = DpOffset(0.dp, 1.dp),
         color = Color.White,
         alpha = if (dark) {
-            (0.14f + 0.08f * pulse).coerceAtMost(0.30f)
+            (0.18f + 0.10f * pulse).coerceAtMost(0.36f)
         } else {
-            (0.55f + 0.18f * pulse).coerceAtMost(0.85f)
+            (0.48f + 0.18f * pulse).coerceAtMost(0.76f)
         }
     )
 
 /**
- * Vẽ nền tint + lớp sương mờ dày kiểu SimpMusic / iPhone + vệt sáng chéo trên bề mặt kính.
+ * Vẽ nền tint + lớp sương mờ nhẹ kiểu kính lỏng SimpMusic / iPhone + vệt sáng chéo trên mép kính.
  */
 internal fun DrawScope.drawLiquidGlassSheen(
     tint: Color,
@@ -186,23 +184,24 @@ internal fun DrawScope.drawLiquidGlassSheen(
     strength: Float = 1f
 ) {
     drawRect(tint)
-    val mistTop = (if (dark) 0.12f else 0.34f) * strength
-    val mistBottom = (if (dark) 0.07f else 0.18f) * strength
+    val mistTop = (if (dark) 0.16f else 0.28f) * strength
+    val mistBottom = (if (dark) 0.08f else 0.16f) * strength
     drawRect(
         brush = Brush.verticalGradient(
             0f to Color.White.copy(alpha = mistTop),
-            0.48f to Color.Transparent,
+            0.26f to Color.Transparent,
+            0.84f to Color.Transparent,
             1f to Color.White.copy(alpha = mistBottom)
         )
     )
-    val glow = (if (dark) 0.16f else 0.36f) * strength * (1f + pulse * 0.35f)
+    val glow = (if (dark) 0.18f else 0.32f) * strength * (1f + pulse * 0.40f)
     drawRect(
         brush = Brush.linearGradient(
             0f to Color.White.copy(alpha = glow),
-            0.34f to Color.White.copy(alpha = glow * 0.16f),
-            0.55f to Color.Transparent,
-            0.82f to Color.White.copy(alpha = glow * 0.10f),
-            1f to Color.White.copy(alpha = glow * 0.44f),
+            0.24f to Color.White.copy(alpha = glow * 0.14f),
+            0.48f to Color.Transparent,
+            0.86f to Color.White.copy(alpha = glow * 0.08f),
+            1f to Color.White.copy(alpha = glow * 0.36f),
             start = Offset.Zero,
             end = Offset(size.width, size.height)
         )
@@ -220,8 +219,8 @@ fun Modifier.paperGlassSurface(
     shape: Shape,
     dark: Boolean,
     pill: Boolean = true,
-    tintAlpha: Float = if (dark) 0.54f else 0.52f,
-    blurScale: Float = 1.2f,
+    tintAlpha: Float = if (dark) 0.24f else 0.26f,
+    blurScale: Float = 1.0f,
     springState: LiquidGlassSpringState? = null,
     interactionSource: MutableInteractionSource? = null,
     pressedScale: Float = 0.89f
@@ -236,9 +235,9 @@ fun Modifier.paperGlassSurface(
     val palette = paperPalette(dark)
     val tint = palette.surface.copy(alpha = tintAlpha)
     val borderColor = if (dark) {
-        Color.White.copy(alpha = (0.20f + 0.14f * pulse).coerceAtMost(0.48f))
+        Color.White.copy(alpha = (0.24f + 0.16f * pulse).coerceAtMost(0.52f))
     } else {
-        Color.White.copy(alpha = (0.78f + 0.18f * pulse).coerceAtMost(1f))
+        Color.White.copy(alpha = (0.76f + 0.20f * pulse).coerceAtMost(0.98f))
     }
 
     return when {
@@ -249,7 +248,7 @@ fun Modifier.paperGlassSurface(
                 effects = {
                     liquidGlassOptics(pill = pill, pulse = pulse, blurScale = blurScale)
                 },
-                highlight = { if (pill) liquidGlassHighlight(pulse) else Highlight.Plain },
+                highlight = { liquidGlassHighlight(pulse) },
                 shadow = { Shadow.Default },
                 innerShadow = { liquidGlassInnerShadow(dark = dark, pulse = pulse) },
                 layerBlock = {
@@ -263,7 +262,7 @@ fun Modifier.paperGlassSurface(
                     drawLiquidGlassSheen(tint = tint, dark = dark, pulse = pulse)
                 }
             )
-            .border(0.5.dp, borderColor, shape)
+            .border(0.6.dp, borderColor, shape)
 
         hazeState != null -> this
             .graphicsLayer {
@@ -277,12 +276,12 @@ fun Modifier.paperGlassSurface(
             .hazeBlur(
                 input = HazeInput.Sources(hazeState),
                 style = HazeBlurStyle {
-                    blurRadius(36.dp)
+                    blurRadius(16.dp)
                     backgroundColor(palette.surface)
-                    alpha(tintAlpha.coerceIn(0.45f, 0.92f))
+                    alpha(tintAlpha.coerceIn(0.34f, 0.78f))
                 }
             )
-            .border(0.5.dp, borderColor, shape)
+            .border(0.6.dp, borderColor, shape)
 
         else -> this
             .graphicsLayer {
@@ -405,8 +404,8 @@ fun PaperGlassSheet(
                     shape = sheetShape,
                     dark = dark,
                     pill = true,
-                    tintAlpha = if (dark) 0.66f else 0.68f,
-                    blurScale = 1.8f
+                    tintAlpha = if (dark) 0.42f else 0.46f,
+                    blurScale = 1.5f
                 )
             } else {
                 baseModifier
@@ -506,7 +505,8 @@ fun PaperGlassDialog(
                     shape = shape,
                     dark = dark,
                     pill = true,
-                    tintAlpha = if (dark) 0.74f else 0.82f
+                    tintAlpha = if (dark) 0.52f else 0.58f,
+                    blurScale = 1.4f
                 )
             } else {
                 baseModifier
@@ -717,7 +717,7 @@ fun PaperGlassButton(
             shape = shape,
             dark = dark,
             pill = true,
-            tintAlpha = if (dark) 0.50f else 0.58f,
+            tintAlpha = if (dark) 0.24f else 0.28f,
             springState = springState
         )
     } else {

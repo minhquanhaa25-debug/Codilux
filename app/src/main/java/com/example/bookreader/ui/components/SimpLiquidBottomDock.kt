@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -121,9 +122,9 @@ fun FloatingReadingBar(
     val percent = (shelfBook.progress * 100).roundToInt().coerceIn(1, 100)
     val activePulse = maxOf(springState.pulse, dragPulse.value).coerceIn(0f, 1.25f)
     val borderColor = if (dark) {
-        Color.White.copy(alpha = (0.20f + 0.14f * activePulse).coerceAtMost(0.48f))
+        Color.White.copy(alpha = (0.24f + 0.16f * activePulse).coerceAtMost(0.52f))
     } else {
-        Color.White.copy(alpha = (0.82f + 0.16f * activePulse).coerceAtMost(1f))
+        Color.White.copy(alpha = (0.78f + 0.18f * activePulse).coerceAtMost(0.98f))
     }
 
     val surfaceModifier = when {
@@ -132,7 +133,7 @@ fun FloatingReadingBar(
                 backdrop = backdrop,
                 shape = { shape },
                 effects = {
-                    liquidGlassOptics(pill = true, pulse = activePulse, blurScale = 1.25f)
+                    liquidGlassOptics(pill = true, pulse = activePulse, blurScale = 0.95f)
                 },
                 highlight = { liquidGlassHighlight(activePulse) },
                 shadow = { Shadow.Default },
@@ -145,10 +146,10 @@ fun FloatingReadingBar(
                 },
                 onDrawSurface = {
                     drawLiquidGlassSheen(
-                        tint = palette.surface.copy(alpha = if (dark) 0.52f else 0.58f),
+                        tint = palette.surface.copy(alpha = if (dark) 0.26f else 0.28f),
                         dark = dark,
                         pulse = activePulse,
-                        strength = 0.92f
+                        strength = 0.85f
                     )
                 }
             )
@@ -165,9 +166,9 @@ fun FloatingReadingBar(
             .hazeBlur(
                 input = HazeInput.Sources(hazeState),
                 style = HazeBlurStyle {
-                    blurRadius(36.dp)
+                    blurRadius(18.dp)
                     backgroundColor(palette.surface)
-                    alpha(if (dark) 0.78f else 0.80f)
+                    alpha(if (dark) 0.56f else 0.58f)
                 }
             )
             .border(0.75.dp, borderColor, shape)
@@ -369,9 +370,9 @@ fun SimpLiquidBottomBar(
                     hazeState = hazeState,
                     shape = CircleShape,
                     dark = dark,
-                    pill = false,
-                    tintAlpha = if (dark) 0.48f else 0.54f,
-                    blurScale = 1.2f,
+                    pill = true,
+                    tintAlpha = if (dark) 0.22f else 0.24f,
+                    blurScale = 0.85f,
                     interactionSource = searchInteraction,
                     pressedScale = 0.86f
                 )
@@ -458,9 +459,9 @@ private fun LiquidDraggableTabPill(
     val pillScaleY = 1f - abs(overshoot) * 0.04f
 
     val borderColor = if (dark) {
-        Color.White.copy(alpha = (0.20f + 0.14f * pressProgress.value).coerceAtMost(0.46f))
+        Color.White.copy(alpha = (0.24f + 0.16f * pressProgress.value).coerceAtMost(0.52f))
     } else {
-        Color.White.copy(alpha = (0.82f + 0.16f * pressProgress.value).coerceAtMost(1f))
+        Color.White.copy(alpha = (0.80f + 0.18f * pressProgress.value).coerceAtMost(0.98f))
     }
 
     // Lưu ý: KHÔNG clip Box ngoài cùng để thấu kính giọt nước có thể phồng vượt ra ngoài mép 64dp.
@@ -564,15 +565,15 @@ private fun LiquidDraggableTabPill(
                     shape = { CircleShape },
                     effects = {
                         vibrancy()
-                        blur(22.dp.toPx())
+                        blur(6.5.dp.toPx())
                         lens(
-                            refractionHeight = 16.dp.toPx(),
-                            refractionAmount = 36.dp.toPx(),
+                            refractionHeight = 22.dp.toPx(),
+                            refractionAmount = 52.dp.toPx(),
                             depthEffect = true,
                             chromaticAberration = true
                         )
                     },
-                    highlight = { liquidGlassHighlight(pressProgress.value * 0.6f) },
+                    highlight = { liquidGlassHighlight(pressProgress.value * 0.7f) },
                     shadow = { Shadow.Default },
                     innerShadow = { liquidGlassInnerShadow(dark = dark, pulse = pressProgress.value * 0.5f) },
                     layerBlock = {
@@ -582,14 +583,14 @@ private fun LiquidDraggableTabPill(
                     },
                     onDrawSurface = {
                         drawLiquidGlassSheen(
-                            tint = palette.surface.copy(alpha = if (dark) 0.46f else 0.52f),
+                            tint = palette.surface.copy(alpha = if (dark) 0.20f else 0.22f),
                             dark = dark,
-                            pulse = pressProgress.value * 0.5f,
-                            strength = 0.88f
+                            pulse = pressProgress.value * 0.6f,
+                            strength = 0.82f
                         )
                     }
                 )
-                .border(0.75.dp, borderColor, CircleShape)
+                .border(0.8.dp, borderColor, CircleShape)
 
             hazeState != null -> Modifier
                 .graphicsLayer {
@@ -601,12 +602,12 @@ private fun LiquidDraggableTabPill(
                 .hazeBlur(
                     input = HazeInput.Sources(hazeState),
                     style = HazeBlurStyle {
-                        blurRadius(34.dp)
+                        blurRadius(16.dp)
                         backgroundColor(palette.surface)
-                        alpha(if (dark) 0.76f else 0.78f)
+                        alpha(if (dark) 0.52f else 0.54f)
                     }
                 )
-                .border(0.75.dp, borderColor, CircleShape)
+                .border(0.8.dp, borderColor, CircleShape)
 
             else -> Modifier
                 .graphicsLayer {
@@ -639,12 +640,23 @@ private fun LiquidDraggableTabPill(
                         }
                         .clip(CircleShape)
                         .background(
-                            if (dark) Color.White.copy(alpha = 0.14f)
-                            else palette.ink.copy(alpha = 0.075f)
+                            Brush.verticalGradient(
+                                if (dark) {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.20f),
+                                        Color.White.copy(alpha = 0.09f)
+                                    )
+                                } else {
+                                    listOf(
+                                        palette.ink.copy(alpha = 0.09f),
+                                        palette.ink.copy(alpha = 0.04f)
+                                    )
+                                }
+                            )
                         )
                         .border(
-                            0.5.dp,
-                            if (dark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.75f),
+                            0.6.dp,
+                            Color.White.copy(alpha = if (dark) 0.24f else 0.82f),
                             CircleShape
                         )
                 )
@@ -703,19 +715,19 @@ private fun LiquidDraggableTabPill(
                         shape = { CircleShape },
                         effects = {
                             vibrancy()
-                            blur(radius = (3.dp * (1f - 0.55f * pop)).toPx())
+                            blur(radius = (1.2.dp * (1f - 0.75f * pop)).toPx())
                             lens(
-                                refractionHeight = (12.dp + 14.dp * pop).toPx(),
-                                refractionAmount = (24.dp + 34.dp * pop).toPx(),
+                                refractionHeight = (16.dp + 16.dp * pop).toPx(),
+                                refractionAmount = (32.dp + 44.dp * pop).toPx(),
                                 depthEffect = true,
                                 chromaticAberration = true
                             )
                         },
                         highlight = {
                             Highlight.Default.copy(
-                                width = (1.6f + 0.9f * pop).dp,
-                                blurRadius = 4.dp,
-                                alpha = 0.98f
+                                width = (1.4f + 0.8f * pop).dp,
+                                blurRadius = 2.dp,
+                                alpha = 1f
                             )
                         },
                         shadow = { Shadow.Default },
@@ -730,19 +742,19 @@ private fun LiquidDraggableTabPill(
                         onDrawSurface = {
                             drawLiquidGlassSheen(
                                 tint = if (dark) {
-                                    Color.White.copy(alpha = 0.08f)
+                                    Color.White.copy(alpha = 0.04f)
                                 } else {
-                                    Color.White.copy(alpha = 0.14f)
+                                    Color.White.copy(alpha = 0.08f)
                                 },
                                 dark = dark,
                                 pulse = pop,
-                                strength = 0.72f
+                                strength = 0.60f
                             )
                         }
                     )
                     .border(
-                        0.8.dp,
-                        Color.White.copy(alpha = (0.78f * lensAlpha).coerceIn(0f, 1f)),
+                        0.9.dp,
+                        Color.White.copy(alpha = (0.86f * lensAlpha).coerceIn(0f, 1f)),
                         CircleShape
                     )
 

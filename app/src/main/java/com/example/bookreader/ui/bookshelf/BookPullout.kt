@@ -166,7 +166,7 @@ fun BookPullout(
                     backdrop = backdrop,
                     shape = { sheetShape },
                     effects = {
-                        liquidGlassOptics(pill = false, pulse = 0f, blurScale = 1.9f)
+                        liquidGlassOptics(pill = false, pulse = 0f, blurScale = 1.55f)
                     },
                     highlight = { liquidGlassHighlight(0f) },
                     shadow = { Shadow.Default },
@@ -180,7 +180,7 @@ fun BookPullout(
                     },
                     onDrawSurface = {
                         drawLiquidGlassSheen(
-                            tint = palette.surface.copy(alpha = if (dark) 0.64f else 0.66f),
+                            tint = palette.surface.copy(alpha = if (dark) 0.44f else 0.48f),
                             dark = dark,
                             strength = 0.9f
                         )
@@ -200,9 +200,9 @@ fun BookPullout(
                 .hazeBlur(
                     input = HazeInput.Sources(hazeState),
                     style = HazeBlurStyle {
-                        blurRadius(38.dp)
+                        blurRadius(22.dp)
                         backgroundColor(palette.surface)
-                        alpha(if (dark) 0.82f else 0.84f)
+                        alpha(if (dark) 0.68f else 0.70f)
                     }
                 )
                 .border(0.5.dp, glassBorder, sheetShape)

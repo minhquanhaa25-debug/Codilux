@@ -128,7 +128,7 @@ fun BookSearchField(
                 backdrop = backdrop,
                 shape = { shape },
                 effects = {
-                    liquidGlassOptics(pill = true, pulse = bounce, blurScale = 1.25f)
+                    liquidGlassOptics(pill = true, pulse = bounce, blurScale = 0.95f)
                 },
                 highlight = {
                     liquidGlassHighlight(bounce)
@@ -144,7 +144,7 @@ fun BookSearchField(
                 },
                 onDrawSurface = {
                     drawLiquidGlassSheen(
-                        tint = fill.copy(alpha = if (dark) 0.50f else 0.54f),
+                        tint = fill.copy(alpha = if (dark) 0.26f else 0.28f),
                         dark = dark,
                         pulse = bounce,
                         strength = 0.9f
@@ -165,9 +165,9 @@ fun BookSearchField(
             .hazeBlur(
                 input = HazeInput.Sources(hazeState),
                 style = HazeBlurStyle {
-                    blurRadius(32.dp)
+                    blurRadius(18.dp)
                     backgroundColor(fill)
-                    alpha(if (dark) 0.72f else 0.68f)
+                    alpha(if (dark) 0.56f else 0.54f)
                 }
             )
             .border(borderWidth.dp, borderColor, shape)

@@ -641,7 +641,7 @@ private fun SettingsFloatingHeader(
                     shape = CircleShape,
                     dark = dark,
                     pill = false,
-                    tintAlpha = if (dark) 0.60f else 0.72f,
+                    tintAlpha = if (dark) 0.26f else 0.30f,
                     interactionSource = backInteraction,
                     pressedScale = 0.88f
                 )
@@ -668,7 +668,7 @@ private fun SettingsFloatingHeader(
                     shape = RoundedCornerShape(50),
                     dark = dark,
                     pill = true,
-                    tintAlpha = if (dark) 0.56f else 0.70f
+                    tintAlpha = if (dark) 0.26f else 0.30f
                 )
                 .padding(horizontal = 16.dp, vertical = 9.dp)
         ) {
