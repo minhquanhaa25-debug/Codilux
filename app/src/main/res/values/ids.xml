@@ -1,0 +1,4 @@
+<resources>
+    <item name="reader_container" type="id" />
+    <item name="navigator_container" type="id" />
+</resources>
