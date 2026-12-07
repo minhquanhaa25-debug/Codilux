@@ -68,7 +68,8 @@ object LocalBookScanner {
                         val id = c.getString(0) ?: continue
                         val name = c.getString(1) ?: continue
                         val mime = c.getString(2).orEmpty()
-                        val size = if (c.isNull(3)) 0L else c.getLong(3)
+                        val hasSize = !c.isNull(3)
+                        val size = if (hasSize) c.getLong(3) else 0L
 
                         if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                             walk(id, name, depth + 1)
@@ -76,9 +77,8 @@ object LocalBookScanner {
                             val format = BookFormat.fromFileName(name)
                                 ?: formatFromMime(mime)
                                 ?: continue
-                            // Bỏ qua .txt quá nhỏ (ghi chú, log) để danh sách nhập
-                            // không bị lẫn hàng trăm tệp vụn từ thư mục Download.
-                            if (format == BookFormat.TXT && size in 1..8_000L) continue
+                            // Chỉ bỏ qua tệp .txt rỗng (0 byte), giữ lại mọi tệp .txt có nội dung.
+                            if (format == BookFormat.TXT && hasSize && size <= 0L) continue
                             found[id] = LocalBookCandidate(
                                 uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id),
                                 documentId = id,

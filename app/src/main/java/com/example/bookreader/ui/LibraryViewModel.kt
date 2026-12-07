@@ -5,16 +5,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.bookreader.AppContainer
 import com.example.bookreader.ai.AiKeywordExtractor
+import com.example.bookreader.data.BookCollectionCrossRef
 import com.example.bookreader.data.BookEntity
+import com.example.bookreader.data.BookReadingMetaEntity
+import com.example.bookreader.data.CollectionEntity
 import com.example.bookreader.data.CoverColorAnalyzer
 import com.example.bookreader.data.LocalBookCandidate
 import com.example.bookreader.data.LocalBookScanner
 import com.example.bookreader.data.OnlineBookItem
+import com.example.bookreader.data.ReadingSessionEntity
+import com.example.bookreader.sync.LibraryBackup
+import com.example.bookreader.ui.bookshelf.LibrarySortMode
+import com.example.bookreader.ui.bookshelf.ReadingStatus
 import com.example.bookreader.ui.bookshelf.Shelf
 import com.example.bookreader.ui.bookshelf.ShelfBook
 import com.example.bookreader.ui.bookshelf.ShelfBooks
+import com.example.bookreader.ui.bookshelf.allBooks
 import com.example.bookreader.ui.bookshelf.inProgressBook
-import com.example.bookreader.sync.LibraryBackup
+import com.example.bookreader.ui.bookshelf.recentBooks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +35,81 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalDate
+import java.util.UUID
+
+data class DayStreakInfo(
+    val dateKey: String,
+    val label: String,
+    val minutesRead: Int,
+    val goalReached: Boolean,
+    val isToday: Boolean
+)
+
+object StreakCalculator {
+    private val DAY_LABELS = arrayOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
+
+    fun computeCurrentStreak(
+        sessions: List<ReadingSessionEntity>,
+        today: LocalDate = LocalDate.now()
+    ): Int {
+        val activeDates = sessions.asSequence()
+            .filter { it.secondsRead >= 30L }
+            .mapNotNull { runCatching { LocalDate.parse(it.dateKey) }.getOrNull() }
+            .toSet()
+        if (activeDates.isEmpty()) return 0
+        var cursor = today
+        if (cursor !in activeDates) cursor = cursor.minusDays(1)
+        var streak = 0
+        while (cursor in activeDates) {
+            streak++
+            cursor = cursor.minusDays(1)
+        }
+        return streak
+    }
+
+    fun computeBestStreak(sessions: List<ReadingSessionEntity>): Int {
+        val sorted = sessions.asSequence()
+            .filter { it.secondsRead >= 30L }
+            .mapNotNull { runCatching { LocalDate.parse(it.dateKey) }.getOrNull() }
+            .distinct()
+            .sorted()
+            .toList()
+        if (sorted.isEmpty()) return 0
+        var best = 1
+        var run = 1
+        for (i in 1 until sorted.size) {
+            if (sorted[i] == sorted[i - 1].plusDays(1)) {
+                run++
+                if (run > best) best = run
+            } else {
+                run = 1
+            }
+        }
+        return best
+    }
+
+    fun buildLast7Days(
+        sessions: List<ReadingSessionEntity>,
+        dailyGoalMinutes: Int,
+        today: LocalDate = LocalDate.now()
+    ): List<DayStreakInfo> {
+        val map = sessions.associateBy { it.dateKey }
+        return (6L downTo 0L).map { offset ->
+            val date = today.minusDays(offset)
+            val key = date.toString()
+            val sec = map[key]?.secondsRead ?: 0L
+            val mins = (sec / 60L).toInt()
+            DayStreakInfo(
+                dateKey = key,
+                label = DAY_LABELS[(date.dayOfWeek.value - 1).coerceIn(0, 6)],
+                minutesRead = mins,
+                goalReached = mins >= dailyGoalMinutes || (offset == 0L && sec >= dailyGoalMinutes * 60L),
+                isToday = offset == 0L
+            )
+        }
+    }
+}
 
 class LibraryViewModel(
     private val container: AppContainer
@@ -52,7 +135,26 @@ class LibraryViewModel(
         val backupBusy: Boolean = false,
         val backupMessage: String? = null,
         val lastBackup: LibraryBackup.BackupInfo? = null,
-        val autoBackup: Boolean = true
+        val autoBackup: Boolean = true,
+        // Apple Books Home, Collections, Reading Goals & Filters.
+        val readingNowBook: ShelfBook? = null,
+        val recentBooks: List<ShelfBook> = emptyList(),
+        val finishedCount: Int = 0,
+        val secondsToday: Long = 0L,
+        val minutesToday: Int = 0,
+        val dailyGoalMinutes: Int = 15,
+        val streakDays: Int = 0,
+        val bestStreakDays: Int = 0,
+        val totalReadingMinutes: Int = 0,
+        val streakModeEnabled: Boolean = true,
+        val last7Days: List<DayStreakInfo> = emptyList(),
+        val autoNight: Boolean = false,
+        val collections: List<CollectionEntity> = emptyList(),
+        val bookStatusMap: Map<String, String> = emptyMap(),
+        val bookCollectionMap: Map<String, Set<String>> = emptyMap(),
+        val statusFilter: String? = null,
+        val collectionFilterId: String? = null,
+        val sortMode: LibrarySortMode = LibrarySortMode.RECENT
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -67,6 +169,10 @@ class LibraryViewModel(
     val selected: StateFlow<ShelfBook?> = _selected.asStateFlow()
 
     private val allBooks = MutableStateFlow<List<BookEntity>?>(null)
+    private val readingMetas = MutableStateFlow<List<BookReadingMetaEntity>>(emptyList())
+    private val collectionRefs = MutableStateFlow<List<BookCollectionCrossRef>>(emptyList())
+    private val collectionsFlow = MutableStateFlow<List<CollectionEntity>>(emptyList())
+    private val readingSessions = MutableStateFlow<List<ReadingSessionEntity>>(emptyList())
     private val query = MutableStateFlow("")
     val queryText: StateFlow<String> = query.asStateFlow()
     private val refreshTick = MutableStateFlow(0)
@@ -76,7 +182,7 @@ class LibraryViewModel(
     val similarQueries: StateFlow<List<String>> = _similarQueries.asStateFlow()
     private var similarJob: Job? = null
 
-    /** Gợi ý trang chủ cho tab "Gợi ý" (AI + fallback theo tủ sách). */
+    /** Gợi ý trang chủ cho tab "Gợi ý" / "Cửa hàng" (AI + fallback theo tủ sách). */
     private val _homeRecommendations = MutableStateFlow<List<String>>(emptyList())
     val homeRecommendations: StateFlow<List<String>> = _homeRecommendations.asStateFlow()
     private var homeRecSeedId: String? = null
@@ -92,19 +198,126 @@ class LibraryViewModel(
             }
         }
         viewModelScope.launch {
-            combine(allBooks, query, refreshTick) { books, q, _ -> books to q }
-                .collectLatest { (books, q) ->
-                    if (books == null) return@collectLatest
-                    val visible = if (q.isBlank()) books else searchLocalWithAi(q)
-                    val shelves = withContext(Dispatchers.Default) {
-                        buildShelfData(visible)
-                    }
-                    _shelves.value = shelves
-                    _state.update { it.copy(books = books, loading = false) }
-                    if (q.isBlank() && books.isNotEmpty()) {
-                        refreshHomeRecommendations(books, shelves)
+            container.readingMetaDao.observeAll().collect { metas ->
+                readingMetas.value = metas
+            }
+        }
+        viewModelScope.launch {
+            container.collectionDao.observeCollections().collect { list ->
+                collectionsFlow.value = list
+                _state.update { current ->
+                    val validIds = list.mapTo(HashSet()) { it.id }
+                    val nextFilter = current.collectionFilterId?.takeIf { it in validIds }
+                    current.copy(collections = list, collectionFilterId = nextFilter)
+                }
+            }
+        }
+        viewModelScope.launch {
+            container.collectionDao.observeAllRefs().collect { refs ->
+                collectionRefs.value = refs
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                container.readingSessionDao.observeAll(),
+                container.readerPreferencesStore.preferences
+            ) { sessions, prefs ->
+                sessions to prefs
+            }.collect { (sessions, prefs) ->
+                readingSessions.value = sessions
+                val today = LocalDate.now()
+                val todayKey = today.toString()
+                val secondsToday = sessions.firstOrNull { it.dateKey == todayKey }?.secondsRead ?: 0L
+                val totalSeconds = sessions.sumOf { it.secondsRead }
+                _state.update {
+                    it.copy(
+                        secondsToday = secondsToday,
+                        minutesToday = (secondsToday / 60L).toInt(),
+                        dailyGoalMinutes = prefs.dailyGoalMinutes,
+                        streakModeEnabled = prefs.streakModeEnabled,
+                        autoNight = prefs.autoNight,
+                        streakDays = StreakCalculator.computeCurrentStreak(sessions, today),
+                        bestStreakDays = StreakCalculator.computeBestStreak(sessions),
+                        totalReadingMinutes = (totalSeconds / 60L).toInt(),
+                        last7Days = StreakCalculator.buildLast7Days(sessions, prefs.dailyGoalMinutes, today)
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                allBooks,
+                query,
+                refreshTick,
+                readingMetas,
+                collectionRefs
+            ) { books, q, _, metas, refs ->
+                LibraryInput(books, q, metas, refs)
+            }.collectLatest { input ->
+                val books = input.books ?: return@collectLatest
+                val metaMap = input.metas.associateBy { it.bookId }
+                val colMap = input.refs.groupBy({ it.bookId }, { it.collectionId })
+                    .mapValues { it.value.toSet() }
+                val annotationCounts = withContext(Dispatchers.IO) {
+                    runCatching {
+                        container.annotationDao.getAll().groupingBy { it.bookId }.eachCount()
+                    }.getOrDefault(emptyMap())
+                }
+
+                // Dựng danh sách toàn bộ sách trước để Trang chủ luôn giữ Đang đọc / Gần đây.
+                val allShelves = withContext(Dispatchers.Default) {
+                    buildShelfData(
+                        books = books,
+                        metaMap = metaMap,
+                        collectionMap = colMap,
+                        annotationCountMap = annotationCounts
+                    )
+                }
+
+                val filteredShelves = if (input.query.isBlank()) {
+                    allShelves
+                } else {
+                    val visible = searchLocalWithAi(input.query)
+                    withContext(Dispatchers.Default) {
+                        buildShelfData(
+                            books = visible,
+                            metaMap = metaMap,
+                            collectionMap = colMap,
+                            annotationCountMap = annotationCounts
+                        )
                     }
                 }
+
+                _shelves.value = filteredShelves
+
+                val allShelfBooks = allShelves.allBooks()
+                val statusMap = allShelfBooks.associate { it.book.id to it.status }
+                val readingNow = allShelves.inProgressBook()
+                val recent = allShelves.recentBooks(limit = 10)
+                val finished = allShelfBooks.count { it.status == ReadingStatus.FINISHED }
+
+                _selected.value?.let { currentSelected ->
+                    allShelfBooks.firstOrNull { it.book.id == currentSelected.book.id }?.let { fresh ->
+                        _selected.value = fresh
+                    }
+                }
+
+                _state.update {
+                    it.copy(
+                        books = books,
+                        loading = false,
+                        readingNowBook = readingNow,
+                        recentBooks = recent,
+                        finishedCount = finished,
+                        bookStatusMap = statusMap,
+                        bookCollectionMap = colMap
+                    )
+                }
+
+                if (input.query.isBlank() && books.isNotEmpty()) {
+                    refreshHomeRecommendations(books, allShelves)
+                }
+            }
         }
         viewModelScope.launch {
             val ready = AiKeywordExtractor.isModelReady(container.appContext)
@@ -122,7 +335,34 @@ class LibraryViewModel(
         }
     }
 
-    /** Truy vấn lọc sách trong máy (không dấu) — dựng lại kệ gỗ. */
+    private data class LibraryInput(
+        val books: List<BookEntity>?,
+        val query: String,
+        val metas: List<BookReadingMetaEntity>,
+        val refs: List<BookCollectionCrossRef>
+    )
+
+    private fun computeStreakDays(sessions: List<ReadingSessionEntity>): Int {
+        val activeDates = sessions.asSequence()
+            .filter { it.secondsRead > 0L }
+            .mapNotNull { runCatching { LocalDate.parse(it.dateKey) }.getOrNull() }
+            .toSet()
+        if (activeDates.isEmpty()) return 0
+        val today = LocalDate.now()
+        var cursor = when {
+            today in activeDates -> today
+            today.minusDays(1) in activeDates -> today.minusDays(1)
+            else -> return 0
+        }
+        var streak = 0
+        while (cursor in activeDates) {
+            streak++
+            cursor = cursor.minusDays(1)
+        }
+        return streak
+    }
+
+    /** Truy vấn lọc sách trong máy (không dấu) — dựng lại kệ. */
     fun setQuery(q: String) {
         _state.update { it.copy(aiSearchNote = null) }
         query.value = q
@@ -131,6 +371,79 @@ class LibraryViewModel(
     fun clearQuery() {
         _state.update { it.copy(aiSearchNote = null) }
         query.value = ""
+    }
+
+    fun setStatusFilter(status: String?) {
+        _state.update { it.copy(statusFilter = status, collectionFilterId = null) }
+    }
+
+    fun setCollectionFilter(collectionId: String?) {
+        _state.update { it.copy(collectionFilterId = collectionId, statusFilter = null) }
+    }
+
+    fun setSortMode(mode: LibrarySortMode) {
+        _state.update { it.copy(sortMode = mode) }
+    }
+
+    fun createCollection(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        viewModelScope.launch {
+            val existing = collectionsFlow.value.firstOrNull {
+                it.name.equals(trimmed, ignoreCase = true)
+            }
+            val entity = existing ?: CollectionEntity(
+                id = UUID.randomUUID().toString(),
+                name = trimmed,
+                createdAt = System.currentTimeMillis()
+            )
+            if (existing == null) {
+                container.collectionDao.upsertCollection(entity)
+            }
+            _selected.value?.let { book ->
+                container.collectionDao.addBookToCollection(
+                    BookCollectionCrossRef(bookId = book.book.id, collectionId = entity.id)
+                )
+            }
+        }
+    }
+
+    fun deleteCollection(collectionId: String) {
+        viewModelScope.launch {
+            container.collectionDao.deleteRefsForCollection(collectionId)
+            container.collectionDao.deleteCollection(collectionId)
+        }
+    }
+
+    fun toggleBookInCollection(bookId: String, collectionId: String) {
+        viewModelScope.launch {
+            val currentIds = _state.value.bookCollectionMap[bookId].orEmpty()
+            if (collectionId in currentIds) {
+                container.collectionDao.removeBookFromCollection(bookId, collectionId)
+            } else {
+                container.collectionDao.addBookToCollection(
+                    BookCollectionCrossRef(bookId = bookId, collectionId = collectionId)
+                )
+            }
+        }
+    }
+
+    fun setBookStatus(bookId: String, status: String) {
+        viewModelScope.launch {
+            container.setBookStatus(bookId, status)
+        }
+    }
+
+    fun setDailyGoalMinutes(minutes: Int) {
+        container.readerPreferencesStore.setDailyGoalMinutes(minutes.coerceIn(5, 120))
+    }
+
+    fun setStreakModeEnabled(enabled: Boolean) {
+        container.readerPreferencesStore.setStreakModeEnabled(enabled)
+    }
+
+    fun setAutoNight(enabled: Boolean) {
+        container.readerPreferencesStore.setAutoNight(enabled)
     }
 
     /** Đọc lại tiến độ khi quay về từ trình đọc (vạch 2dp trên bìa cập nhật). */
@@ -203,7 +516,12 @@ class LibraryViewModel(
         }
     }
 
-    private suspend fun buildShelfData(books: List<BookEntity>): List<Shelf> =
+    private suspend fun buildShelfData(
+        books: List<BookEntity>,
+        metaMap: Map<String, BookReadingMetaEntity>,
+        collectionMap: Map<String, Set<String>>,
+        annotationCountMap: Map<String, Int>
+    ): List<Shelf> =
         withContext(Dispatchers.IO) {
             val store = container.progressStore
             ShelfBooks.buildShelves(
@@ -215,7 +533,12 @@ class LibraryViewModel(
                             ?: ShelfBooks.fallbackColor(book.title)
                     }
                 },
-                progressFor = { book -> store.get(book.id) }
+                progressFor = { book -> store.get(book.id) },
+                statusFor = { book -> metaMap[book.id]?.status ?: ReadingStatus.NONE },
+                lastOpenedFor = { book -> metaMap[book.id]?.lastOpenedAt ?: 0L },
+                readingSecondsFor = { book -> metaMap[book.id]?.totalReadingSeconds ?: 0L },
+                annotationCountFor = { book -> annotationCountMap[book.id] ?: 0 },
+                collectionsFor = { book -> collectionMap[book.id] ?: emptySet() }
             )
         }
 
@@ -313,7 +636,7 @@ class LibraryViewModel(
                     importCandidates = found,
                     importSelected = found.map { candidate -> candidate.documentId }.toSet(),
                     error = if (found.isEmpty()) {
-                        "Không tìm thấy sách nào (EPUB, PDF, CBZ, FB2, TXT, MOBI, AZW3) trong thư mục này."
+                        "Không tìm thấy sách hỗ trợ (EPUB, PDF, CBZ, FB2, TXT, HTML/XHTML, MD, DOCX, MOBI, PRC, AZW3) trong thư mục này."
                     } else {
                         null
                     }

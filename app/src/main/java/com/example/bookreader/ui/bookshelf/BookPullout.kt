@@ -33,6 +33,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.PlayArrow
@@ -59,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.bookreader.data.CollectionEntity
 import com.example.bookreader.ui.BookCover
 import com.example.bookreader.ui.LiquidGlassSheetSpring
 import com.example.bookreader.ui.components.drawLiquidGlassSheen
@@ -93,6 +96,10 @@ fun BookPullout(
     /** Truy vấn "sách tương tự" do AI gợi ý cho cuốn đang mở. */
     similarQueries: List<String> = emptyList(),
     onSearchSimilar: (String) -> Unit = {},
+    collections: List<CollectionEntity> = emptyList(),
+    onSetStatus: (bookId: String, status: String) -> Unit = { _, _ -> },
+    onToggleCollection: (bookId: String, collectionId: String) -> Unit = { _, _ -> },
+    onCreateCollectionClick: () -> Unit = {},
     backdrop: Backdrop? = null,
     hazeState: HazeState? = null
 ) {
@@ -166,7 +173,7 @@ fun BookPullout(
                     backdrop = backdrop,
                     shape = { sheetShape },
                     effects = {
-                        liquidGlassOptics(pill = false, pulse = 0f, blurScale = 1.9f)
+                        liquidGlassOptics(pill = false, pulse = 0f, blurScale = 1.55f)
                     },
                     highlight = { liquidGlassHighlight(0f) },
                     shadow = { Shadow.Default },
@@ -180,7 +187,7 @@ fun BookPullout(
                     },
                     onDrawSurface = {
                         drawLiquidGlassSheen(
-                            tint = palette.surface.copy(alpha = if (dark) 0.64f else 0.66f),
+                            tint = palette.surface.copy(alpha = if (dark) 0.44f else 0.48f),
                             dark = dark,
                             strength = 0.9f
                         )
@@ -200,9 +207,9 @@ fun BookPullout(
                 .hazeBlur(
                     input = HazeInput.Sources(hazeState),
                     style = HazeBlurStyle {
-                        blurRadius(38.dp)
+                        blurRadius(22.dp)
                         backgroundColor(palette.surface)
-                        alpha(if (dark) 0.82f else 0.84f)
+                        alpha(if (dark) 0.68f else 0.70f)
                     }
                 )
                 .border(0.5.dp, glassBorder, sheetShape)
@@ -276,13 +283,38 @@ fun BookPullout(
                     Column(Modifier.weight(1f)) {
                         val hasProgress = selected.progress > 0.005f
                         val percent = (selected.progress * 100).roundToInt()
-                        Text(
-                            if (hasProgress) "ĐANG ĐỌC · $percent%" else "CHƯA BẮT ĐẦU",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.inkMuted,
-                            letterSpacing = 1.sp,
-                            maxLines = 1
-                        )
+                        val statusEyebrow = when {
+                            selected.status == ReadingStatus.FINISHED -> "ĐÃ ĐỌC XONG"
+                            selected.status == ReadingStatus.WANT_TO_READ -> "MUỐN ĐỌC"
+                            hasProgress -> "ĐANG ĐỌC · $percent%"
+                            selected.status == ReadingStatus.READING -> "ĐANG ĐỌC"
+                            else -> "CHƯA BẮT ĐẦU"
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                statusEyebrow,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.inkMuted,
+                                letterSpacing = 1.sp,
+                                maxLines = 1
+                            )
+                            if (selected.book.format.isNotBlank()) {
+                                Text(
+                                    selected.book.format.uppercase(),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.ink,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(palette.chip)
+                                        .border(0.5.dp, palette.hairline, RoundedCornerShape(5.dp))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(5.dp))
                         Text(
                             selected.book.title,
@@ -328,14 +360,147 @@ fun BookPullout(
                         }
                         Spacer(Modifier.height(5.dp))
                         Text(
-                            "${selected.pages} trang",
+                            statsLine(selected),
                             style = MaterialTheme.typography.labelSmall,
-                            color = palette.inkMuted.copy(alpha = 0.66f)
+                            color = palette.inkMuted.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    "TRẠNG THÁI ĐỌC",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.inkMuted,
+                    letterSpacing = 1.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        ReadingStatus.READING to "Đang đọc",
+                        ReadingStatus.WANT_TO_READ to "Muốn đọc",
+                        ReadingStatus.FINISHED to "Đã đọc xong"
+                    ).forEach { (statusCode, statusLabel) ->
+                        val active = selected.status == statusCode
+                        val pillInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .pressScale(pillInteraction, pressedScale = 0.92f)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) palette.accent else palette.chip)
+                                .border(
+                                    0.5.dp,
+                                    if (active) Color.Transparent else palette.hairline,
+                                    RoundedCornerShape(50)
+                                )
+                                .clickable(interactionSource = pillInteraction, indication = null) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val next = if (active) ReadingStatus.NONE else statusCode
+                                    onSetStatus(selected.book.id, next)
+                                }
+                                .padding(vertical = 8.dp, horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = statusLabel,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) palette.onAccent else palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "BỘ SƯU TẬP",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.inkMuted,
+                    letterSpacing = 1.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    collections.forEach { col ->
+                        val inCol = col.id in selected.collectionIds
+                        val colInteraction = remember { MutableInteractionSource() }
+                        Row(
+                            Modifier
+                                .pressScale(colInteraction, pressedScale = 0.91f)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (inCol) palette.accent else palette.chip)
+                                .border(
+                                    0.5.dp,
+                                    if (inCol) Color.Transparent else palette.hairline,
+                                    RoundedCornerShape(50)
+                                )
+                                .clickable(interactionSource = colInteraction, indication = null) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleCollection(selected.book.id, col.id)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (inCol) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = palette.onAccent,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            Text(
+                                col.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (inCol) palette.onAccent else palette.ink,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    val addInteraction = remember { MutableInteractionSource() }
+                    Row(
+                        Modifier
+                            .pressScale(addInteraction, pressedScale = 0.91f)
+                            .clip(RoundedCornerShape(50))
+                            .background(palette.chip)
+                            .border(0.5.dp, palette.hairline, RoundedCornerShape(50))
+                            .clickable(interactionSource = addInteraction, indication = null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onCreateCollectionClick()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = null,
+                            tint = palette.ink,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "Bộ sưu tập",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.ink,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
                 ReadButton(
                     label = if (selected.progress > 0.005f) "Đọc tiếp" else "Đọc sách",
                     palette = palette,
@@ -419,6 +584,13 @@ fun BookPullout(
 private fun metaLine(book: ShelfBook): String = buildList {
     if (book.genreLabel.isNotBlank()) add(book.genreLabel)
     if (book.book.format.isNotBlank()) add(book.book.format)
+}.joinToString("  ·  ")
+
+private fun statsLine(book: ShelfBook): String = buildList {
+    add("${book.pages} trang")
+    val minutes = (book.totalReadingSeconds / 60L).toInt()
+    if (minutes > 0) add("${minutes}p đã đọc")
+    if (book.annotationCount > 0) add("${book.annotationCount} ghi chú")
 }.joinToString("  ·  ")
 
 @Composable

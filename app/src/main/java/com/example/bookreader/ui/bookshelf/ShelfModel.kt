@@ -4,10 +4,30 @@ import com.example.bookreader.data.BookEntity
 import com.example.bookreader.data.TextNormalizer
 import com.example.bookreader.search.GenreCatalog
 
+object ReadingStatus {
+    const val NONE = "NONE"
+    const val WANT_TO_READ = "WANT_TO_READ"
+    const val READING = "READING"
+    const val FINISHED = "FINISHED"
+
+    fun label(status: String): String = when (status) {
+        READING -> "Đang đọc"
+        WANT_TO_READ -> "Muốn đọc"
+        FINISHED -> "Đã đọc xong"
+        else -> "Chưa phân loại"
+    }
+}
+
+enum class LibrarySortMode(val label: String) {
+    RECENT("Gần đây"),
+    TITLE("Tên sách"),
+    AUTHOR("Tác giả")
+}
+
 /**
  * Một cuốn sách đã chuẩn hoá để render lưới bìa.
  * [spineWidthDp]/[featured]/[colorArgb] được giữ lại cho tương thích dữ liệu cũ,
- * lưới mới chỉ dùng bìa, tiến độ và nhãn thể loại.
+ * lưới mới dùng bìa, tiến độ, trạng thái đọc, bộ sưu tập và nhãn thể loại.
  */
 data class ShelfBook(
     val book: BookEntity,
@@ -17,7 +37,12 @@ data class ShelfBook(
     val progress: Float,
     val featured: Boolean,
     val genreLabel: String,
-    val genreKeyword: String
+    val genreKeyword: String,
+    val status: String = ReadingStatus.NONE,
+    val lastOpenedAt: Long = 0L,
+    val totalReadingSeconds: Long = 0L,
+    val annotationCount: Int = 0,
+    val collectionIds: Set<String> = emptySet()
 )
 
 /** Một nhóm sách theo thể loại. [books] rỗng = thể loại chưa có sách trong máy. */
@@ -51,7 +76,12 @@ object ShelfBooks {
         books: List<BookEntity>,
         pagesFor: (BookEntity) -> Int = { estimatePages(it.fileSize) },
         colorFor: (BookEntity) -> Int = { fallbackColor(it.title) },
-        progressFor: (BookEntity) -> Float = { 0f }
+        progressFor: (BookEntity) -> Float = { 0f },
+        statusFor: (BookEntity) -> String = { ReadingStatus.NONE },
+        lastOpenedFor: (BookEntity) -> Long = { 0L },
+        readingSecondsFor: (BookEntity) -> Long = { 0L },
+        annotationCountFor: (BookEntity) -> Int = { 0 },
+        collectionsFor: (BookEntity) -> Set<String> = { emptySet() }
     ): List<Shelf> {
         val byGenre = LinkedHashMap<String, MutableList<BookEntity>>()
         GenreCatalog.genres.forEach { byGenre[it.keyword] = mutableListOf() }
@@ -78,7 +108,19 @@ object ShelfBooks {
                 Shelf(
                     label = genre.label,
                     keyword = genre.keyword,
-                    books = toShelfBooks(genre.label, genre.keyword, list, pagesFor, colorFor, progressFor)
+                    books = toShelfBooks(
+                        genre.label,
+                        genre.keyword,
+                        list,
+                        pagesFor,
+                        colorFor,
+                        progressFor,
+                        statusFor,
+                        lastOpenedFor,
+                        readingSecondsFor,
+                        annotationCountFor,
+                        collectionsFor
+                    )
                 )
             )
         }
@@ -88,9 +130,17 @@ object ShelfBooks {
                     label = "Sách khác",
                     keyword = "other",
                     books = toShelfBooks(
-                        "Sách khác", "other",
+                        "Sách khác",
+                        "other",
                         unmatched.sortedBy { it.title.lowercase() },
-                        pagesFor, colorFor, progressFor
+                        pagesFor,
+                        colorFor,
+                        progressFor,
+                        statusFor,
+                        lastOpenedFor,
+                        readingSecondsFor,
+                        annotationCountFor,
+                        collectionsFor
                     )
                 )
             )
@@ -104,18 +154,36 @@ object ShelfBooks {
         list: List<BookEntity>,
         pagesFor: (BookEntity) -> Int,
         colorFor: (BookEntity) -> Int,
-        progressFor: (BookEntity) -> Float
+        progressFor: (BookEntity) -> Float,
+        statusFor: (BookEntity) -> String,
+        lastOpenedFor: (BookEntity) -> Long,
+        readingSecondsFor: (BookEntity) -> Long,
+        annotationCountFor: (BookEntity) -> Int,
+        collectionsFor: (BookEntity) -> Set<String>
     ): List<ShelfBook> = list.mapIndexed { index, book ->
         val pages = pagesFor(book)
+        val rawProgress = progressFor(book).coerceIn(0f, 1f)
+        val explicitStatus = statusFor(book)
+        val effectiveStatus = when {
+            explicitStatus != ReadingStatus.NONE -> explicitStatus
+            rawProgress >= 0.995f -> ReadingStatus.FINISHED
+            rawProgress > 0.005f -> ReadingStatus.READING
+            else -> ReadingStatus.NONE
+        }
         ShelfBook(
             book = book,
             pages = pages,
             spineWidthDp = spineWidth(pages),
             colorArgb = colorFor(book),
-            progress = progressFor(book).coerceIn(0f, 1f),
+            progress = rawProgress,
             featured = list.size >= 5 && index % 6 == 2,
             genreLabel = label,
-            genreKeyword = keyword
+            genreKeyword = keyword,
+            status = effectiveStatus,
+            lastOpenedAt = lastOpenedFor(book),
+            totalReadingSeconds = readingSecondsFor(book),
+            annotationCount = annotationCountFor(book),
+            collectionIds = collectionsFor(book)
         )
     }
 
@@ -162,6 +230,31 @@ fun List<Shelf>.booksFor(keyword: String?): List<ShelfBook> {
     return source.sortedBy { it.book.title.lowercase() }.distinctBy { it.book.id }
 }
 
+fun List<Shelf>.filterAndSortBooks(
+    genreKeyword: String?,
+    statusFilter: String?,
+    collectionId: String?,
+    sortMode: LibrarySortMode
+): List<ShelfBook> {
+    val base = booksFor(genreKeyword)
+    val filtered = base.filter { item ->
+        val matchesStatus = statusFilter == null || item.status == statusFilter
+        val matchesCollection = collectionId == null || collectionId in item.collectionIds
+        matchesStatus && matchesCollection
+    }
+    return when (sortMode) {
+        LibrarySortMode.RECENT -> filtered.sortedWith(
+            compareByDescending<ShelfBook> { maxOf(it.lastOpenedAt, it.book.addedAt) }
+                .thenBy { it.book.title.lowercase() }
+        )
+        LibrarySortMode.TITLE -> filtered.sortedBy { it.book.title.lowercase() }
+        LibrarySortMode.AUTHOR -> filtered.sortedWith(
+            compareBy<ShelfBook> { it.book.author.ifBlank { "zzz" }.lowercase() }
+                .thenBy { it.book.title.lowercase() }
+        )
+    }
+}
+
 /** Các thể loại đang có ít nhất một cuốn — dùng cho hàng chip lọc. */
 fun List<Shelf>.nonEmptyGenres(): List<Shelf> =
     filter { it.books.isNotEmpty() }.sortedBy { it.label.lowercase() }
@@ -171,11 +264,22 @@ fun List<Shelf>.allBooks(): List<ShelfBook> =
     flatMap { it.books }.distinctBy { it.book.id }
 
 /**
- * Cuốn đang đọc dở để dựng khối "Đang đọc" ở đầu thư viện.
- * Ưu tiên cuốn được thêm vào thư viện gần nhất trong số các cuốn đã đọc
- * nhưng chưa xong — không cần thêm API mới cho ViewModel.
+ * Cuốn đang đọc dở để dựng khối "Đang đọc" ở đầu thư viện & Trang chủ.
+ * Ưu tiên cuốn có trạng thái READING hoặc mở gần nhất, sau đó tới tiến độ đọc dở.
  */
-fun List<Shelf>.inProgressBook(): ShelfBook? =
+fun List<Shelf>.inProgressBook(): ShelfBook? {
+    val books = allBooks()
+    return books
+        .filter {
+            (it.status == ReadingStatus.READING || (it.progress > 0.005f && it.progress < 0.995f)) &&
+                it.status != ReadingStatus.FINISHED
+        }
+        .maxByOrNull { maxOf(it.lastOpenedAt, it.book.addedAt) }
+        ?: books.filter { it.lastOpenedAt > 0L }.maxByOrNull { it.lastOpenedAt }
+}
+
+/** Danh sách đọc gần đây, sắp xếp theo thời điểm mở hoặc thêm mới nhất. */
+fun List<Shelf>.recentBooks(limit: Int = 10): List<ShelfBook> =
     allBooks()
-        .filter { it.progress > 0.005f && it.progress < 0.995f }
-        .maxByOrNull { it.book.addedAt }
+        .sortedByDescending { maxOf(it.lastOpenedAt, it.book.addedAt) }
+        .take(limit)

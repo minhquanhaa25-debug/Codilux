@@ -177,6 +177,9 @@ class ReaderActivity : FragmentActivity() {
             ReaderRepository.put(bookId, publication)
             repositoryKey = bookId
             ownedPublication = publication
+            withContext(Dispatchers.IO) {
+                runCatching { container.markBookOpened(bookId) }
+            }
             val initialLocator = resolveInitialLocator(bookId, publication)
             supportFragmentManager.commit(allowStateLoss = true) {
                 replace(

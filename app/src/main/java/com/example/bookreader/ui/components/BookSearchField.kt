@@ -54,7 +54,10 @@ import com.example.bookreader.ui.components.drawLiquidGlassSheen
 import com.example.bookreader.ui.components.liquidGlassHighlight
 import com.example.bookreader.ui.components.liquidGlassInnerShadow
 import com.example.bookreader.ui.components.liquidGlassOptics
+import com.example.bookreader.ui.components.liquidGlassRim
+import com.example.bookreader.ui.components.liquidGlassShadow
 import com.example.bookreader.ui.pressScale
+import com.example.bookreader.ui.theme.glassBorderBrush
 import com.example.bookreader.ui.theme.paperPalette
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
@@ -115,25 +118,28 @@ fun BookSearchField(
         label = "searchBorder"
     )
     val borderWidth by animateFloatAsState(
-        targetValue = if (focused) 1.0f else 0.7f,
+        targetValue = if (focused) 1.0f else 0.75f,
         animationSpec = tween(200),
         label = "searchBorderWidth"
     )
 
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(50)
     val bounce = (kotlin.math.abs(focusPulse.value - 1f) * 45f).coerceIn(0f, 1f)
+    val focusGlow = if (focused) maxOf(bounce, 0.25f) else bounce
+    val glassBorderBrush = glassBorderBrush(dark = dark, pulse = focusGlow)
+
     val surfaceModifier = when {
         backdrop != null -> Modifier
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { shape },
                 effects = {
-                    liquidGlassOptics(pill = true, pulse = bounce, blurScale = 1.25f)
+                    liquidGlassOptics(pill = true, pulse = bounce, blurScale = 0.95f)
                 },
                 highlight = {
-                    liquidGlassHighlight(bounce)
+                    liquidGlassHighlight(bounce, dark = dark)
                 },
-                shadow = { Shadow.Default },
+                shadow = { liquidGlassShadow(dark = dark) },
                 innerShadow = { liquidGlassInnerShadow(dark = dark, pulse = bounce) },
                 layerBlock = {
                     if (focusPulse.value != 1f) {
@@ -144,14 +150,14 @@ fun BookSearchField(
                 },
                 onDrawSurface = {
                     drawLiquidGlassSheen(
-                        tint = fill.copy(alpha = if (dark) 0.50f else 0.54f),
+                        tint = fill.copy(alpha = if (dark) 0.28f else 0.34f),
                         dark = dark,
                         pulse = bounce,
-                        strength = 0.9f
+                        strength = 0.78f
                     )
                 }
             )
-            .border(borderWidth.dp, borderColor, shape)
+            .border(borderWidth.dp, glassBorderBrush, shape)
 
         hazeState != null -> Modifier
             .graphicsLayer {
@@ -165,12 +171,21 @@ fun BookSearchField(
             .hazeBlur(
                 input = HazeInput.Sources(hazeState),
                 style = HazeBlurStyle {
-                    blurRadius(32.dp)
+                    blurRadius(16.dp)
                     backgroundColor(fill)
-                    alpha(if (dark) 0.72f else 0.68f)
+                    alpha(if (dark) 0.62f else 0.78f)
                 }
             )
-            .border(borderWidth.dp, borderColor, shape)
+            .liquidGlassRim(
+                shape = shape,
+                dark = dark,
+                cornerRadius = 24.dp,
+                rimWidth = 2.4.dp,
+                pulse = focusGlow,
+                chromatic = 0.32f,
+                contrastRim = if (dark) 0f else 0.72f
+            )
+            .border(borderWidth.dp, glassBorderBrush, shape)
 
         else -> Modifier
             .graphicsLayer {
@@ -180,7 +195,12 @@ fun BookSearchField(
                     transformOrigin = TransformOrigin.Center
                 }
             }
-            .shadow(elevation = 2.dp, shape = shape, clip = false)
+            .shadow(
+                elevation = if (dark) 4.dp else 3.dp,
+                shape = shape,
+                clip = false,
+                spotColor = palette.shadow.copy(alpha = if (dark) 0.30f else 0.12f)
+            )
             .clip(shape)
             .background(fill)
             .border(borderWidth.dp, borderColor, shape)

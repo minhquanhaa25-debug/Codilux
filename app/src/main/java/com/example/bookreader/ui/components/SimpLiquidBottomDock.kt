@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -60,11 +62,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.bookreader.ui.BookCover
+import com.example.bookreader.ui.LiquidGlassDropletPopSpring
+import com.example.bookreader.ui.LiquidGlassDropletSpring
 import com.example.bookreader.ui.LiquidGlassElasticSpring
 import com.example.bookreader.ui.bookshelf.ShelfBook
 import com.example.bookreader.ui.pressScale
 import com.example.bookreader.ui.rememberLiquidGlassSpring
 import com.example.bookreader.ui.theme.PaperPalette
+import com.example.bookreader.ui.theme.glassBorderBrush
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -74,7 +79,6 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.Shadow
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -82,11 +86,14 @@ import dev.chrisbanes.haze.blur.hazeBlur
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 data class BottomDockTab(
     val label: String,
-    val icon: ImageVector
+    val icon: ImageVector,
+    val selectedIcon: ImageVector? = null
 )
 
 /**
@@ -116,15 +123,11 @@ fun FloatingReadingBar(
     val dragPulse = remember { Animatable(0f) }
     val maxDragPx = with(density) { 22.dp.toPx() }
 
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(20.dp)
     val book = shelfBook.book
     val percent = (shelfBook.progress * 100).roundToInt().coerceIn(1, 100)
-    val activePulse = maxOf(springState.pulse, dragPulse.value).coerceIn(0f, 1.25f)
-    val borderColor = if (dark) {
-        Color.White.copy(alpha = (0.20f + 0.14f * activePulse).coerceAtMost(0.48f))
-    } else {
-        Color.White.copy(alpha = (0.82f + 0.16f * activePulse).coerceAtMost(1f))
-    }
+    val borderBrush = remember(dark) { glassBorderBrush(dark = dark, pulse = 0f) }
+    val glassTint = if (dark) Color(0xFF1C1C20) else Color(0xFFFCFBFA)
 
     val surfaceModifier = when {
         backdrop != null -> Modifier
@@ -132,11 +135,18 @@ fun FloatingReadingBar(
                 backdrop = backdrop,
                 shape = { shape },
                 effects = {
-                    liquidGlassOptics(pill = true, pulse = activePulse, blurScale = 1.25f)
+                    val p = maxOf(springState.pulse, dragPulse.value).coerceIn(0f, 1.25f)
+                    liquidGlassOptics(pill = true, pulse = p, blurScale = 1.0f)
                 },
-                highlight = { liquidGlassHighlight(activePulse) },
-                shadow = { Shadow.Default },
-                innerShadow = { liquidGlassInnerShadow(dark = dark, pulse = activePulse) },
+                highlight = {
+                    val p = maxOf(springState.pulse, dragPulse.value).coerceIn(0f, 1.25f)
+                    liquidGlassHighlight(p, dark = dark)
+                },
+                shadow = { liquidGlassShadow(dark = dark) },
+                innerShadow = {
+                    val p = maxOf(springState.pulse, dragPulse.value).coerceIn(0f, 1.25f)
+                    liquidGlassInnerShadow(dark = dark, pulse = p)
+                },
                 layerBlock = {
                     translationX = dragX.value
                     scaleX = springState.scaleX
@@ -144,15 +154,16 @@ fun FloatingReadingBar(
                     transformOrigin = TransformOrigin.Center
                 },
                 onDrawSurface = {
+                    val p = maxOf(springState.pulse, dragPulse.value).coerceIn(0f, 1.25f)
                     drawLiquidGlassSheen(
-                        tint = palette.surface.copy(alpha = if (dark) 0.52f else 0.58f),
+                        tint = glassTint.copy(alpha = if (dark) 0.30f else 0.36f),
                         dark = dark,
-                        pulse = activePulse,
-                        strength = 0.92f
+                        pulse = p,
+                        strength = 0.76f
                     )
                 }
             )
-            .border(0.75.dp, borderColor, shape)
+            .border(0.75.dp, borderBrush, shape)
 
         hazeState != null -> Modifier
             .graphicsLayer {
@@ -165,12 +176,21 @@ fun FloatingReadingBar(
             .hazeBlur(
                 input = HazeInput.Sources(hazeState),
                 style = HazeBlurStyle {
-                    blurRadius(36.dp)
-                    backgroundColor(palette.surface)
-                    alpha(if (dark) 0.78f else 0.80f)
+                    blurRadius(18.dp)
+                    backgroundColor(glassTint)
+                    alpha(if (dark) 0.68f else 0.78f)
                 }
             )
-            .border(0.75.dp, borderColor, shape)
+            .liquidGlassRim(
+                shape = shape,
+                dark = dark,
+                cornerRadius = 20.dp,
+                rimWidth = 2.4.dp,
+                pulse = 0f,
+                chromatic = 0.32f,
+                contrastRim = if (dark) 0f else 0.72f
+            )
+            .border(0.65.dp, borderBrush, shape)
 
         else -> Modifier
             .graphicsLayer {
@@ -180,13 +200,25 @@ fun FloatingReadingBar(
                 transformOrigin = TransformOrigin.Center
             }
             .clip(shape)
-            .background(palette.surface.copy(alpha = if (dark) 0.92f else 0.94f))
-            .border(0.75.dp, palette.hairline, shape)
+            .background(glassTint.copy(alpha = if (dark) 0.92f else 0.95f))
+            .liquidGlassRim(
+                shape = shape,
+                dark = dark,
+                cornerRadius = 20.dp,
+                rimWidth = 2.2.dp,
+                pulse = 0f,
+                chromatic = 0.25f,
+                contrastRim = if (dark) 0f else 0.72f
+            )
+            .border(0.65.dp, if (dark) palette.hairline else Color.Black.copy(alpha = 0.08f), shape)
     }
 
+    val cleanAuthor = book.author.trim().takeIf {
+        it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) && !it.equals("Không rõ", ignoreCase = true)
+    }
     val subtitle = buildString {
-        if (book.author.isNotBlank() && !book.author.equals("Unknown", ignoreCase = true)) {
-            append(book.author.trim())
+        if (cleanAuthor != null) {
+            append(cleanAuthor)
             append(" · ")
         }
         append("Đang đọc ")
@@ -197,7 +229,7 @@ fun FloatingReadingBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(60.dp)
             .then(surfaceModifier)
             .pointerInput(maxDragPx) {
                 var rawX = 0f
@@ -240,9 +272,9 @@ fun FloatingReadingBar(
     ) {
         Box(
             Modifier
-                .width(34.dp)
+                .width(32.dp)
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(7.dp))
+                .clip(RoundedCornerShape(6.dp))
         ) {
             BookCover(
                 imagePath = book.coverPath,
@@ -254,7 +286,7 @@ fun FloatingReadingBar(
             Box(
                 Modifier
                     .matchParentSize()
-                    .border(0.5.dp, palette.ink.copy(alpha = 0.12f), RoundedCornerShape(7.dp))
+                    .border(0.5.dp, palette.ink.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
             )
         }
 
@@ -265,7 +297,7 @@ fun FloatingReadingBar(
         ) {
             Text(
                 text = book.title,
-                fontSize = 14.sp,
+                fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = palette.ink,
                 maxLines = 1,
@@ -291,14 +323,14 @@ fun FloatingReadingBar(
                     Modifier
                         .fillMaxWidth(shelfBook.progress.coerceIn(0.02f, 1f))
                         .fillMaxHeight()
-                        .background(palette.ink.copy(alpha = 0.74f))
+                        .background(palette.brandAccent)
                 )
             }
         }
 
         Box(
             Modifier
-                .size(38.dp)
+                .size(36.dp)
                 .pressScale(playInteraction, pressedScale = 0.86f)
                 .clip(CircleShape)
                 .background(palette.accent)
@@ -317,7 +349,7 @@ fun FloatingReadingBar(
                 Icons.Filled.PlayArrow,
                 contentDescription = "Đọc tiếp",
                 tint = palette.onAccent,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
     }
@@ -363,17 +395,17 @@ fun SimpLiquidBottomBar(
 
         Box(
             Modifier
-                .size(64.dp)
+                .size(62.dp)
                 .paperGlassSurface(
                     backdrop = backdrop,
                     hazeState = hazeState,
                     shape = CircleShape,
                     dark = dark,
-                    pill = false,
-                    tintAlpha = if (dark) 0.48f else 0.54f,
-                    blurScale = 1.2f,
+                    pill = true,
+                    tintAlpha = if (dark) 0.26f else 0.30f,
+                    blurScale = 1.05f,
                     interactionSource = searchInteraction,
-                    pressedScale = 0.86f
+                    pressedScale = 0.88f
                 )
                 .clip(CircleShape)
                 .clickable(
@@ -391,7 +423,7 @@ fun SimpLiquidBottomBar(
                 Icons.Filled.Search,
                 contentDescription = "Khám phá & Tìm kiếm",
                 tint = palette.ink,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(23.dp)
             )
         }
     }
@@ -421,19 +453,23 @@ private fun LiquidDraggableTabPill(
 
     var barWidthPx by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
+    var isSettling by remember { mutableStateOf(false) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
 
     val indicatorFraction = remember { Animatable(selectedIndex.toFloat()) }
     val pressProgress = remember { Animatable(0f) }
     val dragVelocityX = remember { Animatable(0f) }
+    var dragFractionLive by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
+    var dragVelocityLive by remember { mutableFloatStateOf(0f) }
 
     val currentSelected by rememberUpdatedState(selectedIndex)
     val currentOnSelect by rememberUpdatedState(onSelectTab)
 
-    LaunchedEffect(selectedIndex, isDragging) {
-        if (!isDragging) {
+    LaunchedEffect(selectedIndex, isDragging, isSettling) {
+        if (!isDragging && !isSettling) {
             indicatorFraction.animateTo(
                 targetValue = selectedIndex.coerceIn(0, count - 1).toFloat(),
-                animationSpec = spring(dampingRatio = 0.56f, stiffness = 360f)
+                animationSpec = LiquidGlassDropletSpring
             )
         }
     }
@@ -448,36 +484,37 @@ private fun LiquidDraggableTabPill(
         null
     }
 
-    val overshoot = when {
-        indicatorFraction.value < 0f -> indicatorFraction.value
-        indicatorFraction.value > maxIndex -> indicatorFraction.value - maxIndex
-        else -> 0f
+    val borderBrush = remember(dark) { glassBorderBrush(dark = dark, pulse = 0f) }
+    val activeSlotIndex by remember(count) {
+        derivedStateOf {
+            val f = if (isDragging) dragFractionLive else indicatorFraction.value
+            f.roundToInt().coerceIn(0, count - 1)
+        }
     }
-    val pillTranslateX = overshoot * overshootShiftPx
-    val pillScaleX = 1f + abs(overshoot) * 0.06f + pressProgress.value * 0.015f
-    val pillScaleY = 1f - abs(overshoot) * 0.04f
-
-    val borderColor = if (dark) {
-        Color.White.copy(alpha = (0.20f + 0.14f * pressProgress.value).coerceAtMost(0.46f))
-    } else {
-        Color.White.copy(alpha = (0.82f + 0.16f * pressProgress.value).coerceAtMost(1f))
+    val showDroplet by remember {
+        derivedStateOf { barWidthPx > 0f && pressProgress.value > 0.008f }
     }
 
-    // Lưu ý: KHÔNG clip Box ngoài cùng để thấu kính giọt nước có thể phồng vượt ra ngoài mép 64dp.
+    // Lưu ý: KHÔNG clip Box ngoài cùng để thấu kính giọt nước có thể phồng nhẹ ra ngoài mép 62dp.
     Box(
         modifier = modifier
-            .height(64.dp)
+            .height(62.dp)
             .onSizeChanged { barWidthPx = it.width.toFloat() }
             .pointerInput(count, barWidthPx) {
                 if (barWidthPx <= 0f) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    settleJob?.cancel()
+                    settleJob = null
+                    dragFractionLive = indicatorFraction.value
+                    dragVelocityLive = 0f
                     isDragging = true
+                    isSettling = false
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     scope.launch {
                         pressProgress.animateTo(
                             targetValue = 1f,
-                            animationSpec = spring(dampingRatio = 0.52f, stiffness = 460f)
+                            animationSpec = LiquidGlassDropletPopSpring
                         )
                     }
 
@@ -486,77 +523,98 @@ private fun LiquidDraggableTabPill(
                     var prevX = down.position.x
                     var prevTime = down.uptimeMillis
 
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                            ?: event.changes.firstOrNull()
-                            ?: break
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                                ?: event.changes.firstOrNull()
+                                ?: break
 
-                        if (!change.pressed) {
-                            break
-                        }
-
-                        val totalDx = change.position.x - down.position.x
-                        if (!moved && abs(totalDx) > touchSlop) {
-                            moved = true
-                        }
-
-                        if (moved) {
-                            change.consume()
-                            val rawFrac = ((change.position.x - padPx) / slotWidthPx) - 0.5f
-                            val damped = rubberBand(rawFrac, 0f, maxIndex)
-                            val dtMs = (change.uptimeMillis - prevTime).coerceAtLeast(1L).toFloat()
-                            val vel = ((change.position.x - prevX) / dtMs).coerceIn(-2.5f, 2.5f)
-                            val hoveredSlot = rawFrac.roundToInt().coerceIn(0, count - 1)
-                            if (hoveredSlot != lastSlot) {
-                                lastSlot = hoveredSlot
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (!change.pressed) {
+                                break
                             }
-                            scope.launch {
-                                indicatorFraction.snapTo(damped)
-                                dragVelocityX.snapTo(vel)
+
+                            val totalDx = change.position.x - down.position.x
+                            if (!moved && abs(totalDx) > touchSlop) {
+                                moved = true
+                            }
+
+                            if (moved) {
+                                change.consume()
+                                val rawFrac = ((change.position.x - padPx) / slotWidthPx) - 0.5f
+                                val damped = rubberBand(rawFrac, 0f, maxIndex)
+                                val dtMs = (change.uptimeMillis - prevTime).coerceAtLeast(1L).toFloat()
+                                val vel = ((change.position.x - prevX) / dtMs).coerceIn(-2.5f, 2.5f)
+                                val hoveredSlot = rawFrac.roundToInt().coerceIn(0, count - 1)
+                                if (hoveredSlot != lastSlot) {
+                                    lastSlot = hoveredSlot
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                dragFractionLive = damped
+                                dragVelocityLive = vel
+                            }
+
+                            prevX = change.position.x
+                            prevTime = change.uptimeMillis
+                        }
+
+                        val target = if (!moved) {
+                            ((down.position.x - padPx) / slotWidthPx).toInt().coerceIn(0, count - 1)
+                        } else {
+                            (dragFractionLive + dragVelocityLive * 0.14f)
+                                .roundToInt()
+                                .coerceIn(0, count - 1)
+                        }
+
+                        if (target != currentSelected) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        currentOnSelect(target)
+                    } finally {
+                        val snapTarget = currentSelected.coerceIn(0, count - 1)
+                        val endFrac = dragFractionLive
+                        val endVel = dragVelocityLive
+                        isDragging = false
+                        isSettling = true
+                        lateinit var launched: Job
+                        launched = scope.launch {
+                            try {
+                                indicatorFraction.snapTo(endFrac)
+                                dragVelocityX.snapTo(endVel)
+                                coroutineScope {
+                                    launch {
+                                        indicatorFraction.animateTo(
+                                            targetValue = snapTarget.toFloat(),
+                                            animationSpec = LiquidGlassDropletSpring
+                                        )
+                                    }
+                                    launch {
+                                        dragVelocityX.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(dampingRatio = 0.58f, stiffness = 540f)
+                                        )
+                                    }
+                                    launch {
+                                        pressProgress.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(dampingRatio = 0.64f, stiffness = 620f)
+                                        )
+                                    }
+                                }
+                            } finally {
+                                if (settleJob === launched) {
+                                    isSettling = false
+                                }
                             }
                         }
-
-                        prevX = change.position.x
-                        prevTime = change.uptimeMillis
-                    }
-
-                    val target = if (!moved) {
-                        ((down.position.x - padPx) / slotWidthPx).toInt().coerceIn(0, count - 1)
-                    } else {
-                        (indicatorFraction.value + dragVelocityX.value * 0.14f)
-                            .roundToInt()
-                            .coerceIn(0, count - 1)
-                    }
-
-                    currentOnSelect(target)
-                    isDragging = false
-                    scope.launch {
-                        launch {
-                            indicatorFraction.animateTo(
-                                targetValue = target.toFloat(),
-                                animationSpec = spring(dampingRatio = 0.48f, stiffness = 360f)
-                            )
-                        }
-                        launch {
-                            dragVelocityX.animateTo(
-                                targetValue = 0f,
-                                animationSpec = spring(dampingRatio = 0.42f, stiffness = 320f)
-                            )
-                        }
-                        launch {
-                            pressProgress.animateTo(
-                                targetValue = 0f,
-                                animationSpec = spring(dampingRatio = 0.58f, stiffness = 380f)
-                            )
-                        }
+                        settleJob = launched
                     }
                 }
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        // 1. Thân viên thuốc Liquid Glass nền dưới.
+        val dockTint = if (dark) Color(0xFF1C1C20) else Color(0xFFFCFBFA)
+        // 1. Thân viên thuốc Liquid Glass nền dưới kiểu Apple Books (sương mịn + khúc xạ viền chuẩn).
         val pillBaseModifier = when {
             backdrop != null -> Modifier
                 .drawBackdrop(
@@ -564,59 +622,93 @@ private fun LiquidDraggableTabPill(
                     shape = { CircleShape },
                     effects = {
                         vibrancy()
-                        blur(22.dp.toPx())
+                        blur(11.dp.toPx())
                         lens(
-                            refractionHeight = 16.dp.toPx(),
-                            refractionAmount = 36.dp.toPx(),
+                            refractionHeight = 9.dp.toPx(),
+                            refractionAmount = 15.dp.toPx(),
                             depthEffect = true,
                             chromaticAberration = true
                         )
                     },
-                    highlight = { liquidGlassHighlight(pressProgress.value * 0.6f) },
-                    shadow = { Shadow.Default },
-                    innerShadow = { liquidGlassInnerShadow(dark = dark, pulse = pressProgress.value * 0.5f) },
+                    highlight = { liquidGlassHighlight(pressProgress.value * 0.65f, dark = dark) },
+                    shadow = { liquidGlassShadow(dark = dark) },
+                    innerShadow = { liquidGlassInnerShadow(dark = dark, pulse = pressProgress.value * 0.4f) },
                     layerBlock = {
-                        scaleX = pillScaleX
-                        scaleY = pillScaleY
-                        translationX = pillTranslateX
+                        val frac = if (isDragging) dragFractionLive else indicatorFraction.value
+                        val over = when {
+                            frac < 0f -> frac
+                            frac > maxIndex -> frac - maxIndex
+                            else -> 0f
+                        }
+                        scaleX = 1f + abs(over) * 0.06f + pressProgress.value * 0.015f
+                        scaleY = 1f - abs(over) * 0.04f
+                        translationX = over * overshootShiftPx
                     },
                     onDrawSurface = {
                         drawLiquidGlassSheen(
-                            tint = palette.surface.copy(alpha = if (dark) 0.46f else 0.52f),
+                            tint = dockTint.copy(alpha = if (dark) 0.28f else 0.34f),
                             dark = dark,
-                            pulse = pressProgress.value * 0.5f,
-                            strength = 0.88f
+                            pulse = pressProgress.value * 0.55f,
+                            strength = 0.74f
                         )
                     }
                 )
-                .border(0.75.dp, borderColor, CircleShape)
+                .border(0.75.dp, borderBrush, CircleShape)
 
             hazeState != null -> Modifier
                 .graphicsLayer {
-                    scaleX = pillScaleX
-                    scaleY = pillScaleY
-                    translationX = pillTranslateX
+                    val frac = if (isDragging) dragFractionLive else indicatorFraction.value
+                    val over = when {
+                        frac < 0f -> frac
+                        frac > maxIndex -> frac - maxIndex
+                        else -> 0f
+                    }
+                    scaleX = 1f + abs(over) * 0.06f + pressProgress.value * 0.015f
+                    scaleY = 1f - abs(over) * 0.04f
+                    translationX = over * overshootShiftPx
                 }
                 .clip(CircleShape)
                 .hazeBlur(
                     input = HazeInput.Sources(hazeState),
                     style = HazeBlurStyle {
-                        blurRadius(34.dp)
-                        backgroundColor(palette.surface)
-                        alpha(if (dark) 0.76f else 0.78f)
+                        blurRadius(18.dp)
+                        backgroundColor(dockTint)
+                        alpha(if (dark) 0.62f else 0.74f)
                     }
                 )
-                .border(0.75.dp, borderColor, CircleShape)
+                .liquidGlassRim(
+                    shape = CircleShape,
+                    dark = dark,
+                    rimWidth = 2.4.dp,
+                    pulse = 0f,
+                    chromatic = 0.32f,
+                    contrastRim = if (dark) 0f else 0.72f
+                )
+                .border(0.7.dp, borderBrush, CircleShape)
 
             else -> Modifier
                 .graphicsLayer {
-                    scaleX = pillScaleX
-                    scaleY = pillScaleY
-                    translationX = pillTranslateX
+                    val frac = if (isDragging) dragFractionLive else indicatorFraction.value
+                    val over = when {
+                        frac < 0f -> frac
+                        frac > maxIndex -> frac - maxIndex
+                        else -> 0f
+                    }
+                    scaleX = 1f + abs(over) * 0.06f + pressProgress.value * 0.015f
+                    scaleY = 1f - abs(over) * 0.04f
+                    translationX = over * overshootShiftPx
                 }
                 .clip(CircleShape)
-                .background(palette.surface.copy(alpha = if (dark) 0.90f else 0.94f))
-                .border(0.75.dp, palette.hairline, CircleShape)
+                .background(dockTint.copy(alpha = if (dark) 0.92f else 0.95f))
+                .liquidGlassRim(
+                    shape = CircleShape,
+                    dark = dark,
+                    rimWidth = 2.4.dp,
+                    pulse = 0f,
+                    chromatic = 0.25f,
+                    contrastRim = if (dark) 0f else 0.72f
+                )
+                .border(0.7.dp, if (dark) palette.hairline else Color.Black.copy(alpha = 0.08f), CircleShape)
         }
 
         Box(
@@ -625,33 +717,40 @@ private fun LiquidDraggableTabPill(
                 .then(pillBaseModifier)
         )
 
-        // 2. Nền pill mờ nhẹ dưới tab đang chọn khi nghỉ (ẩn dần khi thấu kính nổi lên).
+        // 2. Nền pill nổi tinh khiết dưới tab đang chọn khi nghỉ (zero distortion, không recompose khi trượt).
         if (barWidthPx > 0f) {
-            val restAlpha = (1f - pressProgress.value).coerceIn(0f, 1f)
-            if (restAlpha > 0.01f) {
-                Box(
-                    Modifier
-                        .width(slotWidthDp)
-                        .height(56.dp)
-                        .graphicsLayer {
-                            translationX = padPx + indicatorFraction.value * slotWidthPx + pillTranslateX
-                            alpha = restAlpha
+            Box(
+                Modifier
+                    .width(slotWidthDp)
+                    .height(52.dp)
+                    .graphicsLayer {
+                        val frac = if (isDragging) dragFractionLive else indicatorFraction.value
+                        val over = when {
+                            frac < 0f -> frac
+                            frac > maxIndex -> frac - maxIndex
+                            else -> 0f
                         }
-                        .clip(CircleShape)
-                        .background(
-                            if (dark) Color.White.copy(alpha = 0.14f)
-                            else palette.ink.copy(alpha = 0.075f)
-                        )
-                        .border(
-                            0.5.dp,
-                            if (dark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.75f),
-                            CircleShape
-                        )
-                )
-            }
+                        translationX = padPx + frac * slotWidthPx + over * overshootShiftPx
+                        alpha = (1f - pressProgress.value).coerceIn(0f, 1f)
+                    }
+                    .clip(CircleShape)
+                    .background(
+                        if (dark) {
+                            Color.White.copy(alpha = 0.14f)
+                        } else {
+                            Color.White.copy(alpha = 0.88f)
+                        }
+                    )
+                    .border(
+                        0.5.dp,
+                        if (dark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.06f),
+                        CircleShape
+                    )
+            )
         }
 
-        // 3. Hàng icon + chữ của 2 tab (ghi vào tabsLayerBackdrop để thấu kính khúc xạ trực tiếp).
+        // 3. Hàng icon + chữ của các tab (ghi vào tabsLayerBackdrop để thấu kính giọt nước khúc xạ trực tiếp).
+        val compact3Tab = count >= 3
         Row(
             modifier = Modifier
                 .matchParentSize()
@@ -660,109 +759,122 @@ private fun LiquidDraggableTabPill(
             verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEachIndexed { index, tab ->
-                val focus = (1f - abs(indicatorFraction.value - index)).coerceIn(0f, 1f)
-                val tint = lerp(palette.inkMuted, palette.ink, focus)
+                val isSelectedTab = index == activeSlotIndex
+                val tint = if (isSelectedTab) palette.ink else palette.inkMuted
+                val activeIcon = if (isSelectedTab) (tab.selectedIcon ?: tab.icon) else tab.icon
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .padding(horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = tab.icon,
+                        imageVector = activeIcon,
                         contentDescription = tab.label,
                         tint = tint,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(if (compact3Tab) 21.dp else 22.dp)
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = tab.label,
-                        fontSize = 11.sp,
-                        fontWeight = if (focus > 0.5f) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = if (compact3Tab) 10.5.sp else 11.sp,
+                        fontWeight = if (isSelectedTab) FontWeight.SemiBold else FontWeight.Medium,
                         color = tint,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
 
-        // 4. Thấu kính Liquid Glass nổi lên khi chạm/kéo qua lại (kiểu SimpMusic).
-        if (barWidthPx > 0f) {
-            val pop = pressProgress.value.coerceIn(0f, 1f)
-            val lensAlpha = (pop * 1.4f).coerceIn(0f, 1f)
-            val velStretch = (abs(dragVelocityX.value) * 0.10f).coerceAtMost(0.18f)
-            val lensScaleX = 1f + 0.24f * pop + velStretch
-            val lensScaleY = 1f + 0.30f * pop - velStretch * 0.45f
-
+        // 4. Thấu kính giọt nước Liquid Glass nổi lên khi chạm/kéo (không recompose mỗi frame).
+        if (showDroplet) {
             val lensModifier = when {
                 lensBackdrop != null -> Modifier
                     .drawBackdrop(
                         backdrop = lensBackdrop,
                         shape = { CircleShape },
                         effects = {
+                            val pop = pressProgress.value.coerceIn(0f, 1f)
                             vibrancy()
-                            blur(radius = (3.dp * (1f - 0.55f * pop)).toPx())
+                            blur(radius = 1.6.dp.toPx())
                             lens(
-                                refractionHeight = (12.dp + 14.dp * pop).toPx(),
-                                refractionAmount = (24.dp + 34.dp * pop).toPx(),
+                                refractionHeight = (9.dp + 4.dp * pop).toPx(),
+                                refractionAmount = (16.dp + 10.dp * pop).toPx(),
                                 depthEffect = true,
                                 chromaticAberration = true
                             )
                         },
                         highlight = {
+                            val pop = pressProgress.value.coerceIn(0f, 1f)
                             Highlight.Default.copy(
-                                width = (1.6f + 0.9f * pop).dp,
-                                blurRadius = 4.dp,
-                                alpha = 0.98f
+                                width = (1.3f + 0.5f * pop).dp,
+                                blurRadius = 1.5.dp,
+                                alpha = 0.94f
                             )
                         },
-                        shadow = { Shadow.Default },
-                        innerShadow = { liquidGlassInnerShadow(dark = dark, pulse = pop) },
+                        shadow = { liquidGlassShadow(dark = dark) },
+                        innerShadow = {
+                            val pop = pressProgress.value.coerceIn(0f, 1f)
+                            liquidGlassInnerShadow(dark = dark, pulse = pop * 0.9f)
+                        },
                         layerBlock = {
-                            translationX = padPx + indicatorFraction.value * slotWidthPx + pillTranslateX
-                            scaleX = lensScaleX
-                            scaleY = lensScaleY
-                            alpha = lensAlpha
+                            val pop = pressProgress.value.coerceIn(0f, 1f)
+                            val vel = if (isDragging) dragVelocityLive else dragVelocityX.value
+                            val frac = if (isDragging) dragFractionLive else indicatorFraction.value
+                            val over = when {
+                                frac < 0f -> frac
+                                frac > maxIndex -> frac - maxIndex
+                                else -> 0f
+                            }
+                            val velStretch = (abs(vel) * 0.08f).coerceAtMost(0.12f)
+                            translationX = padPx + frac * slotWidthPx + over * overshootShiftPx
+                            scaleX = 1f + 0.14f * pop + velStretch
+                            scaleY = 1f + 0.16f * pop - velStretch * 0.35f
+                            alpha = (pop * 1.45f).coerceIn(0f, 1f)
                             transformOrigin = TransformOrigin.Center
                         },
                         onDrawSurface = {
+                            val pop = pressProgress.value.coerceIn(0f, 1f)
                             drawLiquidGlassSheen(
-                                tint = if (dark) {
-                                    Color.White.copy(alpha = 0.08f)
-                                } else {
-                                    Color.White.copy(alpha = 0.14f)
-                                },
+                                tint = Color.White.copy(alpha = if (dark) 0.08f else 0.14f),
                                 dark = dark,
                                 pulse = pop,
-                                strength = 0.72f
+                                strength = 0.52f
                             )
                         }
                     )
-                    .border(
-                        0.8.dp,
-                        Color.White.copy(alpha = (0.78f * lensAlpha).coerceIn(0f, 1f)),
-                        CircleShape
-                    )
+                    .border(0.8.dp, borderBrush, CircleShape)
 
                 else -> Modifier
                     .graphicsLayer {
-                        translationX = padPx + indicatorFraction.value * slotWidthPx + pillTranslateX
-                        scaleX = lensScaleX
-                        scaleY = lensScaleY
-                        alpha = lensAlpha
+                        val pop = pressProgress.value.coerceIn(0f, 1f)
+                        val vel = if (isDragging) dragVelocityLive else dragVelocityX.value
+                        val frac = if (isDragging) dragFractionLive else indicatorFraction.value
+                        val over = when {
+                            frac < 0f -> frac
+                            frac > maxIndex -> frac - maxIndex
+                            else -> 0f
+                        }
+                        val velStretch = (abs(vel) * 0.08f).coerceAtMost(0.12f)
+                        translationX = padPx + frac * slotWidthPx + over * overshootShiftPx
+                        scaleX = 1f + 0.14f * pop + velStretch
+                        scaleY = 1f + 0.16f * pop - velStretch * 0.35f
+                        alpha = (pop * 1.45f).coerceIn(0f, 1f)
                         transformOrigin = TransformOrigin.Center
                     }
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = if (dark) 0.14f else 0.28f))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.75f), CircleShape)
+                    .border(0.8.dp, borderBrush, CircleShape)
             }
 
             Box(
                 Modifier
                     .width(slotWidthDp)
-                    .height(58.dp)
+                    .height(56.dp)
                     .then(lensModifier)
             )
         }

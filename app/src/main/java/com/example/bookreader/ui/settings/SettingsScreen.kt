@@ -69,10 +69,12 @@ import com.example.bookreader.sync.LibraryBackup
 import com.example.bookreader.ui.LibraryViewModel
 import com.example.bookreader.ui.components.liquidAurora
 import com.example.bookreader.ui.components.PaperGlassButton
+import com.example.bookreader.ui.components.PaperGlassSlider
 import com.example.bookreader.ui.components.PaperGlassSwitch
 import com.example.bookreader.ui.components.PaperGlassTextField
 import com.example.bookreader.ui.components.PaperHairline
 import com.example.bookreader.ui.components.paperGlassSurface
+import kotlin.math.roundToInt
 import com.example.bookreader.ui.library.ImportBooksSheet
 import com.example.bookreader.ui.library.SyncBooksSheet
 import com.example.bookreader.ui.pressScale
@@ -80,8 +82,6 @@ import com.example.bookreader.ui.theme.PaperPalette
 import com.example.bookreader.ui.theme.paperPalette
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -102,7 +102,7 @@ fun SettingsRoute(
         drawRect(palette.background)
         drawContent()
     }
-    val hazeState = rememberHazeState()
+    val hazeState: dev.chrisbanes.haze.HazeState? = null
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -183,12 +183,35 @@ fun SettingsRoute(
             Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
-                .hazeSource(hazeState)
                 .verticalScroll(rememberScrollState())
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .navigationBarsPadding()
                 .padding(top = 74.dp, start = 22.dp, end = 22.dp, bottom = 36.dp)
         ) {
+            SectionEyebrow("APPLE BOOKS", palette)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Mục tiêu đọc & Trình đọc",
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = FontFamily.Serif,
+                color = palette.ink
+            )
+            Spacer(Modifier.height(10.dp))
+            ReadingGoalSettingsCard(
+                dailyGoalMinutes = libraryState.dailyGoalMinutes,
+                streakModeEnabled = libraryState.streakModeEnabled,
+                autoNight = libraryState.autoNight,
+                dark = darkTheme,
+                palette = palette,
+                onDailyGoalChange = libraryViewModel::setDailyGoalMinutes,
+                onStreakModeChange = libraryViewModel::setStreakModeEnabled,
+                onAutoNightChange = libraryViewModel::setAutoNight
+            )
+
+            Spacer(Modifier.height(24.dp))
+            PaperHairline(darkTheme)
+            Spacer(Modifier.height(22.dp))
+
             SectionEyebrow("AI TÌM SÁCH", palette)
             Spacer(Modifier.height(4.dp))
             Text(
@@ -490,8 +513,8 @@ fun SettingsRoute(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Lưới bìa tối giản · Liquid Glass đàn hồi 120Hz · " +
-                    "hỗ trợ EPUB, PDF, CBZ, FB2, TXT, MOBI/AZW3 (không DRM), DOCX, HTML & Markdown.",
+                "Lưới bìa tối giản · Lật trang 3D · Liquid Glass đàn hồi 120Hz · " +
+                    "hỗ trợ EPUB, PDF, CBZ, FB2, TXT, HTML/XHTML, MD, DOCX, MOBI, PRC & AZW3 (không DRM; CBR chưa hỗ trợ).",
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 color = palette.inkMuted
@@ -620,7 +643,7 @@ private fun SettingsFloatingHeader(
     dark: Boolean,
     palette: PaperPalette,
     backdrop: com.kyant.backdrop.Backdrop,
-    hazeState: dev.chrisbanes.haze.HazeState,
+    hazeState: dev.chrisbanes.haze.HazeState?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -641,7 +664,7 @@ private fun SettingsFloatingHeader(
                     shape = CircleShape,
                     dark = dark,
                     pill = false,
-                    tintAlpha = if (dark) 0.60f else 0.72f,
+                    tintAlpha = if (dark) 0.26f else 0.30f,
                     interactionSource = backInteraction,
                     pressedScale = 0.88f
                 )
@@ -668,7 +691,7 @@ private fun SettingsFloatingHeader(
                     shape = RoundedCornerShape(50),
                     dark = dark,
                     pill = true,
-                    tintAlpha = if (dark) 0.56f else 0.70f
+                    tintAlpha = if (dark) 0.26f else 0.30f
                 )
                 .padding(horizontal = 16.dp, vertical = 9.dp)
         ) {
@@ -1017,4 +1040,153 @@ private fun modelHelp(provider: AiProvider): String = when (provider) {
     AiProvider.OPENAI -> "Gợi ý: gpt-4o-mini (nhanh, rẻ). Có thể sửa."
     AiProvider.GEMINI -> "Gợi ý: gemini-2.5-flash. Có thể sửa."
     AiProvider.CUSTOM -> "Tên model mà endpoint của bạn hỗ trợ."
+}
+
+@Composable
+private fun ReadingGoalSettingsCard(
+    dailyGoalMinutes: Int,
+    streakModeEnabled: Boolean,
+    autoNight: Boolean,
+    dark: Boolean,
+    palette: PaperPalette,
+    onDailyGoalChange: (Int) -> Unit,
+    onStreakModeChange: (Boolean) -> Unit,
+    onAutoNightChange: (Boolean) -> Unit
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface)
+            .border(0.6.dp, palette.hairline, shape)
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Mục tiêu đọc hằng ngày",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.ink
+                )
+                Text(
+                    "Hiển thị vòng tiến độ trên Trang chủ",
+                    fontSize = 12.sp,
+                    color = palette.inkMuted
+                )
+            }
+            Text(
+                "$dailyGoalMinutes phút",
+                fontFamily = FontFamily.Serif,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.ink
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        PaperGlassSlider(
+            value = dailyGoalMinutes.toFloat().coerceIn(5f, 120f),
+            onValueChange = { onDailyGoalChange(it.roundToInt().coerceIn(5, 120)) },
+            valueRange = 5f..120f,
+            dark = dark
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(10, 15, 30, 60).forEach { preset ->
+                val selected = dailyGoalMinutes == preset
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (selected) palette.accent else palette.chip)
+                        .border(
+                            0.5.dp,
+                            if (selected) Color.Transparent else palette.hairline,
+                            RoundedCornerShape(50)
+                        )
+                        .clickable { onDailyGoalChange(preset) }
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "${preset} phút",
+                        fontSize = 11.5.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) palette.onAccent else palette.ink
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        PaperHairline(dark)
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onStreakModeChange(!streakModeEnabled) }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Chế độ Streak đọc sách",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.ink
+                )
+                Text(
+                    "Hiển thị chuỗi ngày liên tiếp & lịch 7 ngày",
+                    fontSize = 12.sp,
+                    color = palette.inkMuted
+                )
+            }
+            PaperGlassSwitch(
+                checked = streakModeEnabled,
+                onCheckedChange = onStreakModeChange,
+                dark = dark
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        PaperHairline(dark)
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onAutoNightChange(!autoNight) }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Tự động theo ban đêm",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.ink
+                )
+                Text(
+                    "Tự ghép nền sáng & tối khi hệ thống bật Dark Mode",
+                    fontSize = 12.sp,
+                    color = palette.inkMuted
+                )
+            }
+            PaperGlassSwitch(
+                checked = autoNight,
+                onCheckedChange = onAutoNightChange,
+                dark = dark
+            )
+        }
+    }
 }

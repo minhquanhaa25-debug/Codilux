@@ -416,10 +416,19 @@ class BookDownloadManager(
                     return@withContext Result.failure(IOException("HTTP ${response.code}: ${response.message}"))
                 }
                 val contentType = response.header("Content-Type")?.lowercase().orEmpty()
-                val isMarkup = contentType.contains("text/html") ||
-                    contentType.contains("application/xhtml+xml") ||
-                    contentType.contains("application/xml")
-                val expectMarkup = expectedFormat == BookFormat.TXT || expectedFormat == BookFormat.HTML
+                val isHtmlPage = contentType.contains("text/html") ||
+                    contentType.contains("application/xhtml+xml")
+                val isXml = contentType.contains("application/xml") ||
+                    contentType.contains("text/xml")
+                val isMarkup = isHtmlPage || isXml
+                val expectMarkup = when (expectedFormat) {
+                    BookFormat.TXT, BookFormat.HTML -> true
+                    BookFormat.FB2 -> isXml || contentType.contains("fictionbook")
+                    BookFormat.MD -> contentType.contains("text/markdown") ||
+                        contentType.contains("text/x-markdown") ||
+                        contentType.contains("text/plain")
+                    else -> false
+                }
                 if (isMarkup && !expectMarkup) {
                     // Standard Ebooks (và vài CDN) trả trang "Your Download Has Started!"
                     // kèm <meta http-equiv="refresh"> trỏ tới URL có download-token.
@@ -551,7 +560,7 @@ class BookDownloadManager(
         val hasUtf16Bom = (header[0] == 0xFF.toByte() && header[1] == 0xFE.toByte()) ||
             (header[0] == 0xFE.toByte() && header[1] == 0xFF.toByte())
 
-        val probeSize = minOf(file.length(), 8192L).toInt()
+        val probeSize = minOf(file.length(), 65536L).toInt()
         val probeBytes = ByteArray(probeSize)
         val probeRead = runCatching {
             file.inputStream().use { it.read(probeBytes) }
@@ -566,14 +575,18 @@ class BookDownloadManager(
                 String(probeBytes, 2, (probeRead - 2).coerceAtLeast(0), Charsets.UTF_16LE)
             header[0] == 0xFE.toByte() && header[1] == 0xFF.toByte() ->
                 String(probeBytes, 2, (probeRead - 2).coerceAtLeast(0), Charsets.UTF_16BE)
+            probeRead >= 3 && probeBytes[0] == 0xEF.toByte() &&
+                probeBytes[1] == 0xBB.toByte() && probeBytes[2] == 0xBF.toByte() ->
+                String(probeBytes, 3, probeRead - 3, Charsets.UTF_8)
             else -> String(probeBytes, 0, probeRead, Charsets.UTF_8)
         }
         if (ext == "fb2" || probe.contains("<FictionBook", ignoreCase = true)) {
             return BookFormat.FB2
         }
-        if (ext == "html" || ext == "htm" ||
+        if (ext == "html" || ext == "htm" || ext == "xhtml" ||
             probe.contains("<html", ignoreCase = true) ||
-            probe.contains("<!doctype html", ignoreCase = true)
+            probe.contains("<!doctype html", ignoreCase = true) ||
+            probe.contains("http://www.w3.org/1999/xhtml", ignoreCase = true)
         ) {
             return BookFormat.HTML
         }

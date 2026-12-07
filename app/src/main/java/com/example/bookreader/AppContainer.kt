@@ -3,10 +3,18 @@ package com.example.bookreader
 import android.content.Context
 import androidx.room.Room
 import com.example.bookreader.ai.AiQueryIntelligence
+import com.example.bookreader.data.AnnotationDao
 import com.example.bookreader.data.AppDatabase
 import com.example.bookreader.data.BookDao
+import com.example.bookreader.data.BookReadingMetaEntity
+import com.example.bookreader.data.CollectionDao
 import com.example.bookreader.data.FullTextIndex
+import com.example.bookreader.data.ReaderPreferencesStore
+import com.example.bookreader.data.ReadingMetaDao
 import com.example.bookreader.data.ReadingProgressStore
+import com.example.bookreader.data.ReadingSessionDao
+import com.example.bookreader.data.ReadingSessionEntity
+import java.time.LocalDate
 import com.example.bookreader.search.SearchManager
 import com.example.bookreader.search.engine.HttpResilienceInterceptor
 import com.example.bookreader.settings.AiSettingsStore
@@ -22,11 +30,21 @@ class AppContainer(context: Context) {
 
     val database: AppDatabase by lazy {
         Room.databaseBuilder(appContext, AppDatabase::class.java, "books.db")
+            .addMigrations(AppDatabase.MIGRATION_1_2)
             .addCallback(AppDatabase.ftsCallback)
             .build()
     }
 
     val bookDao: BookDao get() = database.bookDao()
+    val annotationDao: AnnotationDao get() = database.annotationDao()
+    val collectionDao: CollectionDao get() = database.collectionDao()
+    val readingMetaDao: ReadingMetaDao get() = database.readingMetaDao()
+    val readingSessionDao: ReadingSessionDao get() = database.readingSessionDao()
+
+    fun annotationDao(): AnnotationDao = annotationDao
+    fun collectionDao(): CollectionDao = collectionDao
+    fun readingMetaDao(): ReadingMetaDao = readingMetaDao
+    fun readingSessionDao(): ReadingSessionDao = readingSessionDao
 
     val fullTextIndex: FullTextIndex by lazy { FullTextIndex(database) }
 
@@ -63,6 +81,65 @@ class AppContainer(context: Context) {
 
     val progressStore: ReadingProgressStore by lazy {
         ReadingProgressStore(appContext)
+    }
+
+    val readerPreferencesStore: ReaderPreferencesStore by lazy {
+        ReaderPreferencesStore(appContext)
+    }
+
+    suspend fun markBookOpened(bookId: String) {
+        val now = System.currentTimeMillis()
+        val existing = readingMetaDao.getForBook(bookId)
+        val nextStatus = when (existing?.status) {
+            null, "NONE", "WANT_TO_READ" -> "READING"
+            else -> existing.status
+        }
+        readingMetaDao.upsert(
+            BookReadingMetaEntity(
+                bookId = bookId,
+                status = nextStatus,
+                lastOpenedAt = now,
+                totalReadingSeconds = existing?.totalReadingSeconds ?: 0L
+            )
+        )
+    }
+
+    suspend fun setBookStatus(bookId: String, status: String) {
+        val existing = readingMetaDao.getForBook(bookId)
+        readingMetaDao.upsert(
+            BookReadingMetaEntity(
+                bookId = bookId,
+                status = status,
+                lastOpenedAt = existing?.lastOpenedAt ?: System.currentTimeMillis(),
+                totalReadingSeconds = existing?.totalReadingSeconds ?: 0L
+            )
+        )
+    }
+
+    suspend fun recordReadingSeconds(bookId: String, seconds: Long) {
+        if (seconds <= 0L) return
+        val now = System.currentTimeMillis()
+        val existing = readingMetaDao.getForBook(bookId)
+        val status = when (existing?.status) {
+            null, "NONE", "WANT_TO_READ" -> "READING"
+            else -> existing.status
+        }
+        readingMetaDao.upsert(
+            BookReadingMetaEntity(
+                bookId = bookId,
+                status = status,
+                lastOpenedAt = now,
+                totalReadingSeconds = (existing?.totalReadingSeconds ?: 0L) + seconds
+            )
+        )
+        val dateKey = LocalDate.now().toString()
+        val session = readingSessionDao.getForDate(dateKey)
+        readingSessionDao.upsert(
+            ReadingSessionEntity(
+                dateKey = dateKey,
+                secondsRead = (session?.secondsRead ?: 0L) + seconds
+            )
+        )
     }
 
     val aiSettings: AiSettingsStore by lazy {

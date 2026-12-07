@@ -7,6 +7,7 @@ import com.example.bookreader.data.OnlineSource
 import com.example.bookreader.search.engine.QueryNormalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -45,11 +46,14 @@ class OpenLibraryProvider(
     companion object {
         private const val TAG = "OpenLibraryProvider"
         private const val USER_AGENT = "BookReader/1.0 (Android; open-source-ebook-reader)"
+        private const val MAX_ATTEMPTS = 2
+        private const val RETRY_DELAY_MS = 250L
     }
 
     private val client = okHttpClient.newBuilder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -82,26 +86,39 @@ class OpenLibraryProvider(
             .header("Accept", "application/json")
             .build()
 
-        try {
-            val response = client.fetchText(request)
-            if (!response.isSuccessful) {
-                Log.w(TAG, "Open Library HTTP error: ${response.code}")
+        for (attempt in 0 until MAX_ATTEMPTS) {
+            try {
+                val response = client.fetchText(request)
+                if (!response.isSuccessful) {
+                    if ((response.code in 500..599 || response.code == 429) && attempt < MAX_ATTEMPTS - 1) {
+                        Log.w(TAG, "Open Library HTTP ${response.code} (attempt ${attempt + 1}), retrying")
+                        delay(RETRY_DELAY_MS)
+                        continue
+                    }
+                    Log.w(TAG, "Open Library HTTP error: ${response.code}")
+                    return@withContext emptyList()
+                }
+
+                val parsed = json.decodeFromString<OpenLibrarySearchResponse>(response.body)
+                return@withContext parsed.docs.mapNotNull { doc ->
+                    mapDocToOnlineBookItem(doc)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                if (attempt < MAX_ATTEMPTS - 1) {
+                    Log.w(TAG, "Network error querying Open Library (attempt ${attempt + 1}), retrying: ${e.message}")
+                    delay(RETRY_DELAY_MS)
+                    continue
+                }
+                Log.w(TAG, "Network error querying Open Library: ${e.message}")
+                return@withContext emptyList()
+            } catch (e: Exception) {
+                Log.w(TAG, "Unexpected error parsing Open Library response: ${e.message}", e)
                 return@withContext emptyList()
             }
-
-            val parsed = json.decodeFromString<OpenLibrarySearchResponse>(response.body)
-            parsed.docs.mapNotNull { doc ->
-                mapDocToOnlineBookItem(doc)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: IOException) {
-            Log.w(TAG, "Network error querying Open Library: ${e.message}")
-            emptyList()
-        } catch (e: Exception) {
-            Log.w(TAG, "Unexpected error parsing Open Library response: ${e.message}", e)
-            emptyList()
         }
+        emptyList()
     }
 
     /**

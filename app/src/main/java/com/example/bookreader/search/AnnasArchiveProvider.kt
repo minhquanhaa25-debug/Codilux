@@ -80,7 +80,12 @@ class AnnasArchiveProvider(
         return lower.contains("ddos-guard") ||
             lower.contains("checking your browser before accessing") ||
             lower.contains("cf-turnstile") ||
-            lower.contains("this domain is parked")
+            lower.contains("just a moment") ||
+            lower.contains("verify you are human") ||
+            lower.contains("enable javascript and cookies") ||
+            lower.contains("this domain is parked") ||
+            lower.contains("<title>redirecting...</title>") ||
+            (lower.contains("id=\"loading\"") && !lower.contains("/md5/"))
     }
 
     internal fun parseSearchHtml(html: String, baseUrl: String): List<OnlineBookItem> {
@@ -175,7 +180,12 @@ class AnnasArchiveProvider(
     companion object {
         private const val TAG = "AnnasArchiveProvider"
         private const val MAX_RESULTS = 15
-        private val DEFAULT_MIRRORS = listOf("annas-archive.gl", "annas-archive.pk", "annas-archive.gd")
+        private val DEFAULT_MIRRORS = listOf(
+            "annas-archive.li",
+            "annas-archive.gl",
+            "annas-archive.pk",
+            "annas-archive.gd"
+        )
         private val MD5_REGEX = Regex("/md5/([a-f0-9]{32})", RegexOption.IGNORE_CASE)
         private const val BROWSER_UA =
             "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Mobile Safari/537.36"

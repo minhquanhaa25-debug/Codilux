@@ -22,13 +22,18 @@ internal data class SearchQueryPlan(
     val genreKeyword: String?,
     val isGenre: Boolean,
     val languageHint: String?,
-    val isbn: String? = null
+    val isbn: String? = null,
+    val isAcademic: Boolean = false
 ) {
     fun probesFor(provider: BookSearchProvider): List<String> {
         // ISBN is only meaningful for catalogues that index it; other providers
         // would waste a request and return unrelated titles.
         isbn?.let { value ->
             return if (provider.source in ISBN_SOURCES) listOf(value) else emptyList()
+        }
+
+        if (provider.source in ACADEMIC_ONLY_SOURCES && !isAcademic) {
+            return emptyList()
         }
 
         val englishOnlySource = provider.source == OnlineSource.STANDARD_EBOOKS ||
@@ -121,6 +126,11 @@ internal data class SearchQueryPlan(
             OnlineSource.INTERNET_ARCHIVE,
             OnlineSource.GOOGLE_BOOKS
         )
+        val ACADEMIC_ONLY_SOURCES = setOf(
+            OnlineSource.WIKIBOOKS,
+            OnlineSource.NCBI_BOOKSHELF,
+            OnlineSource.OPEN_TEXTBOOK_LIBRARY
+        )
     }
 }
 
@@ -134,6 +144,40 @@ private fun unaccentedIfNeeded(original: String, plain: String): String =
 internal object SearchQueryPlanner {
 
     private val WHITESPACE = Regex("\\s+")
+    private val ACADEMIC_GENRES = setOf(
+        "science", "economics", "psychology", "technology",
+        "computer science", "medicine", "philosophy", "history"
+    )
+    private val ACADEMIC_TOKENS = setOf(
+        "anatomy", "biology", "chemistry", "physics", "calculus", "algebra", "statistics",
+        "algorithm", "algorithms", "programming", "python", "java", "kotlin", "javascript",
+        "rust", "cpp", "sql", "linux", "microbiology", "biochemistry", "pharmacology",
+        "pathology", "neuroscience", "genetics", "immunology", "physiology", "cardiology",
+        "oncology", "medicine", "medical", "clinical", "nursing", "epidemiology",
+        "textbook", "textbooks", "handbook", "encyclopedia", "syllabus", "macroeconomics",
+        "microeconomics", "econometrics", "sociology", "linguistics", "thermodynamics",
+        "electromagnetism", "mechanics", "optics", "astronomy", "geology", "ecology",
+        "botany", "zoology", "engineering", "electronics", "cryptography", "compiler",
+        "compilers", "database", "databases", "networking", "biostatistics", "histology",
+        "embryology", "toxicology", "psychiatry", "pediatrics", "surgery", "dermatology",
+        "ophthalmology", "radiology"
+    )
+    private val ACADEMIC_PHRASES = listOf(
+        "giao trinh", "sach giao khoa", "bai giang", "giai phau", "sinh ly", "hoa sinh",
+        "vi sinh", "duoc ly", "benh hoc", "y khoa", "y hoc", "dieu duong", "giai tich",
+        "dai so", "xac suat", "thong ke", "vat ly", "hoa hoc", "sinh hoc", "lap trinh",
+        "cau truc du lieu", "thuat toan", "he dieu hanh", "co so du lieu", "mang may tinh",
+        "tri tue nhan tao", "hoc may", "kinh te vi mo", "kinh te luong", "ke toan",
+        "tai chinh", "tam ly hoc", "triet hoc", "xa hoi hoc", "ngon ngu hoc",
+        "khoa hoc may tinh", "khoa hoc du lieu", "ky thuat", "co hoc", "nhiet dong luc",
+        "dien tu", "computer science", "data structure", "data structures",
+        "machine learning", "deep learning", "artificial intelligence",
+        "operating system", "operating systems", "linear algebra", "discrete math",
+        "discrete mathematics", "organic chemistry", "inorganic chemistry",
+        "quantum mechanics", "molecular biology", "cell biology", "human anatomy",
+        "internal medicine", "public health", "mental health", "software engineering",
+        "system design", "open textbook", "study guide"
+    )
 
     fun plan(query: String): SearchQueryPlan {
         val raw = query.trim().replace(WHITESPACE, " ")
@@ -159,6 +203,11 @@ internal object SearchQueryPlanner {
             tokensList.isNotEmpty() &&
             tokensList.all { it in genreWords || it in nonGenreModifiers }
         val isGenre = genreKeyword != null && (exactGenre != null || preparedTokens <= 2 || onlyGenreModifiers)
+        val cleanPrepared = SearchRelevance.clean(prepared)
+        val paddedPrepared = " $cleanPrepared "
+        val isAcademic = genreKeyword in ACADEMIC_GENRES ||
+            tokensList.any { it in ACADEMIC_TOKENS } ||
+            ACADEMIC_PHRASES.any { paddedPrepared.contains(" $it ") }
 
         return SearchQueryPlan(
             raw = raw,
@@ -169,7 +218,8 @@ internal object SearchQueryPlanner {
             genreKeyword = genreKeyword,
             isGenre = isGenre,
             languageHint = SearchRelevance.detectQueryLanguage(raw),
-            isbn = isbn
+            isbn = isbn,
+            isAcademic = isAcademic
         )
     }
 }

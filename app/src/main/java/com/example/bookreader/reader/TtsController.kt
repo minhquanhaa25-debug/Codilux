@@ -2,11 +2,14 @@ package com.example.bookreader.reader
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.media.PlaybackParams
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,8 +22,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlin.math.min
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 
 enum class TtsStatus { IDLE, PREPARING, PLAYING, PAUSED }
 
@@ -33,13 +43,13 @@ data class TtsState(
 )
 
 /**
- * "Sách nói" chạy hoàn toàn offline bằng [PiperVoice].
- *
- * Mỗi chương được cắt thành câu ≤ 220 ký tự; một coroutine tổng hợp câu kế
- * tiếp trong lúc câu hiện tại đang phát (Channel đệm 2) nên gần như không có
- * khoảng lặng giữa câu. Đổi giọng/tốc độ có hiệu lực từ câu kế tiếp mà không
- * phải nghe lại từ đầu chương. Pause/resume dùng AudioTrack, stop huỷ job và
- * xả buffer.
+ * Bộ "Sách nói" tự nhiên, mượt mà, dễ nghe cho Android:
+ * - **Chính (Online)**: truyền luồng giọng đọc Neural (`translate.googleapis.com`
+ *   MP3) qua `OkHttpClient`, đệm trước 2 câu kế tiếp bằng `Channel(2)` nên đọc
+ *   liên mạch không có khoảng ngắt giữa câu; phát bằng `MediaPlayer` + `PlaybackParams`
+ *   giữ nguyên cao độ tự nhiên ở mọi tốc độ 0.5×–2.0×.
+ * - **Dự phòng (Offline)**: tự động dùng Google / hệ thống `TextToSpeech` chất lượng cao
+ *   cài trên thiết bị nếu đang mất kết nối mạng.
  */
 class TtsController(
     private val context: Context,
@@ -53,25 +63,23 @@ class TtsController(
     var onChapterFinished: (() -> Unit)? = null
     var onError: ((String) -> Unit)? = null
 
-    private val voice = PiperVoice(context)
-    private val prefs = context.applicationContext
-        .getSharedPreferences("tts", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("tts", Context.MODE_PRIVATE)
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
 
     private var job: Job? = null
-    private val trackLock = Any()
-    @Volatile
-    private var track: AudioTrack? = null
-    private var sampleRate = SAMPLE_RATE
+    private val playerLock = Any()
+    @Volatile private var mediaPlayer: MediaPlayer? = null
+    @Volatile private var systemTts: TextToSpeech? = null
+    @Volatile private var usingSystemTts = false
 
     @Volatile private var paused = false
-
-    /** Câu đang phát; đổi giọng/tốc độ sẽ đọc lại từ đúng câu này. */
     @Volatile private var playedChunk = 0
-
-    /** Tăng mỗi lần phát lại; vòng ghi âm thanh cũ thấy số khác thì dừng ngay. */
     @Volatile private var generation = 0
 
-    /** Chương đang đọc, giữ lại để đổi giọng giữa chừng vẫn đọc tiếp được. */
     private var activeChunks: List<String> = emptyList()
     private var activeText: String = ""
     private var activeChapter: String = ""
@@ -80,7 +88,6 @@ class TtsController(
         val lang = VoiceLang.fromKey(prefs.getString(KEY_LANG, null))
         val speed = prefs.getFloat(KEY_SPEED, 1f).coerceIn(MIN_SPEED, MAX_SPEED)
         _state.value = _state.value.copy(lang = lang, speed = speed)
-        voice.warmUp(scope, lang)
     }
 
     fun play(text: String, chapter: String) {
@@ -96,11 +103,10 @@ class TtsController(
         startFrom(0)
     }
 
-    /** Bắt đầu lại từ câu [startIndex]; dùng chung cho play và đổi giọng/tốc độ. */
     private fun startFrom(startIndex: Int) {
         stopPlayback()
         paused = false
-        sampleRate = SAMPLE_RATE
+        usingSystemTts = false
         playedChunk = startIndex
         val gen = generation
         _state.update {
@@ -111,7 +117,7 @@ class TtsController(
             )
         }
         job = scope.launch(Dispatchers.Default) {
-            speakChapter(activeChunks, activeChapter, startIndex, gen)
+            speakChapter(activeChunks, startIndex, gen)
         }
     }
 
@@ -119,15 +125,34 @@ class TtsController(
         val status = _state.value.status
         if (status != TtsStatus.PLAYING && status != TtsStatus.PREPARING) return
         paused = true
-        synchronized(trackLock) { runCatching { track?.pause() } }
+        synchronized(playerLock) {
+            runCatching {
+                val mp = mediaPlayer
+                if (mp != null && mp.isPlaying) mp.pause()
+            }
+        }
+        if (usingSystemTts) {
+            runCatching { systemTts?.stop() }
+        }
         _state.update { it.copy(status = TtsStatus.PAUSED) }
     }
 
     fun resume() {
         if (_state.value.status != TtsStatus.PAUSED) return
         paused = false
-        synchronized(trackLock) { runCatching { track?.play() } }
-        applyPlaybackSpeed()
+        if (usingSystemTts) {
+            startFrom(playedChunk)
+            return
+        }
+        synchronized(playerLock) {
+            runCatching {
+                val mp = mediaPlayer
+                if (mp != null && !mp.isPlaying) {
+                    applyPlaybackSpeed(mp)
+                    mp.start()
+                }
+            }
+        }
         _state.update { it.copy(status = TtsStatus.PLAYING) }
     }
 
@@ -137,53 +162,36 @@ class TtsController(
         _state.update { it.copy(status = TtsStatus.IDLE, progress = 0f) }
     }
 
-    /**
-     * Tốc độ 0.5×–2×. Áp thẳng vào AudioTrack đang phát nên nghe khác ngay,
-     * không phải tổng hợp lại câu và không bị lặp lại từ đầu câu.
-     */
     fun setSpeed(value: Float) {
         val next = value.coerceIn(MIN_SPEED, MAX_SPEED)
         if (next == _state.value.speed) return
         _state.update { it.copy(speed = next) }
         prefs.edit().putFloat(KEY_SPEED, next).apply()
-        // Chỉ khởi động lại khi track đang thực sự chạy mà thiết bị từ chối setPlaybackParams;
-        // khi PREPARING/PAUSED thì speed mới sẽ tự áp vào AudioTrack lúc bắt đầu phát.
-        if (_state.value.status == TtsStatus.PLAYING && !applyPlaybackSpeed()) {
-            restartAtCurrentChunk()
+        if (usingSystemTts) {
+            runCatching { systemTts?.setSpeechRate(next) }
+        } else if (_state.value.status == TtsStatus.PLAYING) {
+            val applied = synchronized(playerLock) { mediaPlayer?.let(::applyPlaybackSpeed) == true }
+            if (!applied) restartAtCurrentChunk()
         }
         Log.i("BRTTS", "speed ${next}x")
     }
 
-    /** Đổi tốc độ ngay trên track hiện tại; giữ nguyên cao độ giọng đọc. */
-    private fun applyPlaybackSpeed(): Boolean {
-        val output = track ?: return false
-        // Chỉ chỉnh khi track đang chạy: setPlaybackParams trên track đang tạm
-        // dừng có thể tự động phát lại ngoài ý muốn.
-        if (output.playState != AudioTrack.PLAYSTATE_PLAYING) return false
+    private fun applyPlaybackSpeed(mp: MediaPlayer): Boolean {
         val speed = _state.value.speed
         return runCatching {
-            output.playbackParams = PlaybackParams()
+            mp.playbackParams = PlaybackParams()
                 .setSpeed(speed)
                 .setPitch(1f)
-        }.onSuccess {
-            Log.i("BRTTS", "track speed ${output.playbackParams.speed}x")
-        }.onFailure {
-            Log.w("BRTTS", "speed failed: ${it.message}")
         }.isSuccess
     }
 
-    /** Đổi giọng Việt ⇄ Anh và đọc tiếp từ đúng câu đang nghe. */
     fun setLang(lang: VoiceLang) {
         Log.i("BRTTS", "setLang $lang status=${_state.value.status}")
         if (_state.value.lang == lang) return
         val restart = isAudible()
         _state.value = _state.value.copy(lang = lang)
         prefs.edit().putString(KEY_LANG, lang.key).apply()
-        if (restart) {
-            restartAtCurrentChunk()
-        } else {
-            scope.launch(Dispatchers.Default) { runCatching { voice.ensureReady(lang) } }
-        }
+        if (restart) restartAtCurrentChunk()
     }
 
     private fun isAudible(): Boolean {
@@ -197,7 +205,6 @@ class TtsController(
         if (activeChunks.isEmpty()) return
         val index = playedChunk.coerceIn(0, activeChunks.lastIndex)
         val wasPaused = _state.value.status == TtsStatus.PAUSED
-        Log.i("BRTTS", "restart at chunk $index (${_state.value.lang.key} ${_state.value.speed}x)")
         startFrom(index)
         if (wasPaused) {
             paused = true
@@ -205,12 +212,10 @@ class TtsController(
         }
     }
 
-    /** Giải phóng engine sau khi rời màn đọc; dùng scope độc lập để không bị cancel bởi onDestroyView. */
     fun shutdown() {
         stop()
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            runCatching { voice.release() }
-        }
+        runCatching { systemTts?.shutdown() }
+        systemTts = null
     }
 
     private fun stopPlayback() {
@@ -218,61 +223,46 @@ class TtsController(
         generation++
         job?.cancel()
         job = null
-        releaseTrack()
+        releaseMediaPlayer()
+        runCatching { systemTts?.stop() }
+        cleanTempCache()
     }
 
-    private suspend fun speakChapter(
-        chunks: List<String>,
-        chapter: String,
-        startIndex: Int,
-        gen: Int
-    ) {
+    private suspend fun speakChapter(chunks: List<String>, startIndex: Int, gen: Int) {
         val lang = _state.value.lang
-        try {
-            voice.ensureReady(lang)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w("BRTTS", "engine load failed: ${e.message}")
-            fail("Không nạp được giọng đọc.")
+        val firstFile = runCatching { downloadNeuralChunk(lang, chunks[startIndex], gen, startIndex) }
+
+        if (firstFile.isFailure) {
+            Log.w("BRTTS", "Neural TTS online failed, using Android TextToSpeech fallback: ${firstFile.exceptionOrNull()?.message}")
+            speakWithSystemTtsFallback(chunks, startIndex, gen, lang)
             return
         }
-        sampleRate = voice.sampleRate(lang).takeIf { it > 0 } ?: SAMPLE_RATE
 
-        val queue = Channel<Pair<Int, FloatArray>>(capacity = 2)
-        val producer = scope.launch(Dispatchers.Default) {
+        val queue = Channel<Pair<Int, File>>(capacity = 2)
+        val producer = scope.launch(Dispatchers.IO) {
             try {
-                for (index in startIndex until chunks.size) {
-                    if (!isActive) break
-                    // Luôn tổng hợp ở tốc độ tự nhiên; tốc độ đọc do AudioTrack
-                    // điều chỉnh để đổi tốc độ là nghe thấy ngay.
-                    val samples = voice.synthesize(
-                        _state.value.lang,
-                        chunks[index],
-                        1f
-                    )
-                    queue.send(index to samples)
+                queue.send(startIndex to firstFile.getOrThrow())
+                for (i in (startIndex + 1) until chunks.size) {
+                    if (!isActive || gen != generation) break
+                    val file = downloadNeuralChunk(lang, chunks[i], gen, i)
+                    queue.send(i to file)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("BRTTS", "synthesis failed: ${e.message}")
-                fail("Giọng đọc gặp lỗi khi tổng hợp âm thanh.")
+                Log.w("BRTTS", "neural tts download error: ${e.message}")
             } finally {
                 queue.close()
             }
         }
 
         var played = 0
-        var synthesisFailed = false
         try {
-            if (gen == generation) {
-                _state.update {
-                    it.copy(status = if (paused) TtsStatus.PAUSED else TtsStatus.PLAYING)
+            for ((index, mp3File) in queue) {
+                if (gen != generation || !scope.isActive) {
+                    mp3File.delete()
+                    break
                 }
-            }
-            for ((index, samples) in queue) {
-                if (gen != generation || !scope.isActive) break
                 playedChunk = index
                 _state.update {
                     it.copy(
@@ -280,92 +270,182 @@ class TtsController(
                         progress = index.toFloat() / chunks.size
                     )
                 }
-                playSamples(samples, gen)
+                playAudioFile(mp3File, gen)
+                mp3File.delete()
                 played++
             }
-            if (played > 0 && gen == generation && !synthesisFailed) {
-                if (startIndex + played >= chunks.size) {
-                    _state.update { it.copy(progress = 1f) }
-                    onChapterFinished?.invoke()
-                }
+            if (played > 0 && gen == generation && startIndex + played >= chunks.size) {
+                _state.update { it.copy(progress = 1f) }
+                withContext(Dispatchers.Main) { onChapterFinished?.invoke() }
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: Exception) {
+            Log.w("BRTTS", "playback failed: ${e.message}")
+            fail("Lỗi phát âm thanh.")
         } finally {
             producer.cancel()
-            if (gen == generation) releaseTrack()
+            if (gen == generation) releaseMediaPlayer()
         }
     }
 
-    /** Ghi dữ liệu float vào AudioTrack theo kiểu non-blocking để pause/stop phản hồi nhanh. */
-    private suspend fun playSamples(samples: FloatArray, gen: Int) {
-        val output = ensureTrack()
-        synchronized(trackLock) {
-            if (gen != generation) return
-            if (output.playState != AudioTrack.PLAYSTATE_PLAYING && !paused) output.play()
-        }
-        applyPlaybackSpeed()
-        var offset = 0
-        while (offset < samples.size && gen == generation) {
-            if (paused) {
-                delay(40)
-                continue
+    private suspend fun downloadNeuralChunk(lang: VoiceLang, text: String, gen: Int, idx: Int): File =
+        withContext(Dispatchers.IO) {
+            val encoded = URLEncoder.encode(text, "UTF-8")
+            val url = "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${lang.key}&q=$encoded"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
+                .build()
+            val bytes = http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("Neural TTS HTTP ${resp.code}")
+                resp.body.bytes()
             }
-            val n = runCatching {
-                output.write(
-                    samples,
-                    offset,
-                    min(WRITE_BLOCK, samples.size - offset),
-                    AudioTrack.WRITE_NON_BLOCKING
-                )
-            }.getOrDefault(-1)
-            when {
-                n > 0 -> offset += n
-                n < 0 -> {
-                    Log.w("BRTTS", "AudioTrack write error=$n")
-                    break
-                }
-                else -> delay(12)
-            }
+            if (bytes.size < 128) error("Empty audio payload")
+            val out = File(appContext.cacheDir, "tts_${gen}_${idx}.mp3")
+            out.writeBytes(bytes)
+            out
         }
-    }
 
-    private fun ensureTrack(): AudioTrack = synchronized(trackLock) {
-        track?.let { return it }
-        val minBytes = AudioTrack.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_FLOAT
-        ).coerceAtLeast(4096)
-        val created = AudioTrack.Builder()
-            .setAudioAttributes(
+    private suspend fun playAudioFile(file: File, gen: Int) {
+        while (paused && gen == generation) {
+            delay(40)
+        }
+        if (gen != generation) return
+
+        val done = CompletableDeferred<Unit>()
+        val mp = MediaPlayer().apply {
+            setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(minBytes * 2)
-            .build()
-        track = created
-        applyPlaybackSpeed()
-        return created
+            setDataSource(file.absolutePath)
+            prepare()
+            setOnCompletionListener { done.complete(Unit) }
+            setOnErrorListener { _, what, extra ->
+                Log.w("BRTTS", "MediaPlayer error what=$what extra=$extra")
+                done.complete(Unit)
+                true
+            }
+            applyPlaybackSpeed(this)
+        }
+        synchronized(playerLock) {
+            releaseMediaPlayerLocked()
+            if (gen != generation) {
+                runCatching { mp.release() }
+                return
+            }
+            mediaPlayer = mp
+            if (!paused) mp.start()
+        }
+
+        try {
+            while (!done.isCompleted && gen == generation) {
+                delay(40)
+            }
+        } finally {
+            synchronized(playerLock) {
+                if (mediaPlayer === mp) {
+                    releaseMediaPlayerLocked()
+                } else {
+                    runCatching { mp.release() }
+                }
+            }
+        }
     }
 
-    private fun releaseTrack() = synchronized(trackLock) {
-        track?.let { output ->
-            runCatching { output.pause() }
-            runCatching { output.flush() }
-            runCatching { output.release() }
+    private suspend fun speakWithSystemTtsFallback(
+        chunks: List<String>,
+        startIndex: Int,
+        gen: Int,
+        lang: VoiceLang
+    ) {
+        val tts = ensureSystemTts()
+        if (tts == null) {
+            fail("Không thể kết nối giọng đọc mạng và máy chưa có TTS offline.")
+            return
         }
-        track = null
+        usingSystemTts = true
+        val locale = if (lang == VoiceLang.VI) Locale("vi", "VN") else Locale.US
+        withContext(Dispatchers.Main) {
+            tts.language = locale
+            val bestVoice = runCatching {
+                tts.voices
+                    ?.filter { it.locale.language.equals(locale.language, ignoreCase = true) }
+                    ?.maxByOrNull { v ->
+                        (if (v.quality >= 400) 20 else 0) + (if (!v.isNetworkConnectionRequired) 5 else 0)
+                    }
+            }.getOrNull()
+            if (bestVoice != null) runCatching { tts.voice = bestVoice }
+            tts.setSpeechRate(_state.value.speed)
+        }
+
+        for (index in startIndex until chunks.size) {
+            if (gen != generation || !scope.isActive) break
+            while (paused && gen == generation) delay(60)
+            if (gen != generation) break
+            playedChunk = index
+            _state.update {
+                it.copy(
+                    status = TtsStatus.PLAYING,
+                    progress = index.toFloat() / chunks.size
+                )
+            }
+            val utteranceId = "tts_${gen}_$index"
+            val done = CompletableDeferred<Unit>()
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) {
+                    if (id == utteranceId) done.complete(Unit)
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) {
+                    if (id == utteranceId) done.complete(Unit)
+                }
+            })
+            val bundle = Bundle()
+            tts.speak(chunks[index], TextToSpeech.QUEUE_FLUSH, bundle, utteranceId)
+            while (!done.isCompleted && gen == generation) delay(40)
+        }
+        if (gen == generation && !paused && playedChunk >= chunks.lastIndex) {
+            _state.update { it.copy(progress = 1f) }
+            withContext(Dispatchers.Main) { onChapterFinished?.invoke() }
+        }
+    }
+
+    private suspend fun ensureSystemTts(): TextToSpeech? = withContext(Dispatchers.Main) {
+        systemTts?.let { return@withContext it }
+        suspendCancellableCoroutine<TextToSpeech?> { cont ->
+            var ref: TextToSpeech? = null
+            ref = TextToSpeech(appContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    systemTts = ref
+                    if (cont.isActive) cont.resume(ref)
+                } else {
+                    runCatching { ref?.shutdown() }
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+        }
+    }
+
+    private fun releaseMediaPlayer() = synchronized(playerLock) { releaseMediaPlayerLocked() }
+
+    private fun releaseMediaPlayerLocked() {
+        mediaPlayer?.let { mp ->
+            runCatching { if (mp.isPlaying) mp.stop() }
+            runCatching { mp.release() }
+        }
+        mediaPlayer = null
+    }
+
+    private fun cleanTempCache() {
+        runCatching {
+            appContext.cacheDir.listFiles { _, name -> name.startsWith("tts_") && name.endsWith(".mp3") }
+                ?.forEach { it.delete() }
+        }
     }
 
     private suspend fun fail(message: String) {
@@ -380,44 +460,44 @@ class TtsController(
         .replace(Regex("\\s+"), " ")
         .trim()
 
-    /**
-     * Cắt theo câu, gộp các câu ngắn tới [MAX_CHUNK] ký tự. Model đọc tự nhiên
-     * hơn khi mỗi lần chỉ nhận 1–3 câu; câu quá dài bị cắt cứng và thêm dấu chấm
-     * để không ngắt giữa từ.
-     */
     private fun chunk(text: String): List<String> {
         if (text.isBlank()) return emptyList()
-        val sentences = text.split(Regex("(?<=[.!?…;:])\\s+"))
+        val sentences = text.split(Regex("(?<=[.!?…,:;\\n])\\s+"))
         val out = mutableListOf<String>()
         val builder = StringBuilder()
         for (sentence in sentences) {
-            if (sentence.length > MAX_CHUNK) {
+            val part = sentence.trim()
+            if (part.isEmpty()) continue
+            if (part.length > MAX_CHUNK) {
                 if (builder.isNotEmpty()) {
                     out += builder.toString()
                     builder.clear()
                 }
-                sentence.chunked(MAX_CHUNK).forEach { piece ->
-                    out += piece.trim().let {
-                        if (it.lastOrNull()?.isLetterOrDigit() == true) "$it." else it
+                var idx = 0
+                while (idx < part.length) {
+                    var end = (idx + MAX_CHUNK).coerceAtMost(part.length)
+                    if (end < part.length) {
+                        val sp = part.lastIndexOf(' ', end)
+                        if (sp > idx + MAX_CHUNK / 2) end = sp
                     }
+                    out += part.substring(idx, end).trim()
+                    idx = if (end < part.length && part[end] == ' ') end + 1 else end
                 }
                 continue
             }
-            if (builder.length + sentence.length + 1 > MAX_CHUNK && builder.isNotEmpty()) {
+            if (builder.length + part.length + 1 > MAX_CHUNK && builder.isNotEmpty()) {
                 out += builder.toString()
                 builder.clear()
             }
             if (builder.isNotEmpty()) builder.append(' ')
-            builder.append(sentence)
+            builder.append(part)
         }
         if (builder.isNotEmpty()) out += builder.toString()
         return out.filter { it.isNotBlank() }
     }
 
     private companion object {
-        const val MAX_CHUNK = 140
-        const val WRITE_BLOCK = 1024
-        const val SAMPLE_RATE = 22050
+        const val MAX_CHUNK = 180
         const val MIN_SPEED = 0.5f
         const val MAX_SPEED = 2f
         const val KEY_SPEED = "speed"

@@ -40,8 +40,9 @@ fun Modifier.depthLayer(
     translateY: Float = 28f,
     camera: Float = 16f
 ): Modifier {
-    val densityScale = LocalDensity.current.density
     val p = progress.coerceIn(0f, 1f)
+    if (p >= 0.999f) return this
+    val densityScale = LocalDensity.current.density
     // Smoothstep: hai đầu chậm, giữa nhanh — không bị "bật" ở frame cuối.
     val eased = p * p * (3f - 2f * p)
     return graphicsLayer {
@@ -122,12 +123,14 @@ fun Modifier.tilt3D(
             }
         }
         .graphicsLayer {
-            rotationX = animatedX
-            rotationY = animatedY
-            scaleX = scale
-            scaleY = scale
-            cameraDistance = 20f * density
-            transformOrigin = TransformOrigin.Center
+            if (animatedX != 0f || animatedY != 0f || scale != 1f) {
+                rotationX = animatedX
+                rotationY = animatedY
+                scaleX = scale
+                scaleY = scale
+                cameraDistance = 20f * density
+                transformOrigin = TransformOrigin.Center
+            }
         }
 }
 

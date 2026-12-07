@@ -6,38 +6,32 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Warm peach-mist gradient foundation (simpmusic style) -->
+    <!-- Clean alabaster-platinum studio background -->
     <path android:pathData="M0,0 L108,0 L108,108 L0,108 Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:type="linear"
-                android:startX="12"
-                android:startY="2"
-                android:endX="108"
-                android:endY="110">
-                <item android:offset="0" android:color="#FFF8F0E8" />
-                <item android:offset="0.35" android:color="#FFFAE2D5" />
-                <item android:offset="0.70" android:color="#FFFAE2D5" />
-                <item android:offset="1" android:color="#FFF8F0E8" />
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="50"
+                android:gradientRadius="78">
+                <item android:offset="0" android:color="#FFF8F7F4" />
+                <item android:offset="0.65" android:color="#FFF1EFEA" />
+                <item android:offset="1" android:color="#FFE9E6DF" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Soft iridescent tint at top (very subtle) -->
-    <path
-        android:fillColor="#66FFFFFF"
-        android:pathData="M0,0 L108,0 L54,56 0,28 Z" />
-
-    <!-- Warm edge glow at bottom -->
-    <path
-        android:fillColor="#32F5E2E2"
-        android:pathData="M0,108 L108,108 L108,84 Q54,100 0,84 Z" />
-
-    <!-- Minimal corner definitions -->
-    <path
-        android:fillColor="#20000000"
-        android:pathData="M0,0 L22,0 Q6,18 0,22 Z" />
-    <path
-        android:fillColor="#20000000"
-        android:pathData="M108,108 L86,108 Q102,88 108,82 Z" />
+    <!-- Soft top-left studio skylight bloom -->
+    <path android:pathData="M0,0 L108,0 L108,108 L0,108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="24"
+                android:centerY="20"
+                android:gradientRadius="60">
+                <item android:offset="0" android:color="#66FFFFFF" />
+                <item android:offset="1" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

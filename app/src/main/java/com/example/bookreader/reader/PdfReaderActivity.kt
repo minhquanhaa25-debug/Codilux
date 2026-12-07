@@ -16,6 +16,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,10 +37,13 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.example.bookreader.BookReaderApp
+import com.example.bookreader.data.AnnotationEntity
 import com.example.bookreader.ui.components.PaperGlassButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +51,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -70,10 +75,15 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 import kotlin.math.roundToInt
 
 class PdfReaderActivity : ComponentActivity() {
@@ -235,31 +245,66 @@ private fun PdfCardReader(
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
-    val progressStore = remember(context) {
-        (context.applicationContext as? com.example.bookreader.BookReaderApp)
-            ?.container?.progressStore
+    val container = remember(context) {
+        (context.applicationContext as? BookReaderApp)?.container
     }
+    val progressStore = container?.progressStore
+    val prefsStore = container?.readerPreferencesStore
+    val annotationDao = container?.annotationDao
+    val initialPrefs = remember(prefsStore) { prefsStore?.read() }
+    val ioScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
 
     var currentPage by rememberSaveable {
         mutableIntStateOf(progressKey?.let { progressStore?.getPage(it) } ?: 0)
     }
     var restoredPage by rememberSaveable { mutableStateOf(false) }
-    var themeIndex by rememberSaveable { mutableIntStateOf(0) }
+    var themeIndex by rememberSaveable { mutableIntStateOf(initialPrefs?.themeIndex ?: 0) }
+    var autoNight by rememberSaveable { mutableStateOf(initialPrefs?.autoNight ?: false) }
     var brightness by rememberSaveable {
-        mutableFloatStateOf(activity?.currentScreenBrightness() ?: 0.94f)
+        mutableFloatStateOf(
+            initialPrefs?.brightness?.takeIf { it > 0f }
+                ?: activity?.currentScreenBrightness()
+                ?: 0.94f
+        )
     }
     var fontScale by rememberSaveable { mutableFloatStateOf(1f) }
-    var verticalScroll by rememberSaveable { mutableStateOf(false) }
+    var verticalScroll by rememberSaveable { mutableStateOf(initialPrefs?.verticalScroll ?: false) }
 
     // Thanh điều khiển chỉ hiện khi nhấn giữ vào trang.
     var chromeVisible by rememberSaveable { mutableStateOf(false) }
     var popoverOpen by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<PdfSheet?>(null) }
     var aiOpen by remember { mutableStateOf(false) }
-    var bookmarks by rememberSaveable { mutableStateOf(listOf<Int>()) }
+    var editingAnnotation by remember { mutableStateOf<AnnotationEntity?>(null) }
+    var jumpBackPage by remember { mutableStateOf<Int?>(null) }
 
-    val palette = ReadingPalettes[themeIndex.coerceIn(0, ReadingPalettes.lastIndex)]
+    val fallbackAnnotations = remember { mutableStateListOf<AnnotationEntity>() }
+    val roomAnnotations by remember(annotationDao, progressKey) {
+        if (annotationDao != null && !progressKey.isNullOrBlank()) {
+            annotationDao.observeForBook(progressKey)
+        } else {
+            flowOf(emptyList())
+        }
+    }.collectAsState(initial = emptyList())
+    val annotations = if (annotationDao != null && !progressKey.isNullOrBlank()) {
+        roomAnnotations
+    } else {
+        fallbackAnnotations
+    }
+
+    val systemDark = isSystemInDarkTheme()
+    val effectiveThemeIndex = resolveAutoNightThemeIndex(themeIndex, autoNight, systemDark)
+    val palette = ReadingPalettes[effectiveThemeIndex]
     val dark = palette.dark
+
+    // Ghi nhận mở sách & tính thời gian đọc phiên hiện tại.
+    LaunchedEffect(container, progressKey) {
+        if (container != null && !progressKey.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                container.markBookOpened(progressKey)
+            }
+        }
+    }
 
     // Độ sáng áp thẳng vào cửa sổ — thấy ngay khi kéo thanh trượt.
     LaunchedEffect(brightness) {
@@ -296,30 +341,66 @@ private fun PdfCardReader(
         }
     }
 
+    // Tự động ẩn chip "Quay lại vị trí trước" sau 10 giây.
+    LaunchedEffect(jumpBackPage) {
+        if (jumpBackPage != null) {
+            delay(10_000L)
+            jumpBackPage = null
+        }
+    }
+
     val latestPage = rememberUpdatedState(currentPage)
     val latestPageCount = rememberUpdatedState(pageCount)
     val latestRestored = rememberUpdatedState(restoredPage)
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    DisposableEffect(lifecycleOwner, progressKey, progressStore) {
+    DisposableEffect(lifecycleOwner, progressKey, progressStore, container) {
+        var resumedAtMs = if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            System.currentTimeMillis()
+        } else {
+            0L
+        }
+
+        fun flushReadingTime() {
+            if (resumedAtMs <= 0L || container == null || progressKey.isNullOrBlank()) return
+            val now = System.currentTimeMillis()
+            val secs = (now - resumedAtMs) / 1000L
+            resumedAtMs = now
+            if (secs > 0L) {
+                ioScope.launch { container.recordReadingSeconds(progressKey, secs) }
+            }
+        }
+
         val observer = LifecycleEventObserver { _, event ->
-            if ((event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) &&
-                progressKey != null &&
-                latestRestored.value &&
-                latestPageCount.value > 0
-            ) {
-                progressStore?.setPage(progressKey, latestPage.value, latestPageCount.value)
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> resumedAtMs = System.currentTimeMillis()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    flushReadingTime()
+                    resumedAtMs = 0L
+                    if (progressKey != null && latestRestored.value && latestPageCount.value > 0) {
+                        progressStore?.setPage(progressKey, latestPage.value, latestPageCount.value)
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            flushReadingTime()
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
 
-    fun goTo(page: Int) {
+    fun goTo(page: Int, saveJumpBack: Boolean = false) {
         val target = page.coerceIn(0, pageCount - 1)
+        if (saveJumpBack && target != currentPage) {
+            jumpBackPage = currentPage
+        } else if (!saveJumpBack) {
+            jumpBackPage = null
+        }
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         currentPage = target
         if (verticalScroll) {
@@ -465,7 +546,7 @@ private fun PdfCardReader(
                     }
                 }
             } else {
-                AppleBooksCardSlideContainer(
+                PageCurl3DContainer(
                     current = currentBitmap?.asImageBitmap(),
                     next = nextBitmap?.asImageBitmap(),
                     previous = previousBitmap?.asImageBitmap(),
@@ -478,6 +559,7 @@ private fun PdfCardReader(
                     onTurn = { delta ->
                         val target = (currentPage + delta).coerceIn(0, pageCount - 1)
                         if (target != currentPage) {
+                            jumpBackPage = null
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             currentPage = target
                         }
@@ -488,7 +570,8 @@ private fun PdfCardReader(
                         popoverOpen = false
                     },
                     onTap = { if (chromeVisible) chromeVisible = false },
-                    chromeVisible = chromeVisible
+                    chromeVisible = chromeVisible,
+                    paperBackColor = palette.background
                 )
             }
         }
@@ -530,11 +613,18 @@ private fun PdfCardReader(
             }
         }
 
+        val scrubberFraction = if (pageCount > 1) currentPage.toFloat() / (pageCount - 1) else 1f
+        val minutesLeft = if (currentPage >= pageCount - 1) {
+            0
+        } else {
+            ((pageCount - 1 - currentPage) * 1.2f).roundToInt().coerceAtLeast(1)
+        }
+
         ReaderChrome(
             controlsVisible = chromeVisible,
             dark = dark,
             title = title,
-            progressText = "${currentPage + 1} / $pageCount",
+            progressText = "Trang ${currentPage + 1} / $pageCount",
             ink = palette.ink,
             popoverOpen = popoverOpen,
             onPopoverOpenChange = { popoverOpen = it },
@@ -545,7 +635,7 @@ private fun PdfCardReader(
                 ) { popoverOpen = false; sheet = PdfSheet.CONTENTS },
                 ReaderMenuAction(
                     Icons.Filled.Search,
-                    "Tìm trong sách"
+                    "Tới trang"
                 ) { popoverOpen = false; sheet = PdfSheet.SEARCH },
                 ReaderMenuAction(
                     Icons.Filled.BookmarkBorder,
@@ -561,13 +651,29 @@ private fun PdfCardReader(
                 popoverOpen = false
                 chromeVisible = false
             },
-            holdVisible = sheet != null || aiOpen,
+            holdVisible = sheet != null || aiOpen || editingAnnotation != null,
             onAiClick = {
                 popoverOpen = false
                 aiOpen = true
             },
             backdrop = backdrop,
-            hazeState = hazeState
+            hazeState = hazeState,
+            scrubberProgress = scrubberFraction,
+            estimatedMinutesLeft = minutesLeft,
+            onScrubCommit = { frac ->
+                val target = (frac * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1)
+                goTo(target, saveJumpBack = true)
+            },
+            scrubPreviewLabel = { frac ->
+                val target = (frac * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1)
+                "Trang ${target + 1} / $pageCount"
+            },
+            jumpBackLabel = jumpBackPage?.let { "Quay lại trang ${it + 1}" },
+            onJumpBack = {
+                val prev = jumpBackPage ?: return@ReaderChrome
+                jumpBackPage = null
+                goTo(prev, saveJumpBack = false)
+            }
         )
 
         when (sheet) {
@@ -577,7 +683,7 @@ private fun PdfCardReader(
                 },
                 dark = dark,
                 onSelect = { index ->
-                    goTo(index)
+                    goTo(index, saveJumpBack = true)
                     sheet = null
                 },
                 onDismiss = { sheet = null },
@@ -589,21 +695,64 @@ private fun PdfCardReader(
                 currentPage = currentPage,
                 dark = dark,
                 onJump = {
-                    goTo(it)
+                    goTo(it, saveJumpBack = true)
                     sheet = null
                 },
                 onDismiss = { sheet = null },
                 backdrop = backdrop,
                 hazeState = hazeState
             )
-            PdfSheet.BOOKMARKS -> BookmarksSheet(
-                bookmarks = bookmarks.toList(),
-                currentPage = currentPage,
+            PdfSheet.BOOKMARKS -> BookmarksAndNotesSheet(
+                annotations = annotations,
                 dark = dark,
-                onAdd = { if (currentPage !in bookmarks) bookmarks = bookmarks + currentPage },
-                onSelect = {
-                    goTo(it)
+                addBookmarkLabel = "+ Trang ${currentPage + 1}",
+                onAddBookmark = {
+                    val exists = annotations.any { it.type == "BOOKMARK" && it.pageIndex == currentPage }
+                    if (!exists) {
+                        val now = System.currentTimeMillis()
+                        val entity = AnnotationEntity(
+                            id = UUID.randomUUID().toString(),
+                            bookId = progressKey.orEmpty(),
+                            type = "BOOKMARK",
+                            colorHex = "#F7D560",
+                            locatorJson = "",
+                            quoteText = "",
+                            noteText = "",
+                            chapterTitle = "Trang ${currentPage + 1}",
+                            pageIndex = currentPage,
+                            progression = (currentPage + 1).toDouble() / pageCount.coerceAtLeast(1),
+                            createdAt = now,
+                            updatedAt = now
+                        )
+                        if (annotationDao != null && !progressKey.isNullOrBlank()) {
+                            scope.launch(Dispatchers.IO) { annotationDao.upsert(entity) }
+                        } else {
+                            fallbackAnnotations.add(entity)
+                        }
+                    }
+                },
+                onSelectAnnotation = { entity ->
+                    if (entity.pageIndex >= 0) {
+                        goTo(entity.pageIndex, saveJumpBack = true)
+                    }
                     sheet = null
+                },
+                onEditNote = { entity -> editingAnnotation = entity },
+                onChangeColor = { entity, hex ->
+                    val updated = entity.copy(colorHex = hex, updatedAt = System.currentTimeMillis())
+                    if (annotationDao != null && !progressKey.isNullOrBlank()) {
+                        scope.launch(Dispatchers.IO) { annotationDao.upsert(updated) }
+                    } else {
+                        val idx = fallbackAnnotations.indexOfFirst { it.id == entity.id }
+                        if (idx >= 0) fallbackAnnotations[idx] = updated
+                    }
+                },
+                onDeleteAnnotation = { entity ->
+                    if (annotationDao != null && !progressKey.isNullOrBlank()) {
+                        scope.launch(Dispatchers.IO) { annotationDao.deleteById(entity.id) }
+                    } else {
+                        fallbackAnnotations.removeAll { it.id == entity.id }
+                    }
                 },
                 onDismiss = { sheet = null },
                 backdrop = backdrop,
@@ -612,7 +761,10 @@ private fun PdfCardReader(
             PdfSheet.SETTINGS -> ReadingSettingsSheet(
                 dark = dark,
                 brightness = brightness,
-                onBrightness = { brightness = it },
+                onBrightness = {
+                    brightness = it
+                    prefsStore?.setBrightness(it)
+                },
                 fontScale = fontScale,
                 onFontScale = { fontScale = it },
                 fontIndex = 0,
@@ -622,16 +774,64 @@ private fun PdfCardReader(
                 alignmentIndex = 0,
                 onAlignmentSelected = {},
                 themeIndex = themeIndex,
-                onThemeSelected = { themeIndex = it },
+                onThemeSelected = {
+                    themeIndex = it
+                    prefsStore?.setThemeIndex(it)
+                },
                 verticalScroll = verticalScroll,
-                onVerticalScroll = { verticalScroll = it },
+                onVerticalScroll = {
+                    verticalScroll = it
+                    prefsStore?.setVerticalScroll(it)
+                },
                 onDismiss = { sheet = null },
                 typographyEnabled = false,
                 verticalScrollEnabled = true,
                 backdrop = backdrop,
-                hazeState = hazeState
+                hazeState = hazeState,
+                autoNight = autoNight,
+                onAutoNightChange = {
+                    autoNight = it
+                    prefsStore?.setAutoNight(it)
+                },
+                autoNightEnabled = true
             )
             null -> Unit
+        }
+
+        val editing = editingAnnotation
+        if (editing != null) {
+            NoteEditorDialog(
+                visible = true,
+                dark = dark,
+                quoteText = editing.quoteText.ifBlank { editing.chapterTitle },
+                initialNote = editing.noteText,
+                initialColorHex = editing.colorHex,
+                onSave = { noteText, colorHex ->
+                    val updated = editing.copy(
+                        noteText = noteText,
+                        colorHex = colorHex,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    if (annotationDao != null && !progressKey.isNullOrBlank()) {
+                        scope.launch(Dispatchers.IO) { annotationDao.upsert(updated) }
+                    } else {
+                        val idx = fallbackAnnotations.indexOfFirst { it.id == editing.id }
+                        if (idx >= 0) fallbackAnnotations[idx] = updated
+                    }
+                    editingAnnotation = null
+                },
+                onDelete = {
+                    if (annotationDao != null && !progressKey.isNullOrBlank()) {
+                        scope.launch(Dispatchers.IO) { annotationDao.deleteById(editing.id) }
+                    } else {
+                        fallbackAnnotations.removeAll { it.id == editing.id }
+                    }
+                    editingAnnotation = null
+                },
+                onDismiss = { editingAnnotation = null },
+                backdrop = backdrop,
+                hazeState = hazeState
+            )
         }
 
         if (aiOpen) {
