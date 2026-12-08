@@ -11,8 +11,10 @@
 -keep class org.readium.r2.** { *; }
 -keepclassmembers class org.readium.r2.** { *; }
 
-# Cầu JNI của TTS (sherpa-onnx) và LiteRT-LM.
+# Cầu JNI của TTS (sherpa-onnx), ONNX Runtime và LiteRT-LM.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class ai.onnxruntime.** { *; }
+-keepclassmembers class ai.onnxruntime.** { *; }
 -keep class com.google.ai.edge.litertlm.** { *; }
 
 # Thư viện tuỳ chọn của OkHttp.

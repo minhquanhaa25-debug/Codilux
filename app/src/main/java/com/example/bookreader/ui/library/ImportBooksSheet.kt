@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.example.bookreader.data.LocalBookCandidate
 import com.example.bookreader.ui.components.PaperGlassButton
 import com.example.bookreader.ui.components.PaperGlassSheet
+import com.example.bookreader.ui.components.paperGlassSurface
 import com.example.bookreader.ui.pressScale
 import com.example.bookreader.ui.theme.PaperPalette
 import com.kyant.backdrop.Backdrop
@@ -84,9 +85,8 @@ fun ImportBooksSheet(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            "Chọn tệp EPUB, PDF, CBZ, FB2, TXT, MOBI/AZW3 (không DRM), DOCX, HTML hoặc MD — " +
-                "hoặc quét thư mục đã tải sẵn. Sách được sao vào bộ nhớ riêng của app nên mở được " +
-                "cả khi file gốc bị xoá.",
+            "Chọn tệp EPUB, PDF, CBZ, FB2, TXT, HTML/XHTML, MD, DOCX, MOBI, PRC hoặc AZW3 (không DRM) — " +
+                "hoặc quét thư mục đã tải sẵn (CBR chưa hỗ trợ). Sách được sao vào bộ nhớ riêng của app.",
             fontSize = 13.sp,
             lineHeight = 18.sp,
             color = palette.inkMuted
@@ -105,6 +105,9 @@ fun ImportBooksSheet(
                     )
                 },
                 palette = palette,
+                dark = dark,
+                backdrop = backdrop,
+                hazeState = hazeState,
                 enabled = !importing,
                 onClick = onPickFiles,
                 modifier = Modifier.weight(1f)
@@ -120,6 +123,9 @@ fun ImportBooksSheet(
                     )
                 },
                 palette = palette,
+                dark = dark,
+                backdrop = backdrop,
+                hazeState = hazeState,
                 enabled = !importing,
                 onClick = onPickFolder,
                 modifier = Modifier.weight(1f)
@@ -197,25 +203,44 @@ private fun SourceButton(
     label: String,
     icon: @Composable (Color) -> Unit,
     palette: PaperPalette,
+    dark: Boolean,
+    backdrop: Backdrop?,
+    hazeState: HazeState?,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(14.dp)
-    Row(
+    val surfaceModifier = if (backdrop != null || hazeState != null) {
+        modifier
+            .height(44.dp)
+            .paperGlassSurface(
+                backdrop = backdrop,
+                hazeState = hazeState,
+                shape = shape,
+                dark = dark,
+                pill = false,
+                tintAlpha = if (dark) 0.24f else 0.30f,
+                interactionSource = interaction,
+                pressedScale = 0.96f
+            )
+            .clip(shape)
+    } else {
         modifier
             .height(44.dp)
             .clip(shape)
             .background(palette.chip)
             .border(0.5.dp, palette.hairline, shape)
             .pressScale(interaction, pressedScale = 0.97f)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick
-            ),
+    }
+    Row(
+        surfaceModifier.clickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick
+        ),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -260,7 +285,7 @@ private fun ScanningRow(palette: PaperPalette) {
 private fun EmptyHint(palette: PaperPalette) {
     Text(
         "Chưa có sách nào được chọn. Mẹo: chọn thư mục Download để app tự tìm " +
-            "mọi file sách (EPUB, PDF, CBZ, FB2, TXT) đã tải về máy.",
+            "EPUB, PDF, CBZ, FB2, TXT, HTML/XHTML, MD, DOCX, MOBI, PRC, AZW3 (lưu ý: CBR chưa hỗ trợ).",
         fontSize = 13.sp,
         lineHeight = 18.sp,
         color = palette.inkMuted,

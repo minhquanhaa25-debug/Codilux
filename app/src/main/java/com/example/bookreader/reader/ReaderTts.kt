@@ -85,7 +85,7 @@ internal fun TtsPlayerBar(
                     )
                     Text(
                         when (state.status) {
-                            TtsStatus.PREPARING -> "Đang chuẩn bị giọng đọc…"
+                            TtsStatus.PREPARING -> state.detail.ifBlank { "Đang chuẩn bị giọng đọc…" }
                             TtsStatus.PAUSED -> "Đã tạm dừng · ${(state.progress * 100).toInt()}%"
                             else -> "${state.lang.label} · ${(state.progress * 100).toInt()}%"
                         },

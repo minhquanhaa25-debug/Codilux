@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.bookreader.BookReaderApp
 import com.example.bookreader.R
 import com.example.bookreader.data.MangaArchive
 import androidx.compose.runtime.rememberUpdatedState
@@ -67,7 +68,11 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
@@ -218,28 +223,45 @@ private fun MangaCardReader(
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
-    val progressStore = remember(context) {
-        (context.applicationContext as? com.example.bookreader.BookReaderApp)
-            ?.container?.progressStore
+    val container = remember(context) {
+        (context.applicationContext as? BookReaderApp)?.container
     }
+    val progressStore = container?.progressStore
+    val prefsStore = container?.readerPreferencesStore
+    val initialPrefs = remember(prefsStore) { prefsStore?.read() }
+    val ioScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
 
     var currentPage by rememberSaveable {
         mutableIntStateOf(progressKey?.let { progressStore?.getPage(it) } ?: 0)
     }
     var restored by rememberSaveable { mutableStateOf(false) }
-    var rightToLeft by rememberSaveable { mutableStateOf(true) }
+    var rightToLeft by rememberSaveable { mutableStateOf(initialPrefs?.mangaRtl ?: true) }
     var brightness by rememberSaveable {
-        mutableFloatStateOf(activity?.currentScreenBrightness() ?: 0.94f)
+        mutableFloatStateOf(
+            initialPrefs?.brightness?.takeIf { it > 0f }
+                ?: activity?.currentScreenBrightness()
+                ?: 0.94f
+        )
     }
 
     var chromeVisible by rememberSaveable { mutableStateOf(false) }
     var popoverOpen by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<MangaSheet?>(null) }
     var aiOpen by remember { mutableStateOf(false) }
+    var jumpBackPage by remember { mutableStateOf<Int?>(null) }
 
     val dark = true
     val ink = readerInk(dark)
     val background = Color(0xFF0E0E0D)
+
+    // Ghi nhận mở truyện & tính thời gian đọc.
+    LaunchedEffect(container, progressKey) {
+        if (container != null && !progressKey.isNullOrBlank()) {
+            withContext(Dispatchers.IO) {
+                container.markBookOpened(progressKey)
+            }
+        }
+    }
 
     // Độ sáng áp thẳng vào cửa sổ, trả lại hệ thống khi đóng trình đọc.
     LaunchedEffect(brightness) {
@@ -271,28 +293,63 @@ private fun MangaCardReader(
         }
     }
 
-    // Lưu trang khi rời màn hình, kể cả khi hệ thống dừng Activity.
+    LaunchedEffect(jumpBackPage) {
+        if (jumpBackPage != null) {
+            delay(10_000L)
+            jumpBackPage = null
+        }
+    }
+
+    // Lưu trang & thời gian đọc khi rời màn hình.
     val latestPage by rememberUpdatedState(currentPage)
     val latestPageCount by rememberUpdatedState(pageCount)
     val latestRestored by rememberUpdatedState(restored)
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, progressKey, progressStore) {
+    DisposableEffect(lifecycleOwner, progressKey, progressStore, container) {
+        var resumedAtMs = if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            System.currentTimeMillis()
+        } else {
+            0L
+        }
+
+        fun flushReadingTime() {
+            if (resumedAtMs <= 0L || container == null || progressKey.isNullOrBlank()) return
+            val now = System.currentTimeMillis()
+            val secs = (now - resumedAtMs) / 1000L
+            resumedAtMs = now
+            if (secs > 0L) {
+                ioScope.launch { container.recordReadingSeconds(progressKey, secs) }
+            }
+        }
+
         val observer = LifecycleEventObserver { _, event ->
-            if ((event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) &&
-                progressKey != null &&
-                latestRestored &&
-                latestPageCount > 0
-            ) {
-                progressStore?.setPage(progressKey, latestPage, latestPageCount)
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> resumedAtMs = System.currentTimeMillis()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    flushReadingTime()
+                    resumedAtMs = 0L
+                    if (progressKey != null && latestRestored && latestPageCount > 0) {
+                        progressStore?.setPage(progressKey, latestPage, latestPageCount)
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            flushReadingTime()
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
-    fun goTo(page: Int) {
+    fun goTo(page: Int, saveJumpBack: Boolean = false) {
         val target = page.coerceIn(0, pageCount - 1)
         if (target == currentPage) return
+        if (saveJumpBack) {
+            jumpBackPage = currentPage
+        } else {
+            jumpBackPage = null
+        }
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         currentPage = target
     }
@@ -353,35 +410,26 @@ private fun MangaCardReader(
                 .layerBackdrop(backdrop)
                 .hazeSource(hazeState)
         ) {
-            AppleBooksCardSlideContainer(
+            PageCurl3DContainer(
                 current = currentBitmap,
-                next = if (rightToLeft) previousBitmap else nextBitmap,
-                previous = if (rightToLeft) nextBitmap else previousBitmap,
-                canGoNext = if (rightToLeft) {
-                    currentPage > 0 && previousBitmap != null
-                } else {
-                    currentPage < pageCount - 1 && nextBitmap != null
-                },
-                canGoBackward = if (rightToLeft) {
-                    currentPage < pageCount - 1 && nextBitmap != null
-                } else {
-                    currentPage > 0 && previousBitmap != null
-                },
+                next = nextBitmap,
+                previous = previousBitmap,
+                canGoNext = currentPage < pageCount - 1 && nextBitmap != null,
+                canGoBackward = currentPage > 0 && previousBitmap != null,
                 locked = gesturesLocked,
                 background = background,
                 colorFilter = null,
                 cardZoom = 1f,
-                onTurn = { delta ->
-                    // Manga đọc từ phải sang trái: vuốt sang phải là sang trang.
-                    if (rightToLeft) goTo(currentPage - delta) else goTo(currentPage + delta)
-                },
+                onTurn = { delta -> goTo(currentPage + delta) },
                 onLongPress = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     chromeVisible = true
                     popoverOpen = false
                 },
                 onTap = { if (chromeVisible) chromeVisible = false },
-                chromeVisible = chromeVisible
+                chromeVisible = chromeVisible,
+                rightToLeft = rightToLeft,
+                paperBackColor = Color(0xFF1E1E1C)
             )
         }
 
@@ -394,11 +442,18 @@ private fun MangaCardReader(
             )
         }
 
+        val scrubberFraction = if (pageCount > 1) currentPage.toFloat() / (pageCount - 1) else 1f
+        val minutesLeft = if (currentPage >= pageCount - 1) {
+            0
+        } else {
+            ((pageCount - 1 - currentPage) * 0.4f).roundToInt().coerceAtLeast(1)
+        }
+
         ReaderChrome(
             controlsVisible = chromeVisible,
             dark = dark,
             title = title,
-            progressText = "${currentPage + 1} / $pageCount",
+            progressText = "Trang ${currentPage + 1} / $pageCount",
             ink = ink,
             popoverOpen = popoverOpen,
             onPopoverOpenChange = { popoverOpen = it },
@@ -412,6 +467,7 @@ private fun MangaCardReader(
                     if (rightToLeft) "Chiều đọc: Phải → Trái" else "Chiều đọc: Trái → Phải"
                 ) {
                     rightToLeft = !rightToLeft
+                    prefsStore?.setMangaRtl(rightToLeft)
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
                 ReaderMenuAction(
@@ -430,7 +486,23 @@ private fun MangaCardReader(
                 aiOpen = true
             },
             backdrop = backdrop,
-            hazeState = hazeState
+            hazeState = hazeState,
+            scrubberProgress = scrubberFraction,
+            estimatedMinutesLeft = minutesLeft,
+            onScrubCommit = { frac ->
+                val target = (frac * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1)
+                goTo(target, saveJumpBack = true)
+            },
+            scrubPreviewLabel = { frac ->
+                val target = (frac * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1)
+                "Trang ${target + 1} / $pageCount"
+            },
+            jumpBackLabel = jumpBackPage?.let { "Quay lại trang ${it + 1}" },
+            onJumpBack = {
+                val prev = jumpBackPage ?: return@ReaderChrome
+                jumpBackPage = null
+                goTo(prev, saveJumpBack = false)
+            }
         )
 
         when (sheet) {
@@ -440,7 +512,7 @@ private fun MangaCardReader(
                 dark = dark,
                 onJump = { page ->
                     sheet = null
-                    goTo(page)
+                    goTo(page, saveJumpBack = true)
                 },
                 onDismiss = { sheet = null },
                 backdrop = backdrop,
@@ -470,7 +542,10 @@ private fun MangaCardReader(
                     Spacer(Modifier.height(4.dp))
                     PaperGlassSlider(
                         value = brightness,
-                        onValueChange = { brightness = it },
+                        onValueChange = {
+                            brightness = it
+                            prefsStore?.setBrightness(it)
+                        },
                         valueRange = BRIGHTNESS_MIN..1f,
                         dark = dark
                     )
@@ -495,7 +570,10 @@ private fun MangaCardReader(
                         }
                         PaperGlassSwitch(
                             checked = rightToLeft,
-                            onCheckedChange = { rightToLeft = it },
+                            onCheckedChange = {
+                                rightToLeft = it
+                                prefsStore?.setMangaRtl(it)
+                            },
                             dark = dark
                         )
                     }

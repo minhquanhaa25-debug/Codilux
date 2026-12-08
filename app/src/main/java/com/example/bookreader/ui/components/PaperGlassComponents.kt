@@ -94,6 +94,7 @@ import com.example.bookreader.ui.LiquidGlassSpringState
 import com.example.bookreader.ui.pressScale
 import com.example.bookreader.ui.rememberLiquidGlassSpring
 import com.example.bookreader.ui.theme.PaperPalette
+import com.example.bookreader.ui.theme.glassBorderBrush
 import com.example.bookreader.ui.theme.paperPalette
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.BackdropEffectScope
@@ -126,18 +127,18 @@ internal fun BackdropEffectScope.liquidGlassOptics(
     blurScale: Float = 1f
 ) {
     val minSide = size.minDimension.coerceAtLeast(1f)
-    val extra = pulse * 6.0.dp.toPx()
+    val extra = pulse * 2.5.dp.toPx()
     val blurRadius = minOf(
-        (if (pill) 7.dp else 5.5.dp).toPx() * blurScale,
-        20.dp.toPx()
+        (if (pill) 10.dp else 14.dp).toPx() * blurScale,
+        18.dp.toPx()
     )
     val refractionHeight = minOf(
-        (if (pill) 22.dp else 16.dp).toPx() + extra * 1.4f,
-        minSide * 0.46f
+        (if (pill) 9.5.dp else 8.dp).toPx() + extra,
+        minSide * 0.24f
     )
     val refractionAmount = minOf(
-        (if (pill) 52.dp else 40.dp).toPx() + extra * 3.0f,
-        minSide * 0.72f
+        (if (pill) 16.dp else 12.dp).toPx() + extra * 2.5f,
+        minSide * 0.34f
     )
     vibrancy()
     blur(radius = blurRadius)
@@ -150,32 +151,46 @@ internal fun BackdropEffectScope.liquidGlassOptics(
 }
 
 /**
- * Điểm sáng viền (specular) sắc nét kiểu kính iOS 26 để mép thấu kính bắt sáng rõ.
+ * Điểm sáng viền (specular) sắc nét kiểu kính Apple Books iOS 26 để mép thấu kính bắt sáng tinh tế.
  */
-internal fun liquidGlassHighlight(pulse: Float): Highlight =
+internal fun liquidGlassHighlight(pulse: Float, dark: Boolean = false): Highlight =
     Highlight.Default.copy(
-        width = 1.5.dp + (pulse * 1.2f).dp,
-        blurRadius = 2.5.dp,
-        alpha = (0.96f + 0.04f * pulse).coerceAtMost(1f)
-    )
-
-/**
- * Bóng sáng mép trong (inner specular shadow) tạo chiều sâu 3D dày dặn như giọt kính trên iPhone.
- */
-internal fun liquidGlassInnerShadow(dark: Boolean, pulse: Float = 0f): InnerShadow =
-    InnerShadow(
-        radius = 6.dp,
-        offset = DpOffset(0.dp, 1.dp),
-        color = Color.White,
+        width = 1.15.dp + (pulse * 0.75f).dp,
+        blurRadius = 1.5.dp,
         alpha = if (dark) {
-            (0.18f + 0.10f * pulse).coerceAtMost(0.36f)
+            (0.68f + 0.16f * pulse).coerceAtMost(0.92f)
         } else {
-            (0.48f + 0.18f * pulse).coerceAtMost(0.76f)
+            (0.92f + 0.08f * pulse).coerceAtMost(1f)
         }
     )
 
 /**
- * Vẽ nền tint + lớp sương mờ nhẹ kiểu kính lỏng SimpMusic / iPhone + vệt sáng chéo trên mép kính.
+ * Đổ bóng nổi mềm mại kiểu phòng trưng bày sách, tách bề mặt kính khỏi nền sứ ấm `#F6F5F0` hoặc obsidian `#0C0C0E`.
+ */
+internal fun liquidGlassShadow(dark: Boolean): Shadow = Shadow(
+    radius = if (dark) 20.dp else 18.dp,
+    offset = DpOffset(0.dp, if (dark) 8.dp else 6.dp),
+    color = Color.Black,
+    alpha = if (dark) 0.44f else 0.09f
+)
+
+/**
+ * Bóng sáng mép trong (inner specular shadow) tạo chiều sâu quang học tinh tế ở mép trên kính.
+ */
+internal fun liquidGlassInnerShadow(dark: Boolean, pulse: Float = 0f): InnerShadow =
+    InnerShadow(
+        radius = 4.dp,
+        offset = DpOffset(0.dp, 0.75.dp),
+        color = Color.White,
+        alpha = if (dark) {
+            (0.14f + 0.10f * pulse).coerceAtMost(0.32f)
+        } else {
+            (0.62f + 0.18f * pulse).coerceAtMost(0.86f)
+        }
+    )
+
+/**
+ * Vẽ nền tint + lớp sương mờ chuẩn Apple Books Liquid Glass + vệt sáng đỉnh trên-trái tinh khiết.
  */
 internal fun DrawScope.drawLiquidGlassSheen(
     tint: Color,
@@ -184,24 +199,31 @@ internal fun DrawScope.drawLiquidGlassSheen(
     strength: Float = 1f
 ) {
     drawRect(tint)
-    val mistTop = (if (dark) 0.16f else 0.28f) * strength
-    val mistBottom = (if (dark) 0.08f else 0.16f) * strength
+    if (!dark) {
+        drawRect(Color(0xFFFDFCFB).copy(alpha = 0.22f * strength))
+    }
+    val mistTop = (if (dark) 0.10f else 0.28f) * strength
+    val mistBottom = if (dark) 0.06f * strength else 0.03f * strength
     drawRect(
         brush = Brush.verticalGradient(
             0f to Color.White.copy(alpha = mistTop),
             0.26f to Color.Transparent,
             0.84f to Color.Transparent,
-            1f to Color.White.copy(alpha = mistBottom)
+            1f to if (dark) {
+                Color.White.copy(alpha = mistBottom)
+            } else {
+                Color.Black.copy(alpha = mistBottom)
+            }
         )
     )
-    val glow = (if (dark) 0.18f else 0.32f) * strength * (1f + pulse * 0.40f)
+    val glow = (if (dark) 0.12f else 0.24f) * strength * (1f + pulse * 0.35f)
     drawRect(
         brush = Brush.linearGradient(
             0f to Color.White.copy(alpha = glow),
-            0.24f to Color.White.copy(alpha = glow * 0.14f),
-            0.48f to Color.Transparent,
+            0.22f to Color.White.copy(alpha = glow * 0.14f),
+            0.50f to Color.Transparent,
             0.86f to Color.White.copy(alpha = glow * 0.08f),
-            1f to Color.White.copy(alpha = glow * 0.36f),
+            1f to Color.White.copy(alpha = glow * 0.28f),
             start = Offset.Zero,
             end = Offset(size.width, size.height)
         )
@@ -219,7 +241,7 @@ fun Modifier.paperGlassSurface(
     shape: Shape,
     dark: Boolean,
     pill: Boolean = true,
-    tintAlpha: Float = if (dark) 0.24f else 0.26f,
+    tintAlpha: Float = if (dark) 0.26f else 0.30f,
     blurScale: Float = 1.0f,
     springState: LiquidGlassSpringState? = null,
     interactionSource: MutableInteractionSource? = null,
@@ -228,17 +250,10 @@ fun Modifier.paperGlassSurface(
     val activeSpring = springState ?: interactionSource?.let {
         rememberLiquidGlassSpring(it, pressedScale = pressedScale)
     }
-    val sx = activeSpring?.scaleX ?: 1f
-    val sy = activeSpring?.scaleY ?: 1f
-    val pulse = activeSpring?.pulse ?: 0f
 
     val palette = paperPalette(dark)
     val tint = palette.surface.copy(alpha = tintAlpha)
-    val borderColor = if (dark) {
-        Color.White.copy(alpha = (0.24f + 0.16f * pulse).coerceAtMost(0.52f))
-    } else {
-        Color.White.copy(alpha = (0.76f + 0.20f * pulse).coerceAtMost(0.98f))
-    }
+    val borderBrush = remember(dark) { glassBorderBrush(dark = dark, pulse = 0f) }
 
     return when {
         backdrop != null -> this
@@ -246,12 +261,18 @@ fun Modifier.paperGlassSurface(
                 backdrop = backdrop,
                 shape = { shape },
                 effects = {
-                    liquidGlassOptics(pill = pill, pulse = pulse, blurScale = blurScale)
+                    liquidGlassOptics(
+                        pill = pill,
+                        pulse = activeSpring?.pulse ?: 0f,
+                        blurScale = blurScale
+                    )
                 },
-                highlight = { liquidGlassHighlight(pulse) },
-                shadow = { Shadow.Default },
-                innerShadow = { liquidGlassInnerShadow(dark = dark, pulse = pulse) },
+                highlight = { liquidGlassHighlight(activeSpring?.pulse ?: 0f, dark = dark) },
+                shadow = { liquidGlassShadow(dark = dark) },
+                innerShadow = { liquidGlassInnerShadow(dark = dark, pulse = activeSpring?.pulse ?: 0f) },
                 layerBlock = {
+                    val sx = activeSpring?.scaleX ?: 1f
+                    val sy = activeSpring?.scaleY ?: 1f
                     if (sx != 1f || sy != 1f) {
                         scaleX = sx
                         scaleY = sy
@@ -259,13 +280,19 @@ fun Modifier.paperGlassSurface(
                     }
                 },
                 onDrawSurface = {
-                    drawLiquidGlassSheen(tint = tint, dark = dark, pulse = pulse)
+                    drawLiquidGlassSheen(
+                        tint = tint,
+                        dark = dark,
+                        pulse = activeSpring?.pulse ?: 0f
+                    )
                 }
             )
-            .border(0.6.dp, borderColor, shape)
+            .border(0.75.dp, borderBrush, shape)
 
         hazeState != null -> this
             .graphicsLayer {
+                val sx = activeSpring?.scaleX ?: 1f
+                val sy = activeSpring?.scaleY ?: 1f
                 if (sx != 1f || sy != 1f) {
                     scaleX = sx
                     scaleY = sy
@@ -281,19 +308,42 @@ fun Modifier.paperGlassSurface(
                     alpha(tintAlpha.coerceIn(0.34f, 0.78f))
                 }
             )
-            .border(0.6.dp, borderColor, shape)
+            .liquidGlassRim(
+                shape = shape,
+                dark = dark,
+                rimWidth = 3.dp,
+                pulse = activeSpring?.pulse ?: 0f,
+                chromatic = 0.45f,
+                contrastRim = if (dark) 0f else 1f
+            )
+            .border(0.7.dp, borderBrush, shape)
 
         else -> this
             .graphicsLayer {
+                val sx = activeSpring?.scaleX ?: 1f
+                val sy = activeSpring?.scaleY ?: 1f
                 if (sx != 1f || sy != 1f) {
                     scaleX = sx
                     scaleY = sy
                     transformOrigin = TransformOrigin.Center
                 }
             }
+            .shadow(
+                elevation = if (dark) 8.dp else 4.dp,
+                shape = shape,
+                spotColor = palette.shadow.copy(alpha = if (dark) 0.34f else 0.12f)
+            )
             .clip(shape)
-            .background(palette.surface.copy(alpha = if (dark) 0.90f else 0.92f))
-            .border(0.5.dp, palette.hairline, shape)
+            .background(palette.surface.copy(alpha = if (dark) 0.90f else 0.94f))
+            .liquidGlassRim(
+                shape = shape,
+                dark = dark,
+                rimWidth = 3.dp,
+                pulse = 0f,
+                chromatic = 0.35f,
+                contrastRim = if (dark) 0f else 1f
+            )
+            .border(0.6.dp, if (dark) palette.hairline else Color.Black.copy(alpha = 0.08f), shape)
     }
 }
 
@@ -849,6 +899,7 @@ fun PaperGlassPopupCard(
         onDismissRequest = onDismissRequest,
         properties = PopupProperties(focusable = true)
     ) {
+        ConfigurePopupGlassWindowBlur(blurRadiusPx = 42)
         val alignStart = alignment == Alignment.TopStart || alignment == Alignment.BottomStart
         Column(
             Modifier
@@ -862,19 +913,39 @@ fun PaperGlassPopupCard(
                         pivotFractionY = if (openAbove) 1f else 0f
                     )
                 }
-                .shadow(14.dp, shape, spotColor = palette.shadow.copy(alpha = 0.25f))
+                .shadow(
+                    elevation = 16.dp,
+                    shape = shape,
+                    spotColor = palette.shadow.copy(alpha = if (dark) 0.44f else 0.16f),
+                    ambientColor = palette.shadow.copy(alpha = if (dark) 0.28f else 0.08f)
+                )
                 .clip(shape)
-                .background(palette.surface.copy(alpha = if (dark) 0.90f else 0.92f))
+                .background(palette.surface.copy(alpha = if (dark) 0.88f else 0.92f))
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (dark) 0.08f else 0.28f),
+                        0f to Color.White.copy(alpha = if (dark) 0.10f else 0.34f),
                         0.45f to Color.Transparent,
-                        1f to Color.White.copy(alpha = if (dark) 0.04f else 0.12f)
+                        1f to if (dark) {
+                            Color.White.copy(alpha = 0.05f)
+                        } else {
+                            Color.Black.copy(alpha = 0.03f)
+                        }
                     )
+                )
+                // Quy tắc biên cửa sổ Popup: shader Fresnel + chromatic chỉ vẽ ở vành viền,
+                // tuyệt đối không biến dạng UV bên trong để chữ menu luôn sắc nét.
+                .liquidGlassRim(
+                    shape = shape,
+                    dark = dark,
+                    cornerRadius = 20.dp,
+                    rimWidth = 4.dp,
+                    pulse = 0.18f,
+                    chromatic = 0.70f,
+                    contrastRim = if (dark) 0f else 1.1f
                 )
                 .border(
                     width = 0.8.dp,
-                    color = if (dark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.75f),
+                    brush = glassBorderBrush(dark = dark, pulse = 0.15f),
                     shape = shape
                 )
                 .padding(vertical = 6.dp),

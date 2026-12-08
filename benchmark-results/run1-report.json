@@ -1,0 +1,4119 @@
+{
+    "generatedAt": "2026-11-23T13:17:19+0700",
+    "device": "vivo V2453A · API 36",
+    "queryCount": 50,
+    "metrics": {
+        "availability": 50,
+        "zeroResult": 0,
+        "timeouts": 2,
+        "p50FirstResultMs": 528,
+        "p95FirstResultMs": 1233,
+        "maxAllDoneMs": 96723,
+        "averageAllDoneMs": 4752
+    },
+    "runs": [
+        {
+            "index": 1,
+            "query": "Dế Mèn phiêu lưu ký",
+            "firstResultMs": 2068,
+            "firstResultCount": 5,
+            "doneMs": 7323,
+            "totalCount": 5,
+            "zeroResult": false,
+            "zeroResultReason": "1 nguồn không phản hồi: Project Gutenberg. Kết quả có thể chưa đầy đủ.",
+            "failedSources": [
+                "Project Gutenberg"
+            ],
+            "topTitles": [
+                "De Men Phieu Luu Ky To Hoai",
+                "Ebook Dế Mèn Phiêu Lưu Ký",
+                "Diary of a cricket season / [by] Bob Willis",
+                "Diary of a cricket god",
+                "Diary of a cricket season"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "Diary of a Cricket",
+                    "resultCount": 10,
+                    "elapsedMs": 2011
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "Diary of a Cricket",
+                    "resultCount": 8,
+                    "elapsedMs": 1645
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "de men phieu luu ky | Diary of a Cricket",
+                    "resultCount": 6,
+                    "elapsedMs": 1379
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "Diary of a Cricket",
+                    "resultCount": 1,
+                    "elapsedMs": 1929
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "Diary of a Cricket | de men phieu luu ky",
+                    "elapsedMs": 353
+                },
+                {
+                    "source": "AniList",
+                    "probes": "Diary of a Cricket | de men phieu luu ky",
+                    "elapsedMs": 1047
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "Diary of a Cricket",
+                    "elapsedMs": 1555
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Dế Mèn phiêu lưu ký",
+                    "elapsedMs": 1839
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Dế Mèn phiêu lưu ký",
+                    "elapsedMs": 2333
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "Diary of a Cricket",
+                    "elapsedMs": 2419
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "de men phieu luu ky | Diary of a Cricket",
+                    "elapsedMs": 2853
+                },
+                {
+                    "source": "Project Gutenberg",
+                    "probes": "de men phieu luu ky | Diary of a Cricket",
+                    "elapsedMs": 6563,
+                    "failed": true
+                }
+            ]
+        },
+        {
+            "index": 2,
+            "query": "Truyện Kiều",
+            "firstResultMs": 838,
+            "firstResultCount": 12,
+            "doneMs": 3911,
+            "totalCount": 19,
+            "zeroResult": false,
+            "topTitles": [
+                "Truyện Kiều (bản Trương Vĩnh Ký 1911)/Kim, Vân, Kiều phú",
+                "Truyện Kiều (bản Trương Vĩnh Ký 1911)/Kim, Vân, Kiều truyện",
+                "Truyện Kiều (bản Trương Vĩnh Ký 1911)/Kim, Vân, Kiều tập án",
+                "Truyện Kiều (bản Trương Vĩnh Ký 1911)",
+                "Truyện Kiều (bản Trương Vĩnh Ký 1911)/Avant-propos",
+                "Truyện Kiều (bản Trương Vĩnh Ký 1911)/Tích Túy Kiều",
+                "Truyện Kiều (bản Trương Vĩnh Ký 1911)/Túy Kiều thi tập",
+                "Truyen Kieu cua Nguyen Can Mong",
+                "Kim Vân Kiều án và Nguyễn Văn Thắng",
+                "Tìm hiểu phong cách Nguyễn Du trong Truyện Kiều"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource",
+                    "probes": "Truyện Kiều",
+                    "resultCount": 19,
+                    "elapsedMs": 602
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "The Tale of Kieu",
+                    "resultCount": 10,
+                    "elapsedMs": 2151
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "The Tale of Kieu | truyen kieu",
+                    "resultCount": 9,
+                    "elapsedMs": 1044
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Truyện Kiều",
+                    "resultCount": 4,
+                    "elapsedMs": 1208
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "The Tale of Kieu",
+                    "elapsedMs": 39
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "The Tale of Kieu | truyen kieu",
+                    "elapsedMs": 239
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "The Tale of Kieu",
+                    "elapsedMs": 300
+                },
+                {
+                    "source": "AniList",
+                    "probes": "The Tale of Kieu | truyen kieu",
+                    "elapsedMs": 465
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "The Tale of Kieu",
+                    "elapsedMs": 898
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "The Tale of Kieu",
+                    "elapsedMs": 1130
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "The Tale of Kieu | truyen kieu",
+                    "elapsedMs": 3466
+                }
+            ]
+        },
+        {
+            "index": 3,
+            "query": "Số đỏ",
+            "firstResultMs": 800,
+            "firstResultCount": 4,
+            "doneMs": 2322,
+            "totalCount": 58,
+            "zeroResult": false,
+            "topTitles": [
+                "So Do Tu Duy Danh Cho Sinh Vien Y Khoa",
+                "So Do Webiste Chiaki",
+                "So Do He Thong Luat",
+                "So Do He Thong Luat D 20261017",
+                "SO DO IT Solo Wes Montgomery",
+                "so do you want to be president?",
+                "So, Do Not Fear Them - alhamdulillah-library.blogspot.in.pdf",
+                "Sơ Đồ Kinh Đại Niệm Xứ",
+                "Sơ Đồ Tóm Tắt",
+                "Sơ Đồ Tư Duy 3300 Chữ Hán"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "Dumb Luck | so do",
+                    "resultCount": 48,
+                    "elapsedMs": 541
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Số đỏ",
+                    "resultCount": 20,
+                    "elapsedMs": 951
+                },
+                {
+                    "source": "AniList",
+                    "probes": "Dumb Luck | so do",
+                    "resultCount": 10,
+                    "elapsedMs": 479
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "so do | Dumb Luck",
+                    "resultCount": 10,
+                    "elapsedMs": 1844
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "Dumb Luck",
+                    "resultCount": 5,
+                    "elapsedMs": 1678
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "Dumb Luck",
+                    "resultCount": 2,
+                    "elapsedMs": 1097
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Số đỏ",
+                    "resultCount": 1,
+                    "elapsedMs": 1394
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "Dumb Luck",
+                    "elapsedMs": 47
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "so do | Dumb Luck",
+                    "elapsedMs": 1261
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "Dumb Luck",
+                    "elapsedMs": 275
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "Dumb Luck",
+                    "elapsedMs": 828
+                }
+            ]
+        },
+        {
+            "index": 4,
+            "query": "Đồi gió hú",
+            "firstResultMs": 591,
+            "firstResultCount": 1,
+            "doneMs": 1856,
+            "totalCount": 54,
+            "zeroResult": false,
+            "topTitles": [
+                "Emily Bronte’s Wuthering Heights Ed. 1st",
+                "Wuthering Heights Emily Bronte Urdu Syed Irfan Ali",
+                "Wuthering Heights",
+                "WUTHERING HEIGHTS",
+                "Wuthering Heights",
+                "Wuthering Heights",
+                "The Common Reader/\"Jane Eyre\" and \"Wuthering Heights\"",
+                "Wuthering Heights (1st edition)/Volume 1",
+                "Wuthering Heights (1st edition)/Volume 1/Chapter 1",
+                "Wuthering Heights (1st edition)/Volume 1/Chapter 10"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "doi gio hu | Wuthering Heights",
+                    "resultCount": 40,
+                    "elapsedMs": 533
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "Wuthering Heights | doi gio hu",
+                    "resultCount": 40,
+                    "elapsedMs": 1108
+                },
+                {
+                    "source": "AniList",
+                    "probes": "doi gio hu | Wuthering Heights",
+                    "resultCount": 1,
+                    "elapsedMs": 450
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "Wuthering Heights",
+                    "resultCount": 1,
+                    "elapsedMs": 867
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "Wuthering Heights",
+                    "resultCount": 1,
+                    "elapsedMs": 1359
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "Wuthering Heights",
+                    "resultCount": 1,
+                    "elapsedMs": 1460
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "Wuthering Heights",
+                    "elapsedMs": 37
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "doi gio hu | Wuthering Heights",
+                    "elapsedMs": 272
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "Wuthering Heights",
+                    "elapsedMs": 420
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Đồi gió hú",
+                    "elapsedMs": 982
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Đồi gió hú",
+                    "elapsedMs": 1231
+                }
+            ]
+        },
+        {
+            "index": 5,
+            "query": "Wuthering Heights",
+            "firstResultMs": 411,
+            "firstResultCount": 1,
+            "doneMs": 1864,
+            "totalCount": 54,
+            "zeroResult": false,
+            "topTitles": [
+                "Wuthering Heights",
+                "WUTHERING HEIGHTS",
+                "Wuthering Heights",
+                "Wuthering Heights",
+                "Wuthering Heights",
+                "Wuthering Heights",
+                "Wuthering Heights",
+                "Wuthering Heights Emily Bronte Urdu Syed Irfan Ali",
+                "Wuthering Heights (1st edition)/Volume 1",
+                "Wuthering Heights (1st edition)/Volume 1/Chapter 1"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "Wuthering Heights | doi gio hu",
+                    "resultCount": 40,
+                    "elapsedMs": 962
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "Wuthering Heights | doi gio hu",
+                    "resultCount": 40,
+                    "elapsedMs": 1212
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "Wuthering Heights",
+                    "resultCount": 1,
+                    "elapsedMs": 273
+                },
+                {
+                    "source": "AniList",
+                    "probes": "Wuthering Heights | doi gio hu",
+                    "resultCount": 1,
+                    "elapsedMs": 350
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "Wuthering Heights",
+                    "resultCount": 1,
+                    "elapsedMs": 579
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "Wuthering Heights",
+                    "resultCount": 1,
+                    "elapsedMs": 831
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "Wuthering Heights",
+                    "elapsedMs": 73
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "doi gio hu | Wuthering Heights",
+                    "elapsedMs": 225
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Wuthering Heights",
+                    "elapsedMs": 1084
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "Wuthering Heights",
+                    "elapsedMs": 1333
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Wuthering Heights",
+                    "elapsedMs": 1466
+                }
+            ]
+        },
+        {
+            "index": 6,
+            "query": "Crime and Punishment",
+            "firstResultMs": 628,
+            "firstResultCount": 5,
+            "doneMs": 2569,
+            "totalCount": 88,
+            "zeroResult": false,
+            "topTitles": [
+                "Crime and Punishment",
+                "Crime And Punishment",
+                "Crime and Punishment",
+                "Crime and Punishment",
+                "Crime and Punishment",
+                "Crime and Punishment",
+                "Crime and Punishment",
+                "Crime and Punishment",
+                "Crime and punishment",
+                "Crime and punishment"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "Crime and Punishment | toi ac va hinh phat",
+                    "resultCount": 50,
+                    "elapsedMs": 805
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "toi ac va hinh phat | Crime and Punishment",
+                    "resultCount": 40,
+                    "elapsedMs": 499
+                },
+                {
+                    "source": "AniList",
+                    "probes": "toi ac va hinh phat | Crime and Punishment",
+                    "resultCount": 10,
+                    "elapsedMs": 449
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "Crime and Punishment",
+                    "resultCount": 10,
+                    "elapsedMs": 1958
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "Crime and Punishment",
+                    "resultCount": 4,
+                    "elapsedMs": 978
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Crime and Punishment",
+                    "resultCount": 4,
+                    "elapsedMs": 1746
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "Crime and Punishment",
+                    "resultCount": 2,
+                    "elapsedMs": 1349
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "Crime and Punishment",
+                    "resultCount": 1,
+                    "elapsedMs": 1159
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "Crime and Punishment",
+                    "elapsedMs": 43
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "toi ac va hinh phat | Crime and Punishment",
+                    "elapsedMs": 267
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Crime and Punishment",
+                    "elapsedMs": 1546
+                }
+            ]
+        },
+        {
+            "index": 7,
+            "query": "Psychoanalysis",
+            "firstResultMs": 586,
+            "firstResultCount": 6,
+            "doneMs": 1251,
+            "totalCount": 46,
+            "zeroResult": false,
+            "topTitles": [
+                "Psychoanalysis a general psychology",
+                "psychoanalysis american literary criticism",
+                "Psychoanalysis and contemporary science",
+                "Psychoanalysis and contemporary science : an annual of integrative and interdisciplinary studies",
+                "psychoanalysis and history",
+                "Psychoanalysis and Literature",
+                "Psychoanalysis and management : the transformation",
+                "psychoanalysis and personality",
+                "psychoanalysis and religion",
+                "Psychoanalysis and--"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "Psychoanalysis",
+                    "resultCount": 40,
+                    "elapsedMs": 493
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "Psychoanalysis",
+                    "resultCount": 7,
+                    "elapsedMs": 988
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "Psychoanalysis",
+                    "resultCount": 6,
+                    "elapsedMs": 443
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "Psychoanalysis",
+                    "resultCount": 1,
+                    "elapsedMs": 452
+                },
+                {
+                    "source": "AniList",
+                    "probes": "Psychoanalysis",
+                    "resultCount": 1,
+                    "elapsedMs": 476
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Psychoanalysis",
+                    "resultCount": 1,
+                    "elapsedMs": 891
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "Psychoanalysis",
+                    "elapsedMs": 61
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "Psychoanalysis",
+                    "elapsedMs": 213
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "Psychoanalysis",
+                    "elapsedMs": 247
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "Psychoanalysis",
+                    "elapsedMs": 393
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Psychoanalysis",
+                    "elapsedMs": 831
+                }
+            ]
+        },
+        {
+            "index": 8,
+            "query": "Introduction to Psychology",
+            "firstResultMs": 188,
+            "firstResultCount": 1,
+            "doneMs": 2163,
+            "totalCount": 47,
+            "zeroResult": false,
+            "topTitles": [
+                "Introduction To Psychology",
+                "Introduction to psychology",
+                "Introduction to psychology",
+                "Introduction to Psychology",
+                "Introduction to psychology",
+                "Introduction to psychology",
+                "Introduction to psychology",
+                "Introduction to Psychology",
+                "Introduction to Psychology",
+                "Introduction to Psychology"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "Introduction to Psychology",
+                    "resultCount": 40,
+                    "elapsedMs": 1209
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "Introduction to Psychology",
+                    "resultCount": 12,
+                    "elapsedMs": 620
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "Introduction to Psychology",
+                    "resultCount": 10,
+                    "elapsedMs": 1818
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "Introduction to Psychology",
+                    "resultCount": 5,
+                    "elapsedMs": 1119
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Introduction to Psychology",
+                    "resultCount": 2,
+                    "elapsedMs": 944
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "Introduction to Psychology",
+                    "resultCount": 2,
+                    "elapsedMs": 1175
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "Introduction to Psychology",
+                    "resultCount": 1,
+                    "elapsedMs": 59
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "Introduction to Psychology",
+                    "resultCount": 1,
+                    "elapsedMs": 445
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "Introduction to Psychology",
+                    "elapsedMs": 217
+                },
+                {
+                    "source": "AniList",
+                    "probes": "Introduction to Psychology",
+                    "elapsedMs": 331
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Introduction to Psychology",
+                    "elapsedMs": 904
+                }
+            ]
+        },
+        {
+            "index": 9,
+            "query": "Computer Science",
+            "firstResultMs": 197,
+            "firstResultCount": 37,
+            "doneMs": 1450,
+            "totalCount": 103,
+            "zeroResult": false,
+            "topTitles": [
+                "The Cosmic Computer",
+                "Boomerang Analysis of Permutation Function of 3D-AES Block Cipher",
+                "CIA Reading Room cia-rdp78-03090a000500020008-6: CONTEMPORARY TOPICS IN COMPUTER SCIENCE",
+                "Collection de Profils Additionnels Pour Consultation -- Emails -- SN Computer Science",
+                "Computer Science NOV DEC 2024",
+                "Concordia's Thursday Report - Special Supplement: Report of the Committee to Review the Faculty of Engineering and Computer Science",
+                "Council of the Faculty of Engineering and Computer Science - 2000-10-27",
+                "Council of the Faculty of Engineering and Computer Science - 2004-04-23",
+                "Council of the Faculty of Engineering and Computer Science - 2007-11-23",
+                "Deep Learning Framework for Forecasting Diabetic Retinopathy: An Innovative Approach"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "computer science",
+                    "resultCount": 40,
+                    "elapsedMs": 509
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "computer science",
+                    "resultCount": 37,
+                    "elapsedMs": 65
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "computer science",
+                    "resultCount": 10,
+                    "elapsedMs": 1113
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "computer science",
+                    "resultCount": 6,
+                    "elapsedMs": 479
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "computer science",
+                    "resultCount": 6,
+                    "elapsedMs": 572
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "computer science",
+                    "resultCount": 2,
+                    "elapsedMs": 913
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "computer science",
+                    "resultCount": 1,
+                    "elapsedMs": 248
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "computer science",
+                    "resultCount": 1,
+                    "elapsedMs": 1185
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "computer science",
+                    "elapsedMs": 209
+                },
+                {
+                    "source": "AniList",
+                    "probes": "computer science",
+                    "elapsedMs": 453
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "computer science",
+                    "elapsedMs": 812
+                }
+            ]
+        },
+        {
+            "index": 10,
+            "query": "Python Programming",
+            "firstResultMs": 191,
+            "firstResultCount": 1,
+            "doneMs": 1347,
+            "totalCount": 43,
+            "zeroResult": false,
+            "topTitles": [
+                "Python Programming",
+                "Python Programming",
+                "Python Programming 3 Books In 1",
+                "Python Programming And Maching Learning Understanding How To Code Within 24 Hours 2 In 1",
+                "PYTHON PROGRAMMING FOR HACKERS. PT 1 - Getting Started.PDF",
+                "Python Programming For Teens",
+                "Python - Programming - MOOC - 2023",
+                "Python Programming Basic To Advanced",
+                "Python : programming art. supplement 1",
+                "Python : Programming: Your Step By Step Guide To Easily Learn Python in 7 Days"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "Python Programming",
+                    "resultCount": 40,
+                    "elapsedMs": 495
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "Python Programming",
+                    "resultCount": 10,
+                    "elapsedMs": 790
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "Python Programming",
+                    "resultCount": 7,
+                    "elapsedMs": 1056
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "Python Programming",
+                    "resultCount": 1,
+                    "elapsedMs": 64
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "Python Programming",
+                    "resultCount": 1,
+                    "elapsedMs": 472
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Python Programming",
+                    "resultCount": 1,
+                    "elapsedMs": 858
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "Python Programming",
+                    "elapsedMs": 201
+                },
+                {
+                    "source": "AniList",
+                    "probes": "Python Programming",
+                    "elapsedMs": 309
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Python Programming",
+                    "elapsedMs": 738
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "Python Programming",
+                    "elapsedMs": 922
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "Python Programming",
+                    "elapsedMs": 988
+                }
+            ]
+        },
+        {
+            "index": 11,
+            "query": "Deep Learning",
+            "firstResultMs": 163,
+            "firstResultCount": 1,
+            "doneMs": 1643,
+            "totalCount": 41,
+            "zeroResult": false,
+            "topTitles": [
+                "Deep learning approach for detecting and localizing brain tumor from magnetic resonance imaging images",
+                "Deep learning approaches for Braille detection and classification: comparative analysis",
+                "Deep learning based photovoltaic generation on time series load forecasting",
+                "Deep learning ensemble framework for multiclass diabetic retinopathy classification",
+                "Deep learning-based decision support system for weeds detection in wheat fields",
+                "Deep learning-based multi-tier sensitivity analysis network for document sensitivity classification",
+                "Deep Learning-Based Real-Time Data Quality Assessment and Anomaly Detection for Large-Scale Distributed Data Streams",
+                "A deep learning AlexNet model for classification of red blood cells in sickle cell anemia",
+                "A Study of Neutrosophic Sets and Deep Learning Models for Breast Cancer Classification",
+                "AI Based Predictive Modeling for Stock Market Dynamics Using Hybrid Deep Learning Approaches"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "Deep Learning",
+                    "resultCount": 40,
+                    "elapsedMs": 477
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "Deep Learning",
+                    "resultCount": 10,
+                    "elapsedMs": 1355
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Deep Learning",
+                    "resultCount": 9,
+                    "elapsedMs": 1109
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "Deep Learning",
+                    "resultCount": 6,
+                    "elapsedMs": 585
+                },
+                {
+                    "source": "AniList",
+                    "probes": "Deep Learning",
+                    "resultCount": 2,
+                    "elapsedMs": 428
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "Deep Learning",
+                    "resultCount": 2,
+                    "elapsedMs": 1025
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "Deep Learning",
+                    "resultCount": 1,
+                    "elapsedMs": 67
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "Deep Learning",
+                    "elapsedMs": 202
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "Deep Learning",
+                    "elapsedMs": 242
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Deep Learning",
+                    "elapsedMs": 945
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "Deep Learning",
+                    "elapsedMs": 1206
+                }
+            ]
+        },
+        {
+            "index": 12,
+            "query": "My Hero Academia",
+            "firstResultMs": 624,
+            "firstResultCount": 20,
+            "doneMs": 1445,
+            "totalCount": 26,
+            "zeroResult": false,
+            "topTitles": [
+                "My Hero Academia",
+                "My Hero Academia",
+                "MY HERO ACADEMIA TWO HEROES",
+                "My Hero Academia Volume 33 PDF Room",
+                "My Hero Academia Volume 34 PDF Room",
+                "My Hero Academia Wattpad Archive",
+                "My Hero Academia: International",
+                "My Hero Academia: Season 1",
+                "My Hero Academia: Season 4 Part 1 (Disc 1)",
+                "MY HERO ACADEMIA: YOURE NEXT"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "My Hero Academia",
+                    "resultCount": 25,
+                    "elapsedMs": 459
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "My Hero Academia",
+                    "resultCount": 19,
+                    "elapsedMs": 1043
+                },
+                {
+                    "source": "AniList",
+                    "probes": "My Hero Academia",
+                    "resultCount": 10,
+                    "elapsedMs": 582
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "My Hero Academia",
+                    "resultCount": 10,
+                    "elapsedMs": 986
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "My Hero Academia",
+                    "elapsedMs": 26
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "My Hero Academia",
+                    "elapsedMs": 204
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "My Hero Academia",
+                    "elapsedMs": 269
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "My Hero Academia",
+                    "elapsedMs": 804
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "My Hero Academia",
+                    "elapsedMs": 851
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "My Hero Academia",
+                    "elapsedMs": 941
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "My Hero Academia",
+                    "elapsedMs": 1161
+                }
+            ]
+        },
+        {
+            "index": 13,
+            "query": "One Piece",
+            "firstResultMs": 212,
+            "firstResultCount": 14,
+            "doneMs": 1765,
+            "totalCount": 57,
+            "zeroResult": false,
+            "topTitles": [
+                "One Piece",
+                "One Piece Volume 10 in Italiano",
+                "One Piece Volume 5 - Italiano",
+                "One Piece Volume 7 in Italiano",
+                "One Piece 1084 #scrub",
+                "ONE PIECE FILM RED",
+                "One piece high efficiency dual flush toilet Toilette un",
+                "One Piece Nanatsu Jima No Daihihou Manual JPN",
+                "One Piece tomos 20-24",
+                "One Piece: Tập 91 - 133"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "One Piece",
+                    "resultCount": 40,
+                    "elapsedMs": 487
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "One Piece",
+                    "resultCount": 20,
+                    "elapsedMs": 1016
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "One Piece",
+                    "resultCount": 14,
+                    "elapsedMs": 58
+                },
+                {
+                    "source": "AniList",
+                    "probes": "One Piece",
+                    "resultCount": 10,
+                    "elapsedMs": 576
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "One Piece",
+                    "resultCount": 10,
+                    "elapsedMs": 793
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "One Piece",
+                    "resultCount": 10,
+                    "elapsedMs": 1349
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "One Piece",
+                    "resultCount": 8,
+                    "elapsedMs": 383
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "One Piece",
+                    "resultCount": 1,
+                    "elapsedMs": 247
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "One Piece",
+                    "resultCount": 1,
+                    "elapsedMs": 1147
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "One Piece",
+                    "elapsedMs": 197
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "One Piece",
+                    "elapsedMs": 908
+                }
+            ]
+        },
+        {
+            "index": 14,
+            "query": "Berserk",
+            "firstResultMs": 528,
+            "firstResultCount": 2,
+            "doneMs": 1224,
+            "totalCount": 48,
+            "zeroResult": false,
+            "topTitles": [
+                "Berserk",
+                "Berserk",
+                "Berserk",
+                "Berserk",
+                "Berserk",
+                "Berserk - Tome 21 à 30 (Kentaro Miura) VF",
+                "Berserk - Tome 31 à 40 (Kentaro Miura) VF",
+                "Berserk - Tome 41 (Kentaro Miura) VF",
+                "Berserk manga",
+                "Berserk mangá ptbr"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "Berserk",
+                    "resultCount": 40,
+                    "elapsedMs": 719
+                },
+                {
+                    "source": "AniList",
+                    "probes": "Berserk",
+                    "resultCount": 10,
+                    "elapsedMs": 600
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "Berserk",
+                    "resultCount": 4,
+                    "elapsedMs": 573
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "Berserk",
+                    "resultCount": 3,
+                    "elapsedMs": 397
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "Berserk",
+                    "resultCount": 1,
+                    "elapsedMs": 449
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Berserk",
+                    "resultCount": 1,
+                    "elapsedMs": 898
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "Berserk",
+                    "elapsedMs": 60
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "Berserk",
+                    "elapsedMs": 209
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "Berserk",
+                    "elapsedMs": 383
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Berserk",
+                    "elapsedMs": 835
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "Berserk",
+                    "elapsedMs": 965
+                }
+            ]
+        },
+        {
+            "index": 15,
+            "query": "Manga tiếng Nhật",
+            "firstResultMs": 1007,
+            "firstResultCount": 1,
+            "doneMs": 2125,
+            "totalCount": 21,
+            "zeroResult": false,
+            "topTitles": [
+                "Địa lý đại cương về thế giới/Châu Á/Đông Á/Nhật Bản/2",
+                "Chainsaw Man",
+                "Jujutsu Kaisen",
+                "Berserk",
+                "One Piece",
+                "Attack on Titan",
+                "Demon Slayer: Kimetsu no Yaiba",
+                "Tokyo Ghoul",
+                "Goodnight Punpun",
+                "My Hero Academia"
+            ],
+            "diagnostics": [
+                {
+                    "source": "AniList",
+                    "probes": "manga tieng nhat",
+                    "resultCount": 10,
+                    "elapsedMs": 1000
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "manga tieng nhat",
+                    "resultCount": 10,
+                    "elapsedMs": 1919
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Manga tiếng Nhật",
+                    "resultCount": 1,
+                    "elapsedMs": 864
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "manga tieng nhat",
+                    "elapsedMs": 27
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "manga tieng nhat",
+                    "elapsedMs": 233
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "manga tieng nhat",
+                    "elapsedMs": 245
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "manga tieng nhat",
+                    "elapsedMs": 266
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "manga tieng nhat",
+                    "elapsedMs": 265
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "manga tieng nhat",
+                    "elapsedMs": 866
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "manga tieng nhat",
+                    "elapsedMs": 867
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Manga tiếng Nhật",
+                    "elapsedMs": 872
+                }
+            ]
+        },
+        {
+            "index": 16,
+            "query": "Manhwa tiếng Hàn",
+            "firstResultMs": 184,
+            "firstResultCount": 12,
+            "doneMs": 1538,
+            "totalCount": 32,
+            "zeroResult": false,
+            "topTitles": [
+                "Anatomy and Physiology 2e",
+                "Clinical Nursing Skills",
+                "College Physics For AP® Courses 2e",
+                "Entrepreneurship",
+                "Foundations of Information Systems",
+                "Introduction to Business 2e",
+                "Introduction to Philosophy",
+                "Introduction to Sociology 3e",
+                "Lifespan Development",
+                "Principles of Accounting, Volume 1: Financial Accounting"
+            ],
+            "diagnostics": [
+                {
+                    "source": "OpenStax",
+                    "probes": "manhwa tieng han",
+                    "resultCount": 12,
+                    "elapsedMs": 29
+                },
+                {
+                    "source": "AniList",
+                    "probes": "manhwa tieng han",
+                    "resultCount": 10,
+                    "elapsedMs": 661
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "manhwa tieng han",
+                    "resultCount": 10,
+                    "elapsedMs": 1308
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "manhwa tieng han",
+                    "elapsedMs": 200
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "manhwa tieng han",
+                    "elapsedMs": 248
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "manhwa tieng han",
+                    "elapsedMs": 274
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "manhwa tieng han",
+                    "elapsedMs": 779
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Manhwa tiếng Hàn",
+                    "elapsedMs": 813
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Manhwa tiếng Hàn",
+                    "elapsedMs": 848
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "manhwa tieng han",
+                    "elapsedMs": 883
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "manhwa tieng han",
+                    "elapsedMs": 924
+                }
+            ]
+        },
+        {
+            "index": 17,
+            "query": "Children's fairy tales",
+            "firstResultMs": 589,
+            "firstResultCount": 6,
+            "doneMs": 1404,
+            "totalCount": 2,
+            "zeroResult": false,
+            "topTitles": [
+                "My blind children's fairy tales",
+                "Hans Andersen's Fairy Tales/Children's Prattle"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "Children's fairy tales",
+                    "resultCount": 20,
+                    "elapsedMs": 1115
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "Children's fairy tales",
+                    "resultCount": 11,
+                    "elapsedMs": 714
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "Children's fairy tales",
+                    "resultCount": 10,
+                    "elapsedMs": 1077
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "Children's fairy tales",
+                    "resultCount": 6,
+                    "elapsedMs": 468
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "Children's fairy tales",
+                    "resultCount": 1,
+                    "elapsedMs": 997
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "Children's fairy tales",
+                    "resultCount": 1,
+                    "elapsedMs": 1170
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "Children's fairy tales",
+                    "elapsedMs": 34
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "Children's fairy tales",
+                    "elapsedMs": 212
+                },
+                {
+                    "source": "AniList",
+                    "probes": "Children's fairy tales",
+                    "elapsedMs": 324
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Children's fairy tales",
+                    "elapsedMs": 852
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Children's fairy tales",
+                    "elapsedMs": 957
+                }
+            ]
+        },
+        {
+            "index": 18,
+            "query": "Open textbooks",
+            "firstResultMs": 427,
+            "firstResultCount": 13,
+            "doneMs": 1835,
+            "totalCount": 14,
+            "zeroResult": false,
+            "topTitles": [
+                "ERIC ED504777: Open Learning: What Do Open Textbooks Tell Us about the Revolution in Education? Research & Occasional Paper Series: CSHE.1.09",
+                "ERIC ED507058: Affordable and Open Textbooks: An Exploratory Study of Faculty Attitudes. Research & Occasional Paper Series. CSHE.9.09",
+                "ERIC EJ1001022: A Preliminary Examination of the Cost Savings and Learning Impacts of Using Open Textbooks in Middle and High School Science Classes",
+                "ERIC EJ1039817: Towards Development of OER Derived Custom-Built Open Textbooks: A Baseline Survey of University Teachers at the University of the South Pacific",
+                "ERIC EJ1065145: Strategies for the Adoption of Open Textbooks: The Latin American Open Textbooks Initiative",
+                "ERIC EJ1082205: Mainstreaming Open Textbooks: Educator Perspectives on the Impact of OpenStax College Open Textbooks",
+                "ERIC EJ1103945: Creating Open Textbooks: A Unique Partnership between Oregon State University Libraries and Press and Open Oregon State",
+                "ERIC EJ1117441: Development of Open Textbooks Learning Analytics System",
+                "ERIC EJ1146234: Rating the Quality of Open Textbooks: How Reviewer and Text Characteristics Predict Ratings",
+                "ERIC EJ1146242: Investigating the Perceptions, Use, and Impact of Open Textbooks: A Survey of Post-Secondary Students in British Columbia"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "Open textbooks",
+                    "resultCount": 13,
+                    "elapsedMs": 263
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "Open textbooks",
+                    "resultCount": 10,
+                    "elapsedMs": 1597
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Open textbooks",
+                    "resultCount": 6,
+                    "elapsedMs": 826
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "Open textbooks",
+                    "resultCount": 1,
+                    "elapsedMs": 447
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "Open textbooks",
+                    "resultCount": 1,
+                    "elapsedMs": 546
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "Open textbooks",
+                    "elapsedMs": 64
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "Open textbooks",
+                    "elapsedMs": 194
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "Open textbooks",
+                    "elapsedMs": 233
+                },
+                {
+                    "source": "AniList",
+                    "probes": "Open textbooks",
+                    "elapsedMs": 389
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Open textbooks",
+                    "elapsedMs": 937
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "Open textbooks",
+                    "elapsedMs": 1081
+                }
+            ]
+        },
+        {
+            "index": 19,
+            "query": "Triết học phương Đông",
+            "firstResultMs": 381,
+            "firstResultCount": 2,
+            "doneMs": 1482,
+            "totalCount": 2,
+            "zeroResult": false,
+            "topTitles": [
+                "Triết học phương Đông (Trung Hoa, Ấn Độ và các nước Hồi giáo)",
+                "Tâm: Triết học phương Đông"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "triet hoc phuong dong",
+                    "resultCount": 10,
+                    "elapsedMs": 1304
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "Triết học phương Đông",
+                    "resultCount": 5,
+                    "elapsedMs": 944
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "triet hoc phuong dong",
+                    "resultCount": 2,
+                    "elapsedMs": 252
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "triet hoc phuong dong",
+                    "elapsedMs": 72
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "triet hoc phuong dong",
+                    "elapsedMs": 201
+                },
+                {
+                    "source": "AniList",
+                    "probes": "triet hoc phuong dong",
+                    "elapsedMs": 267
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "triet hoc phuong dong",
+                    "elapsedMs": 274
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "triet hoc phuong dong",
+                    "elapsedMs": 757
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "triet hoc phuong dong",
+                    "elapsedMs": 817
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "triet hoc phuong dong",
+                    "elapsedMs": 902
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "Triết học phương Đông",
+                    "elapsedMs": 1297
+                }
+            ]
+        },
+        {
+            "index": 20,
+            "query": "Sách khoa học phổ thông",
+            "firstResultMs": 1233,
+            "firstResultCount": 1,
+            "doneMs": 1524,
+            "totalCount": 15,
+            "zeroResult": false,
+            "topTitles": [
+                "Vietnamese/School",
+                "Khoa học tự nhiên 6",
+                "Tin học 10: Python",
+                "Trang Chính",
+                "Bách khoa thư về Động vật",
+                "The Art of Music: Music Appreciation with an Equity Lens",
+                "Operating Systems and Infrastructure in Data Science",
+                "Teaching Low Brass",
+                "Tools for Podcasting",
+                "Writing for Electronic Media"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "khoa hoc pho thong",
+                    "resultCount": 10,
+                    "elapsedMs": 1306
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "khoa học phổ thông",
+                    "resultCount": 4,
+                    "elapsedMs": 1219
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "khoa hoc pho thong",
+                    "resultCount": 1,
+                    "elapsedMs": 1067
+                },
+                {
+                    "source": "AniList",
+                    "probes": "khoa hoc pho thong",
+                    "elapsedMs": 8
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "khoa hoc pho thong",
+                    "elapsedMs": 70
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "khoa hoc pho thong",
+                    "elapsedMs": 200
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "khoa hoc pho thong",
+                    "elapsedMs": 242
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "khoa hoc pho thong",
+                    "elapsedMs": 271
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "khoa hoc pho thong",
+                    "elapsedMs": 827
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "khoa hoc pho thong",
+                    "elapsedMs": 839
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "khoa học phổ thông",
+                    "elapsedMs": 1234
+                }
+            ]
+        },
+        {
+            "index": 21,
+            "query": "horror",
+            "firstResultMs": 536,
+            "firstResultCount": 1,
+            "doneMs": 1241,
+            "totalCount": 102,
+            "zeroResult": false,
+            "topTitles": [
+                "Conan Stories",
+                "Ghost Stories",
+                "Lord Peter Views the Body",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "The Lost Stradivarius",
+                "The Necromancers",
+                "The Place Called Dagon"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "horror",
+                    "resultCount": 40,
+                    "elapsedMs": 870
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "horror",
+                    "resultCount": 31,
+                    "elapsedMs": 437
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "horror",
+                    "resultCount": 12,
+                    "elapsedMs": 691
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "horror",
+                    "resultCount": 8,
+                    "elapsedMs": 561
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "horror",
+                    "resultCount": 7,
+                    "elapsedMs": 817
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "horror",
+                    "resultCount": 4,
+                    "elapsedMs": 464
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "horror",
+                    "resultCount": 1,
+                    "elapsedMs": 428
+                },
+                {
+                    "source": "AniList",
+                    "probes": "horror",
+                    "elapsedMs": 3
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "horror",
+                    "elapsedMs": 66
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "horror",
+                    "elapsedMs": 204
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "horror",
+                    "elapsedMs": 953
+                }
+            ]
+        },
+        {
+            "index": 22,
+            "query": "science fiction",
+            "firstResultMs": 166,
+            "firstResultCount": 37,
+            "doneMs": 1653,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "Black No More",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "science fiction",
+                    "resultCount": 40,
+                    "elapsedMs": 508
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "science fiction",
+                    "resultCount": 37,
+                    "elapsedMs": 52
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "science fiction",
+                    "resultCount": 33,
+                    "elapsedMs": 680
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "science fiction",
+                    "resultCount": 12,
+                    "elapsedMs": 471
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "science fiction",
+                    "resultCount": 10,
+                    "elapsedMs": 1353
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "science fiction",
+                    "resultCount": 8,
+                    "elapsedMs": 598
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "science fiction",
+                    "resultCount": 2,
+                    "elapsedMs": 427
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "science fiction",
+                    "resultCount": 1,
+                    "elapsedMs": 920
+                },
+                {
+                    "source": "AniList",
+                    "probes": "science fiction",
+                    "elapsedMs": 38
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "science fiction",
+                    "elapsedMs": 211
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "science fiction",
+                    "elapsedMs": 829
+                }
+            ]
+        },
+        {
+            "index": 23,
+            "query": "mystery",
+            "firstResultMs": 578,
+            "firstResultCount": 2,
+            "doneMs": 1257,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "Partners in Crime",
+                "Short Fiction",
+                "The Adventures of Sherlock Holmes",
+                "The Bungalow Mystery",
+                "The Cheyne Mystery",
+                "The Layton Court Mystery",
+                "The Mystery at Lilac Inn",
+                "The Mystery of 31, New Inn",
+                "The Mystery of Edwin Drood",
+                "The Mystery of the Barranca"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "mystery",
+                    "resultCount": 49,
+                    "elapsedMs": 727
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "mystery",
+                    "resultCount": 40,
+                    "elapsedMs": 886
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "mystery",
+                    "resultCount": 20,
+                    "elapsedMs": 964
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "mystery",
+                    "resultCount": 12,
+                    "elapsedMs": 711
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "mystery",
+                    "resultCount": 9,
+                    "elapsedMs": 586
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "mystery",
+                    "resultCount": 4,
+                    "elapsedMs": 695
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "mystery",
+                    "resultCount": 2,
+                    "elapsedMs": 468
+                },
+                {
+                    "source": "AniList",
+                    "probes": "mystery",
+                    "elapsedMs": 3
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "mystery",
+                    "elapsedMs": 39
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "mystery",
+                    "elapsedMs": 207
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "mystery",
+                    "elapsedMs": 781
+                }
+            ]
+        },
+        {
+            "index": 24,
+            "query": "romance",
+            "firstResultMs": 525,
+            "firstResultCount": 1,
+            "doneMs": 1252,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "Contending Forces",
+                "María",
+                "Poetry",
+                "Poetry",
+                "Romance",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "The Dead Letter",
+                "The Fifth Queen Crowned"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "romance",
+                    "resultCount": 49,
+                    "elapsedMs": 691
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "romance",
+                    "resultCount": 40,
+                    "elapsedMs": 992
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "romance",
+                    "resultCount": 20,
+                    "elapsedMs": 925
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "romance",
+                    "resultCount": 12,
+                    "elapsedMs": 487
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "romance",
+                    "resultCount": 7,
+                    "elapsedMs": 578
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "romance",
+                    "resultCount": 7,
+                    "elapsedMs": 751
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "romance",
+                    "resultCount": 1,
+                    "elapsedMs": 456
+                },
+                {
+                    "source": "AniList",
+                    "probes": "romance",
+                    "elapsedMs": 3
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "romance",
+                    "elapsedMs": 24
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "romance",
+                    "elapsedMs": 215
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "romance",
+                    "elapsedMs": 845
+                }
+            ]
+        },
+        {
+            "index": 25,
+            "query": "adventure",
+            "firstResultMs": 597,
+            "firstResultCount": 12,
+            "doneMs": 1438,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "Brigadier Gerard Stories",
+                "Catriona",
+                "Jibby Jones",
+                "Short Fiction",
+                "The Adventures of Sherlock Holmes",
+                "The Book of Wonder",
+                "The Purple Land",
+                "The Special Correspondent",
+                "The Splendid Spur",
+                "The Story of Doctor Dolittle"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "adventure",
+                    "resultCount": 50,
+                    "elapsedMs": 742
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "adventure",
+                    "resultCount": 40,
+                    "elapsedMs": 910
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "adventure",
+                    "resultCount": 15,
+                    "elapsedMs": 1055
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "adventure",
+                    "resultCount": 12,
+                    "elapsedMs": 485
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "adventure",
+                    "resultCount": 10,
+                    "elapsedMs": 1139
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "adventure",
+                    "resultCount": 6,
+                    "elapsedMs": 585
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "adventure",
+                    "resultCount": 3,
+                    "elapsedMs": 498
+                },
+                {
+                    "source": "AniList",
+                    "probes": "adventure",
+                    "elapsedMs": 7
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "adventure",
+                    "elapsedMs": 63
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "adventure",
+                    "elapsedMs": 211
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "adventure",
+                    "elapsedMs": 980
+                }
+            ]
+        },
+        {
+            "index": 26,
+            "query": "fairy tales",
+            "firstResultMs": 570,
+            "firstResultCount": 12,
+            "doneMs": 1393,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "Household Tales",
+                "Indian Fairy Tales",
+                "Irish Fairy Tales",
+                "On a Pincushion",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Russian Folktales",
+                "Short Fiction"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "fairy tales",
+                    "resultCount": 46,
+                    "elapsedMs": 675
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "fairy tales",
+                    "resultCount": 40,
+                    "elapsedMs": 1034
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "fairy tales",
+                    "resultCount": 20,
+                    "elapsedMs": 832
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "fairy tales",
+                    "resultCount": 12,
+                    "elapsedMs": 464
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "fairy tales",
+                    "resultCount": 10,
+                    "elapsedMs": 921
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "fairy tales",
+                    "resultCount": 8,
+                    "elapsedMs": 1115
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "fairy tales",
+                    "resultCount": 4,
+                    "elapsedMs": 974
+                },
+                {
+                    "source": "AniList",
+                    "probes": "fairy tales",
+                    "elapsedMs": 6
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "fairy tales",
+                    "elapsedMs": 62
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "fairy tales",
+                    "elapsedMs": 197
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "fairy tales",
+                    "elapsedMs": 876
+                }
+            ]
+        },
+        {
+            "index": 27,
+            "query": "history",
+            "firstResultMs": 176,
+            "firstResultCount": 3,
+            "doneMs": 2132,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "A General History of the Pirates",
+                "Cup of Gold",
+                "Essays",
+                "History of the Peloponnesian War",
+                "Poetry",
+                "Sentimental Education",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "The History of Henry Esmond"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "history",
+                    "resultCount": 49,
+                    "elapsedMs": 715
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "history",
+                    "resultCount": 40,
+                    "elapsedMs": 1191
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "history",
+                    "resultCount": 13,
+                    "elapsedMs": 498
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "history",
+                    "resultCount": 12,
+                    "elapsedMs": 690
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "history",
+                    "resultCount": 10,
+                    "elapsedMs": 594
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "history",
+                    "resultCount": 10,
+                    "elapsedMs": 1825
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "history",
+                    "resultCount": 3,
+                    "elapsedMs": 64
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "history",
+                    "resultCount": 2,
+                    "elapsedMs": 466
+                },
+                {
+                    "source": "AniList",
+                    "probes": "history",
+                    "elapsedMs": 5
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "history",
+                    "elapsedMs": 204
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "history",
+                    "elapsedMs": 801
+                }
+            ]
+        },
+        {
+            "index": 28,
+            "query": "philosophy",
+            "firstResultMs": 162,
+            "firstResultCount": 1,
+            "doneMs": 1496,
+            "totalCount": 116,
+            "zeroResult": false,
+            "topTitles": [
+                "A Treatise of Human Nature",
+                "Analects",
+                "Beyond Good and Evil",
+                "Democracy and Education",
+                "Man and Superman",
+                "Moral Letters to Lucilius",
+                "On the Making of Man",
+                "Philosophical Works",
+                "Reflections on the Revolution in France",
+                "The Consolation of Philosophy"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "philosophy",
+                    "resultCount": 50,
+                    "elapsedMs": 686
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "philosophy",
+                    "resultCount": 40,
+                    "elapsedMs": 1181
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "philosophy",
+                    "resultCount": 12,
+                    "elapsedMs": 718
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "philosophy",
+                    "resultCount": 10,
+                    "elapsedMs": 1245
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "philosophy",
+                    "resultCount": 3,
+                    "elapsedMs": 497
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "philosophy",
+                    "resultCount": 2,
+                    "elapsedMs": 982
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "philosophy",
+                    "resultCount": 1,
+                    "elapsedMs": 62
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "philosophy",
+                    "resultCount": 1,
+                    "elapsedMs": 529
+                },
+                {
+                    "source": "AniList",
+                    "probes": "philosophy",
+                    "elapsedMs": 4
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "philosophy",
+                    "elapsedMs": 197
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "philosophy",
+                    "elapsedMs": 854
+                }
+            ]
+        },
+        {
+            "index": 29,
+            "query": "poetry",
+            "firstResultMs": 559,
+            "firstResultCount": 2,
+            "doneMs": 1537,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Poetry"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "poetry",
+                    "resultCount": 50,
+                    "elapsedMs": 754
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "poetry",
+                    "resultCount": 40,
+                    "elapsedMs": 847
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "poetry",
+                    "resultCount": 12,
+                    "elapsedMs": 799
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "poetry",
+                    "resultCount": 10,
+                    "elapsedMs": 1254
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "poetry",
+                    "resultCount": 7,
+                    "elapsedMs": 622
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "poetry",
+                    "resultCount": 2,
+                    "elapsedMs": 457
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "poetry",
+                    "resultCount": 2,
+                    "elapsedMs": 922
+                },
+                {
+                    "source": "AniList",
+                    "probes": "poetry",
+                    "elapsedMs": 5
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "poetry",
+                    "elapsedMs": 58
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "poetry",
+                    "elapsedMs": 207
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "poetry",
+                    "elapsedMs": 1006
+                }
+            ]
+        },
+        {
+            "index": 30,
+            "query": "children",
+            "firstResultMs": 601,
+            "firstResultCount": 50,
+            "doneMs": 1616,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "Children’s Stories",
+                "Five Children and It",
+                "Household Tales",
+                "Just So Stories",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Short Fiction",
+                "The Blue Bird",
+                "The Railway Children"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "children",
+                    "resultCount": 50,
+                    "elapsedMs": 455
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "children",
+                    "resultCount": 40,
+                    "elapsedMs": 929
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "children",
+                    "resultCount": 20,
+                    "elapsedMs": 858
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "children",
+                    "resultCount": 12,
+                    "elapsedMs": 695
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "children",
+                    "resultCount": 10,
+                    "elapsedMs": 1147
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "children",
+                    "resultCount": 4,
+                    "elapsedMs": 800
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "children",
+                    "resultCount": 1,
+                    "elapsedMs": 495
+                },
+                {
+                    "source": "AniList",
+                    "probes": "children",
+                    "elapsedMs": 4
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "children",
+                    "elapsedMs": 27
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "children",
+                    "elapsedMs": 198
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "children",
+                    "elapsedMs": 1304
+                }
+            ]
+        },
+        {
+            "index": 31,
+            "query": "science",
+            "firstResultMs": 198,
+            "firstResultCount": 37,
+            "doneMs": 1906,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "A Fighting Man of Mars",
+                "Black No More",
+                "Can Such Things Be?",
+                "Philosophical Works",
+                "Poetry",
+                "Poetry",
+                "Robur the Conqueror",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Science Fiction"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "science",
+                    "resultCount": 50,
+                    "elapsedMs": 809
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "science",
+                    "resultCount": 40,
+                    "elapsedMs": 1415
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "science",
+                    "resultCount": 37,
+                    "elapsedMs": 62
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "science",
+                    "resultCount": 12,
+                    "elapsedMs": 762
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "science",
+                    "resultCount": 11,
+                    "elapsedMs": 617
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "science",
+                    "resultCount": 10,
+                    "elapsedMs": 493
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "science",
+                    "resultCount": 10,
+                    "elapsedMs": 1262
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "science",
+                    "resultCount": 3,
+                    "elapsedMs": 957
+                },
+                {
+                    "source": "AniList",
+                    "probes": "science",
+                    "elapsedMs": 4
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "science",
+                    "elapsedMs": 212
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "science",
+                    "elapsedMs": 883
+                }
+            ]
+        },
+        {
+            "index": 32,
+            "query": "economics",
+            "firstResultMs": 160,
+            "firstResultCount": 3,
+            "doneMs": 2480,
+            "totalCount": 115,
+            "zeroResult": false,
+            "topTitles": [
+                "Women and Economics",
+                "Biblical Sense Economics Fall 2025 Updated eBook",
+                "Bulletin",
+                "Canadian Home Economics Journal, 32( 1), 1982",
+                "Canadian Home Economics Journal, 37( 2), 1987",
+                "Canadian Home Economics Journal, 40( 3), 1990",
+                "Canadian Home Economics Journal, 46( 4), 1996.",
+                "Canning corn and tomatoes.",
+                "Canning meat at home",
+                "Care of ferns."
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "economics",
+                    "resultCount": 50,
+                    "elapsedMs": 804
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "economics",
+                    "resultCount": 40,
+                    "elapsedMs": 727
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "economics",
+                    "resultCount": 10,
+                    "elapsedMs": 2037
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "economics",
+                    "resultCount": 6,
+                    "elapsedMs": 1944
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "economics",
+                    "resultCount": 5,
+                    "elapsedMs": 451
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "economics",
+                    "resultCount": 4,
+                    "elapsedMs": 596
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "economics",
+                    "resultCount": 3,
+                    "elapsedMs": 43
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "economics",
+                    "resultCount": 1,
+                    "elapsedMs": 248
+                },
+                {
+                    "source": "AniList",
+                    "probes": "economics",
+                    "elapsedMs": 7
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "economics",
+                    "elapsedMs": 206
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "economics",
+                    "elapsedMs": 1693
+                }
+            ]
+        },
+        {
+            "index": 33,
+            "query": "religion",
+            "firstResultMs": 706,
+            "firstResultCount": 5,
+            "doneMs": 1646,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "A Day at a Time",
+                "Poetry",
+                "Religion and the Rise of Capitalism",
+                "Short Fiction",
+                "The Prophet",
+                "The Religion of Nature Delineated",
+                "Verses on Various Occasions",
+                "Arrest dv sovverain senat de Savoye, avec l'ordre de son Altesse, sur le faict de la religion.",
+                "Buddhism as a Religion: Its Historical Development and its Present Conditions; from the German",
+                "Chris Meniw - Religion Espiritualidad Era Agentica [ES]"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "religion",
+                    "resultCount": 50,
+                    "elapsedMs": 755
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "religion",
+                    "resultCount": 40,
+                    "elapsedMs": 1150
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "religion",
+                    "resultCount": 10,
+                    "elapsedMs": 1255
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "religion",
+                    "resultCount": 8,
+                    "elapsedMs": 1036
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "religion",
+                    "resultCount": 7,
+                    "elapsedMs": 546
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "religion",
+                    "resultCount": 5,
+                    "elapsedMs": 501
+                },
+                {
+                    "source": "AniList",
+                    "probes": "religion",
+                    "resultCount": 2,
+                    "elapsedMs": 509
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "religion",
+                    "resultCount": 2,
+                    "elapsedMs": 949
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "religion",
+                    "elapsedMs": 188
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "religion",
+                    "elapsedMs": 216
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "religion",
+                    "elapsedMs": 846
+                }
+            ]
+        },
+        {
+            "index": 34,
+            "query": "biography",
+            "firstResultMs": 583,
+            "firstResultCount": 10,
+            "doneMs": 1378,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "A General History of the Pirates",
+                "Chivalry",
+                "Domnei",
+                "Figures of Earth",
+                "Jurgen",
+                "Orlando",
+                "Queen Victoria",
+                "Recollections of Full Years",
+                "The Cords of Vanity",
+                "The Cream of the Jest"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "biography",
+                    "resultCount": 50,
+                    "elapsedMs": 747
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "biography",
+                    "resultCount": 40,
+                    "elapsedMs": 1071
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "biography",
+                    "resultCount": 12,
+                    "elapsedMs": 696
+                },
+                {
+                    "source": "AniList",
+                    "probes": "biography",
+                    "resultCount": 10,
+                    "elapsedMs": 473
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "biography",
+                    "resultCount": 8,
+                    "elapsedMs": 941
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "biography",
+                    "resultCount": 7,
+                    "elapsedMs": 606
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "biography",
+                    "resultCount": 7,
+                    "elapsedMs": 1004
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "biography",
+                    "resultCount": 1,
+                    "elapsedMs": 483
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "biography",
+                    "elapsedMs": 63
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "biography",
+                    "elapsedMs": 204
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "biography",
+                    "elapsedMs": 846
+                }
+            ]
+        },
+        {
+            "index": 35,
+            "query": "psychology",
+            "firstResultMs": 172,
+            "firstResultCount": 1,
+            "doneMs": 96723,
+            "totalCount": 120,
+            "zeroResult": false,
+            "timedOut": true,
+            "topTitles": [
+                "Dialogues",
+                "Human Nature and Conduct",
+                "Psychology 2e",
+                "A First Book in Psychology",
+                "Catholic Encyclopedia (1913)/Psychology",
+                "Collected Papers on Analytical Psychology",
+                "Collected Papers on Analytical Psychology/Author's Preface",
+                "Collected Papers on Analytical Psychology/Chapter 14",
+                "Dream Psychology",
+                "Group Psychology and the Analysis of the Ego"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "psychology",
+                    "resultCount": 49,
+                    "elapsedMs": 677
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "psychology",
+                    "resultCount": 40,
+                    "elapsedMs": 843
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "psychology",
+                    "resultCount": 10,
+                    "elapsedMs": 1564
+                },
+                {
+                    "source": "AniList",
+                    "probes": "psychology",
+                    "resultCount": 7,
+                    "elapsedMs": 443
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "psychology",
+                    "resultCount": 7,
+                    "elapsedMs": 927
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "psychology",
+                    "resultCount": 5,
+                    "elapsedMs": 1041
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "psychology",
+                    "resultCount": 4,
+                    "elapsedMs": 481
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "psychology",
+                    "resultCount": 2,
+                    "elapsedMs": 457
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "psychology",
+                    "resultCount": 1,
+                    "elapsedMs": 67
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "psychology",
+                    "elapsedMs": 199
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "psychology",
+                    "elapsedMs": 793
+                }
+            ]
+        },
+        {
+            "index": 36,
+            "query": "self-help",
+            "firstResultMs": 957,
+            "firstResultCount": 1,
+            "doneMs": 9660,
+            "totalCount": 85,
+            "zeroResult": false,
+            "topTitles": [
+                "Acceptability of Online Self-Help to People With Depression: Users' Views of MoodGYM Versus Informational Websites.",
+                "Ben's Self Help Collection",
+                "ERIC ED082336: Organization and Financing of Self-Help Education in Kenya. Financing Educational Systems: Specific Case Studies-4.",
+                "Florida's needy farmers making own way : tenants, sharecroppers and other low-income rural families show gains under self-help program",
+                "Interest rate on advances to Self-Help Groups (8-Apr-2003)",
+                "North American self-help clearinghouse resource catalogue",
+                "Qualitative process evaluation of a problem-solving guided self-help manual for family carers of young people with first-episode psychosis.",
+                "Rashtriya Mahila Kosh-Permission to self-help group to determine rate of lending to members (8-Aug-1997)",
+                "Self help Groups under SJGSY in Rajasthan (23-Aug-2006)",
+                "Self-help english lessons Second Book"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "self-help",
+                    "resultCount": 40,
+                    "elapsedMs": 1537
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "self-help",
+                    "resultCount": 20,
+                    "elapsedMs": 1042
+                },
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "self-help",
+                    "resultCount": 17,
+                    "elapsedMs": 1198
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "self-help",
+                    "resultCount": 8,
+                    "elapsedMs": 888
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "self-help",
+                    "resultCount": 1,
+                    "elapsedMs": 713
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "self-help",
+                    "elapsedMs": 54
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "self-help",
+                    "elapsedMs": 272
+                },
+                {
+                    "source": "AniList",
+                    "probes": "self-help",
+                    "elapsedMs": 480
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "self-help",
+                    "elapsedMs": 1063
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "self-help",
+                    "elapsedMs": 1077
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "self-help",
+                    "elapsedMs": 1730
+                }
+            ]
+        },
+        {
+            "index": 37,
+            "query": "drama",
+            "firstResultMs": 552,
+            "firstResultCount": 1,
+            "doneMs": 3016,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "Ghosts",
+                "If I Had a Father",
+                "Ivanov",
+                "On a Chinese Screen",
+                "Poetry",
+                "Poetry",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "drama",
+                    "resultCount": 50,
+                    "elapsedMs": 788
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "drama",
+                    "resultCount": 40,
+                    "elapsedMs": 1047
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "drama",
+                    "resultCount": 12,
+                    "elapsedMs": 1504
+                },
+                {
+                    "source": "AniList",
+                    "probes": "drama",
+                    "resultCount": 10,
+                    "elapsedMs": 471
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "drama",
+                    "resultCount": 10,
+                    "elapsedMs": 2664
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "drama",
+                    "resultCount": 9,
+                    "elapsedMs": 873
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "drama",
+                    "resultCount": 9,
+                    "elapsedMs": 1319
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "drama",
+                    "resultCount": 1,
+                    "elapsedMs": 429
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "drama",
+                    "elapsedMs": 79
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "drama",
+                    "elapsedMs": 199
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "drama",
+                    "elapsedMs": 716
+                }
+            ]
+        },
+        {
+            "index": 38,
+            "query": "short stories",
+            "firstResultMs": 575,
+            "firstResultCount": 10,
+            "doneMs": 1683,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "short stories",
+                    "resultCount": 50,
+                    "elapsedMs": 870
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "short stories",
+                    "resultCount": 40,
+                    "elapsedMs": 806
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "short stories",
+                    "resultCount": 12,
+                    "elapsedMs": 717
+                },
+                {
+                    "source": "AniList",
+                    "probes": "short stories",
+                    "resultCount": 10,
+                    "elapsedMs": 444
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "short stories",
+                    "resultCount": 10,
+                    "elapsedMs": 569
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "short stories",
+                    "resultCount": 10,
+                    "elapsedMs": 1086
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "short stories",
+                    "resultCount": 10,
+                    "elapsedMs": 1186
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "short stories",
+                    "resultCount": 2,
+                    "elapsedMs": 975
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "short stories",
+                    "elapsedMs": 79
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "short stories",
+                    "elapsedMs": 207
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "short stories",
+                    "elapsedMs": 1342
+                }
+            ]
+        },
+        {
+            "index": 39,
+            "query": "technology",
+            "firstResultMs": 387,
+            "firstResultCount": 1,
+            "doneMs": 1734,
+            "totalCount": 102,
+            "zeroResult": false,
+            "topTitles": [
+                "Poetry",
+                "Canada-Nova Scotia agri-food development agreement, 1988-1993 : technology introduction and evaluation program",
+                "Committee on Economic, Capital and Technology Development 2018-04-16 - Agenda",
+                "EVote Technology International Biometric Partnership Ten Year Framework 2026 10 01",
+                "Food Technology Abstract Vol 21 No 07",
+                "Food Technology Abstracts : Volume 26 : No 5",
+                "International Food Information Service Volume 13",
+                "A Concise History of the U.S. Air Force/Interwar Doctrine, Organization, and Technology",
+                "Assistive Technology Act of 1998",
+                "Assistive Technology Act of 1998/Title I"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "technology",
+                    "resultCount": 42,
+                    "elapsedMs": 765
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "technology",
+                    "resultCount": 40,
+                    "elapsedMs": 1035
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "technology",
+                    "resultCount": 10,
+                    "elapsedMs": 1439
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "technology",
+                    "resultCount": 4,
+                    "elapsedMs": 478
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "technology",
+                    "resultCount": 3,
+                    "elapsedMs": 637
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "technology",
+                    "resultCount": 2,
+                    "elapsedMs": 459
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "technology",
+                    "resultCount": 1,
+                    "elapsedMs": 261
+                },
+                {
+                    "source": "AniList",
+                    "probes": "technology",
+                    "resultCount": 1,
+                    "elapsedMs": 451
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "technology",
+                    "elapsedMs": 84
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "technology",
+                    "elapsedMs": 222
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "technology",
+                    "elapsedMs": 809
+                }
+            ]
+        },
+        {
+            "index": 40,
+            "query": "computer science",
+            "firstResultMs": 109,
+            "firstResultCount": 103,
+            "doneMs": 109,
+            "totalCount": 103,
+            "zeroResult": false,
+            "topTitles": [
+                "The Cosmic Computer",
+                "Boomerang Analysis of Permutation Function of 3D-AES Block Cipher",
+                "CIA Reading Room cia-rdp78-03090a000500020008-6: CONTEMPORARY TOPICS IN COMPUTER SCIENCE",
+                "Collection de Profils Additionnels Pour Consultation -- Emails -- SN Computer Science",
+                "Computer Science NOV DEC 2024",
+                "Concordia's Thursday Report - Special Supplement: Report of the Committee to Review the Faculty of Engineering and Computer Science",
+                "Council of the Faculty of Engineering and Computer Science - 2000-10-27",
+                "Council of the Faculty of Engineering and Computer Science - 2004-04-23",
+                "Council of the Faculty of Engineering and Computer Science - 2007-11-23",
+                "Deep Learning Framework for Forecasting Diabetic Retinopathy: An Innovative Approach"
+            ]
+        },
+        {
+            "index": 41,
+            "query": "travel",
+            "firstResultMs": 491,
+            "firstResultCount": 10,
+            "doneMs": 1696,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "A Book-Lover’s Holidays in the Open",
+                "Gullible’s Travels",
+                "Gulliver’s Travels",
+                "Poetry",
+                "Racundra’s First Cruise",
+                "Sailing Alone Around the World",
+                "Short Fiction",
+                "Short Fiction",
+                "The Autobiography of a Super-Tramp",
+                "The Cruise of the Nona"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "travel",
+                    "resultCount": 50,
+                    "elapsedMs": 865
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "travel",
+                    "resultCount": 40,
+                    "elapsedMs": 824
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "travel",
+                    "resultCount": 20,
+                    "elapsedMs": 941
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "travel",
+                    "resultCount": 12,
+                    "elapsedMs": 1366
+                },
+                {
+                    "source": "AniList",
+                    "probes": "travel",
+                    "resultCount": 10,
+                    "elapsedMs": 355
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "travel",
+                    "resultCount": 10,
+                    "elapsedMs": 1266
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "travel",
+                    "resultCount": 4,
+                    "elapsedMs": 468
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "travel",
+                    "resultCount": 3,
+                    "elapsedMs": 1189
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "travel",
+                    "elapsedMs": 72
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "travel",
+                    "elapsedMs": 196
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "travel",
+                    "elapsedMs": 785
+                }
+            ]
+        },
+        {
+            "index": 42,
+            "query": "cooking",
+            "firstResultMs": 361,
+            "firstResultCount": 1,
+            "doneMs": 1362,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "Poetry",
+                "The Original Boston Cooking-School Cook Book 1896 (a facsimile)",
+                "A Cooking Egg",
+                "Boston Cooking-School Cook Book",
+                "Boston Cooking-School Cook Book/Chapter 10",
+                "Boston Cooking-School Cook Book/Chapter 11",
+                "Boston Cooking-School Cook Book/Chapter 12",
+                "Boston Cooking-School Cook Book/Chapter 14",
+                "Boston Cooking-School Cook Book/Chapter 15",
+                "Boston Cooking-School Cook Book/Chapter 16"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "cooking",
+                    "resultCount": 50,
+                    "elapsedMs": 768
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "cooking",
+                    "resultCount": 40,
+                    "elapsedMs": 1022
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "cooking",
+                    "resultCount": 19,
+                    "elapsedMs": 578
+                },
+                {
+                    "source": "AniList",
+                    "probes": "cooking",
+                    "resultCount": 10,
+                    "elapsedMs": 591
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "cooking",
+                    "resultCount": 9,
+                    "elapsedMs": 868
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "cooking",
+                    "resultCount": 1,
+                    "elapsedMs": 256
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "cooking",
+                    "resultCount": 1,
+                    "elapsedMs": 605
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "cooking",
+                    "resultCount": 1,
+                    "elapsedMs": 1093
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "cooking",
+                    "elapsedMs": 69
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "cooking",
+                    "elapsedMs": 214
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "cooking",
+                    "elapsedMs": 949
+                }
+            ]
+        },
+        {
+            "index": 43,
+            "query": "music",
+            "firstResultMs": 431,
+            "firstResultCount": 10,
+            "doneMs": 1683,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "Essays",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Plays"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "music",
+                    "resultCount": 50,
+                    "elapsedMs": 772
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "music",
+                    "resultCount": 40,
+                    "elapsedMs": 818
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "music",
+                    "resultCount": 12,
+                    "elapsedMs": 1412
+                },
+                {
+                    "source": "AniList",
+                    "probes": "music",
+                    "resultCount": 10,
+                    "elapsedMs": 319
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "music",
+                    "resultCount": 10,
+                    "elapsedMs": 1166
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "music",
+                    "resultCount": 4,
+                    "elapsedMs": 567
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "music",
+                    "resultCount": 3,
+                    "elapsedMs": 462
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "music",
+                    "resultCount": 1,
+                    "elapsedMs": 473
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "music",
+                    "elapsedMs": 69
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "music",
+                    "elapsedMs": 208
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "music",
+                    "elapsedMs": 731
+                }
+            ]
+        },
+        {
+            "index": 44,
+            "query": "memoir",
+            "firstResultMs": 551,
+            "firstResultCount": 10,
+            "doneMs": 1220,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "Catriona",
+                "Memoirs of a Foxhunting Man",
+                "Memoirs of a Midget",
+                "Memoirs of a Revolutionist",
+                "Memoirs of an Infantry Officer",
+                "Memoirs of Arsène Lupin",
+                "Personal Memoirs of Ulysses S. Grant",
+                "Short Fiction",
+                "Short Fiction",
+                "The Memoirs of Sherlock Holmes"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "memoir",
+                    "resultCount": 50,
+                    "elapsedMs": 825
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "memoir",
+                    "resultCount": 40,
+                    "elapsedMs": 707
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "memoir",
+                    "resultCount": 12,
+                    "elapsedMs": 491
+                },
+                {
+                    "source": "AniList",
+                    "probes": "memoir",
+                    "resultCount": 10,
+                    "elapsedMs": 430
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "memoir",
+                    "resultCount": 10,
+                    "elapsedMs": 566
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "memoir",
+                    "resultCount": 4,
+                    "elapsedMs": 577
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "memoir",
+                    "resultCount": 1,
+                    "elapsedMs": 503
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "memoir",
+                    "resultCount": 1,
+                    "elapsedMs": 913
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "memoir",
+                    "elapsedMs": 65
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "memoir",
+                    "elapsedMs": 206
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "memoir",
+                    "elapsedMs": 761
+                }
+            ]
+        },
+        {
+            "index": 45,
+            "query": "classics",
+            "firstResultMs": 539,
+            "firstResultCount": 4,
+            "doneMs": 1523,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "A House of Gentlefolk",
+                "Anna Karenina",
+                "Notre-Dame de Paris",
+                "Short Fiction",
+                "Short Fiction",
+                "Short Fiction",
+                "The Devil’s Pool",
+                "The History of Tom Jones, a Foundling",
+                "The Mill on the Floss",
+                "The Portrait of a Lady"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "classics",
+                    "resultCount": 50,
+                    "elapsedMs": 824
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "classics",
+                    "resultCount": 40,
+                    "elapsedMs": 716
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "classics",
+                    "resultCount": 12,
+                    "elapsedMs": 508
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "classics",
+                    "resultCount": 10,
+                    "elapsedMs": 1197
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "classics",
+                    "resultCount": 9,
+                    "elapsedMs": 582
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "classics",
+                    "resultCount": 5,
+                    "elapsedMs": 520
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "classics",
+                    "resultCount": 5,
+                    "elapsedMs": 911
+                },
+                {
+                    "source": "AniList",
+                    "probes": "classics",
+                    "resultCount": 4,
+                    "elapsedMs": 427
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "classics",
+                    "elapsedMs": 65
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "classics",
+                    "elapsedMs": 215
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "classics",
+                    "elapsedMs": 768
+                }
+            ]
+        },
+        {
+            "index": 46,
+            "query": "medicine",
+            "firstResultMs": 374,
+            "firstResultCount": 1,
+            "doneMs": 1395,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "Short Fiction",
+                "Arignar Anna Government Hospital of Indigenous Medicine at Arumbakkam, Madras",
+                "Tib E Ahlebait Medicine And Usages English",
+                "1911 Encyclopædia Britannica/Drug (medicine)",
+                "1911 Encyclopædia Britannica/Medicine",
+                "Alcohol, a Dangerous and Unnecessary Medicine",
+                "Alcohol, a Dangerous and Unnecessary Medicine/Chapter 2",
+                "Alcohol, a Dangerous and Unnecessary Medicine/Preface to the Second Edition",
+                "Bad Medicine",
+                "Catholic Encyclopedia (1913)/History of Medicine"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "medicine",
+                    "resultCount": 49,
+                    "elapsedMs": 833
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "medicine",
+                    "resultCount": 40,
+                    "elapsedMs": 659
+                },
+                {
+                    "source": "AniList",
+                    "probes": "medicine",
+                    "resultCount": 10,
+                    "elapsedMs": 448
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "medicine",
+                    "resultCount": 10,
+                    "elapsedMs": 1005
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "medicine",
+                    "resultCount": 7,
+                    "elapsedMs": 457
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "medicine",
+                    "resultCount": 6,
+                    "elapsedMs": 918
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "medicine",
+                    "resultCount": 3,
+                    "elapsedMs": 1093
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "medicine",
+                    "resultCount": 1,
+                    "elapsedMs": 260
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "medicine",
+                    "elapsedMs": 65
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "medicine",
+                    "elapsedMs": 209
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "medicine",
+                    "elapsedMs": 781
+                }
+            ]
+        },
+        {
+            "index": 47,
+            "query": "nature",
+            "firstResultMs": 468,
+            "firstResultCount": 10,
+            "doneMs": 1771,
+            "totalCount": 120,
+            "zeroResult": false,
+            "topTitles": [
+                "A Treatise of Human Nature",
+                "Against the Grain",
+                "Essays",
+                "Human Nature and Conduct",
+                "Philosophical Works",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "Poetry",
+                "The Nature of a Crime"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Wikisource (EN)",
+                    "probes": "nature",
+                    "resultCount": 49,
+                    "elapsedMs": 865
+                },
+                {
+                    "source": "Internet Archive",
+                    "probes": "nature",
+                    "resultCount": 40,
+                    "elapsedMs": 758
+                },
+                {
+                    "source": "Wikibooks (VI)",
+                    "probes": "nature",
+                    "resultCount": 20,
+                    "elapsedMs": 937
+                },
+                {
+                    "source": "NCBI Bookshelf",
+                    "probes": "nature",
+                    "resultCount": 12,
+                    "elapsedMs": 612
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "nature",
+                    "resultCount": 12,
+                    "elapsedMs": 1461
+                },
+                {
+                    "source": "AniList",
+                    "probes": "nature",
+                    "resultCount": 10,
+                    "elapsedMs": 358
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "nature",
+                    "resultCount": 10,
+                    "elapsedMs": 1073
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "nature",
+                    "resultCount": 2,
+                    "elapsedMs": 496
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "nature",
+                    "elapsedMs": 63
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "nature",
+                    "elapsedMs": 250
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "nature",
+                    "elapsedMs": 818
+                }
+            ]
+        },
+        {
+            "index": 48,
+            "query": "manga",
+            "firstResultMs": 586,
+            "firstResultCount": 2,
+            "doneMs": 41200,
+            "totalCount": 43,
+            "zeroResult": false,
+            "timedOut": true,
+            "topTitles": [
+                "Belle Starr [jp] (Manga)",
+                "Black Jack U. S. Manga Corps Anime VHS Sell Sheet 1997",
+                "Ch 02 Pag. 01 Jaco Manga",
+                "List of Nintendo manga",
+                "MANGA: 87 Clockers",
+                "MANGA: AAA",
+                "MANGA: Accel World Dural Magisa Garden",
+                "MANGA: Ai Ren",
+                "MANGA: Beyond The Beyond Volume 03",
+                "Manga: Bokutachi Wa Mada Aoku"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "manga",
+                    "resultCount": 40,
+                    "elapsedMs": 616
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "manga",
+                    "resultCount": 2,
+                    "elapsedMs": 466
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "manga",
+                    "resultCount": 1,
+                    "elapsedMs": 472
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "manga",
+                    "elapsedMs": 66
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "manga",
+                    "elapsedMs": 210
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "manga",
+                    "elapsedMs": 257
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "manga",
+                    "elapsedMs": 772
+                }
+            ]
+        },
+        {
+            "index": 49,
+            "query": "manhwa",
+            "firstResultMs": 1645,
+            "firstResultCount": 40,
+            "doneMs": 1681,
+            "totalCount": 40,
+            "zeroResult": false,
+            "topTitles": [
+                "Ability Manhwa",
+                "Anything! I Like It - Manhwa Traduzido em PT-BR",
+                "Bad Thinking Diary (Rangrari) - Manhwa Traduzido em PT-BR",
+                "Barrel - manhwa Traduzido em PT-BR",
+                "Become Her Bride - Manhwa Traduzido em PT-BR",
+                "BL Manhwa Chapters 11-20",
+                "Blooming Sequence - Manhwa Traduzido em PT-BR",
+                "Can Love Be Recicled? - Manhwa Traduzido em PT-BR",
+                "Control de calidad semanal y estudio estilo Photoshop para capítulos de manhwa",
+                "Elixir - Manhwa Traduzido em PT-BR"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "manhwa",
+                    "resultCount": 40,
+                    "elapsedMs": 1488
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "manhwa",
+                    "elapsedMs": 60
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "manhwa",
+                    "elapsedMs": 204
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "manhwa",
+                    "elapsedMs": 928
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "manhwa",
+                    "elapsedMs": 976
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "manhwa",
+                    "elapsedMs": 1078
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "manhwa",
+                    "elapsedMs": 1200
+                }
+            ]
+        },
+        {
+            "index": 50,
+            "query": "light novel",
+            "firstResultMs": 359,
+            "firstResultCount": 1,
+            "doneMs": 6694,
+            "totalCount": 55,
+            "zeroResult": false,
+            "zeroResultReason": "1 nguồn không phản hồi: Project Gutenberg. Kết quả có thể chưa đầy đủ.",
+            "failedSources": [
+                "Project Gutenberg"
+            ],
+            "topTitles": [
+                "Poetry",
+                "[kahsfafs][ラノベ] 薔薇のマリア 1～21巻、Ｖｅｒ 0～5巻 (epub) / [Light Novel] Bara no Maria v01-21, Ver v00-05 (epub)",
+                "[PDF] Cube x Cursed x Curious Light Novel complete",
+                "A Misanthrope Teaches A Class For Demi Humans (Light Novel)",
+                "Allein - kurze Texte im Light Novel Format",
+                "Classroom Of The Elite ( Light Novel) Vol. 2",
+                "Classroom Of The Elite Light Novel EPUB's 1-3",
+                "Erivânio 1998 Light Novel Brazil Capitulo 10 Vl 5 Death March Kara Hajimaru Isekai Kyusoukyoku",
+                "Evergrace - Those Who Bear the Crest - エヴァーグレイス クレストを負いし者 (Light Novel)",
+                "Legend of the Galactic Heroes (LIGHT NOVEL - FULL ENGLISH TRANSLATION)"
+            ],
+            "diagnostics": [
+                {
+                    "source": "Internet Archive",
+                    "probes": "light novel",
+                    "resultCount": 40,
+                    "elapsedMs": 886
+                },
+                {
+                    "source": "Open Textbook Library",
+                    "probes": "light novel",
+                    "resultCount": 10,
+                    "elapsedMs": 1118
+                },
+                {
+                    "source": "Wikibooks (EN)",
+                    "probes": "light novel",
+                    "resultCount": 6,
+                    "elapsedMs": 785
+                },
+                {
+                    "source": "Standard Ebooks",
+                    "probes": "light novel",
+                    "resultCount": 1,
+                    "elapsedMs": 245
+                },
+                {
+                    "source": "OpenStax",
+                    "probes": "light novel",
+                    "elapsedMs": 67
+                },
+                {
+                    "source": "Open Library",
+                    "probes": "light novel",
+                    "elapsedMs": 199
+                },
+                {
+                    "source": "Wikisource",
+                    "probes": "light novel",
+                    "elapsedMs": 774
+                },
+                {
+                    "source": "Project Gutenberg",
+                    "probes": "light novel",
+                    "elapsedMs": 6502,
+                    "failed": true
+                }
+            ]
+        }
+    ]
+}

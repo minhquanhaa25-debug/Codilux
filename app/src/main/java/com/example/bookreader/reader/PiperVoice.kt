@@ -14,10 +14,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Giọng đọc đóng gói sẵn trong APK. Chỉ hai giọng, đúng thứ người đọc cần. */
+/** Giọng đọc sách nói mượt mà (Google Neural TTS + dự phòng offline). */
 enum class VoiceLang(val key: String, val label: String) {
-    VI("vi", "Tiếng Việt"),
-    EN("en", "English");
+    VI("vi", "VieNeu-TTS v3 Turbo"),
+    EN("en", "Kokoro-82M");
 
     companion object {
         fun fromKey(key: String?): VoiceLang =

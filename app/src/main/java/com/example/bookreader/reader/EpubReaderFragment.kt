@@ -1,27 +1,43 @@
 package com.example.bookreader.reader
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.ActionMode
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
@@ -32,19 +48,28 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.bookreader.BookReaderApp
 import com.example.bookreader.R
+import com.example.bookreader.data.AnnotationEntity
 import com.example.bookreader.data.ReadingProgressStore
 import com.example.bookreader.ui.theme.BookReaderTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONTokener
+import org.readium.r2.navigator.DecorableNavigator
+import org.readium.r2.navigator.Decoration
+import org.readium.r2.navigator.Selection
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.epub.css.FontStyle
+import org.readium.r2.navigator.epub.css.FontWeight
 import org.readium.r2.navigator.pager.R2ViewPager
+import org.readium.r2.navigator.preferences.FontFamily as ReadiumFontFamily
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.publication.Locator
@@ -82,6 +107,32 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
 
     /** Vùng thanh nghe sách (px) do Compose báo lên; xem AppleBooksCardSlideLayout. */
     private var ttsBarBounds: android.graphics.Rect? = null
+    private var selectionToolbarBounds: android.graphics.Rect? = null
+
+    /** Trạng thái bôi đen & annotation được nhấn vào trong EPUB. */
+    private val activeSelection = MutableStateFlow<Selection?>(null)
+    private val activatedAnnotation = MutableStateFlow<AnnotationEntity?>(null)
+    private var decorationListener: DecorableNavigator.Listener? = null
+
+    /** Theo dõi cuộn dọc & font tuỳ chọn hiện tại để chèn CSS bảo toàn dấu tiếng Việt. */
+    private var verticalScrollEnabled = false
+    private var activeFontCssFamily: String? = null
+    private var readingBgArgb: Int = android.graphics.Color.WHITE
+
+    /** Trạng thái lật trang 3D PageCurl cho EPUB. */
+    private var curlActive by mutableStateOf(false)
+    private var curlAnimating by mutableStateOf(false)
+    private var curlProgress by mutableFloatStateOf(0f)
+    private var curlDirection by mutableIntStateOf(-1)
+    private var curlStartPos by mutableStateOf(Offset.Zero)
+    private var curlDragPos by mutableStateOf(Offset.Zero)
+    private var curlCurrentBitmap by mutableStateOf<ImageBitmap?>(null)
+    private var curlUnderBitmap by mutableStateOf<ImageBitmap?>(null)
+    private var curlToken = 0
+    private var curlAnimJob: Job? = null
+
+    /** Mốc thời gian bắt đầu phiên đọc hiện tại để ghi nhận mục tiêu đọc hàng ngày. */
+    private var sessionStartMs: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         bookId = requireArguments().getString(ARG_BOOK_ID) ?: ""
@@ -94,17 +145,123 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
             return
         }
 
+        val selectionCallback = object : ActionMode.Callback {
+            private fun syncSelection() {
+                if (!isAdded || view == null) return
+                val navigator = childFragmentManager
+                    .findFragmentByTag(TAG) as? EpubNavigatorFragment ?: return
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val sel = runCatching { navigator.currentSelection() }.getOrNull()
+                    activeSelection.value = sel
+                }
+            }
+
+            override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean {
+                menu?.clear()
+                syncSelection()
+                return true
+            }
+
+            override fun onPrepareActionMode(mode: ActionMode?, menu: Menu?): Boolean {
+                menu?.clear()
+                syncSelection()
+                return false
+            }
+
+            override fun onActionItemClicked(mode: ActionMode?, item: MenuItem?): Boolean = false
+
+            override fun onDestroyActionMode(mode: ActionMode?) {
+                activeSelection.value = null
+            }
+        }
+
+        val navConfig = EpubNavigatorFragment.Configuration {
+            servedAssets = listOf("fonts/.*")
+            selectionActionModeCallback = selectionCallback
+            addFontFamilyDeclaration(ReadiumFontFamily("Literata")) {
+                addFontFace {
+                    addSource("fonts/Literata-Regular.ttf")
+                    setFontStyle(FontStyle.NORMAL)
+                    setFontWeight(FontWeight.NORMAL)
+                }
+                addFontFace {
+                    addSource("fonts/Literata-Italic.ttf")
+                    setFontStyle(FontStyle.ITALIC)
+                    setFontWeight(FontWeight.NORMAL)
+                }
+                addFontFace {
+                    addSource("fonts/Literata-Bold.ttf")
+                    setFontStyle(FontStyle.NORMAL)
+                    setFontWeight(FontWeight.BOLD)
+                }
+                addFontFace {
+                    addSource("fonts/Literata-BoldItalic.ttf")
+                    setFontStyle(FontStyle.ITALIC)
+                    setFontWeight(FontWeight.BOLD)
+                }
+            }
+            addFontFamilyDeclaration(ReadiumFontFamily("Lora")) {
+                addFontFace {
+                    addSource("fonts/Lora-Regular.ttf")
+                    setFontStyle(FontStyle.NORMAL)
+                    setFontWeight(FontWeight.NORMAL)
+                }
+                addFontFace {
+                    addSource("fonts/Lora-Italic.ttf")
+                    setFontStyle(FontStyle.ITALIC)
+                    setFontWeight(FontWeight.NORMAL)
+                }
+                addFontFace {
+                    addSource("fonts/Lora-Bold.ttf")
+                    setFontStyle(FontStyle.NORMAL)
+                    setFontWeight(FontWeight.BOLD)
+                }
+            }
+            addFontFamilyDeclaration(ReadiumFontFamily("Merriweather")) {
+                addFontFace {
+                    addSource("fonts/Merriweather-Regular.ttf")
+                    setFontStyle(FontStyle.NORMAL)
+                    setFontWeight(FontWeight.NORMAL)
+                }
+                addFontFace {
+                    addSource("fonts/Merriweather-Bold.ttf")
+                    setFontStyle(FontStyle.NORMAL)
+                    setFontWeight(FontWeight.BOLD)
+                }
+            }
+            addFontFamilyDeclaration(ReadiumFontFamily("Inter")) {
+                addFontFace {
+                    addSource("fonts/Inter-Regular.ttf")
+                    setFontStyle(FontStyle.NORMAL)
+                    setFontWeight(FontWeight.NORMAL)
+                }
+                addFontFace {
+                    addSource("fonts/Inter-Bold.ttf")
+                    setFontStyle(FontStyle.NORMAL)
+                    setFontWeight(FontWeight.BOLD)
+                }
+            }
+            addFontFamilyDeclaration(ReadiumFontFamily("JetBrains Mono")) {
+                addFontFace {
+                    addSource("fonts/JetBrainsMono-Regular.ttf")
+                    setFontStyle(FontStyle.NORMAL)
+                    setFontWeight(FontWeight.NORMAL)
+                }
+            }
+        }
+
         childFragmentManager.fragmentFactory =
             EpubNavigatorFactory(publication).createFragmentFactory(
                 initialLocator = readInitialLocator(publication),
                 listener = this,
-                // Mỗi chương mới là một WebView mới: chèn lại CSS chặn bôi đen
-                // ngay khi trang load xong, trước khi người dùng kịp nhấn giữ.
+                // Mỗi chương mới là một WebView mới: chèn lại CSS giữ nền & font
+                // ngay khi trang load xong.
                 paginationListener = object : EpubNavigatorFragment.PaginationListener {
                     override fun onPageLoaded() {
                         view?.post { injectReadingStyleGuard() }
                     }
-                }
+                },
+                configuration = navConfig
             )
         super.onCreate(savedInstanceState)
     }
@@ -126,10 +283,16 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
         navigatorContainerView = navigatorContainer
         root.probeTapTarget = { x, y, onResult -> probeTapTarget(x, y, onResult) }
         root.composeTapTarget = { x, y ->
-            ttsState.value.status != TtsStatus.IDLE &&
+            val onTts = ttsState.value.status != TtsStatus.IDLE &&
                 ttsBarBounds?.contains(x.toInt(), y.toInt()) == true
+            val onSelectionBar = activeSelection.value != null &&
+                selectionToolbarBounds?.contains(x.toInt(), y.toInt()) == true
+            onTts || onSelectionBar
         }
+        root.hasActiveSelection = { activeSelection.value != null }
+        root.onClearSelection = { clearActiveSelection() }
         root.onTap = { if (chromeVisible.value) chromeVisible.value = false }
+        root.onToggleChrome = { chromeVisible.value = !chromeVisible.value }
         root.onLongPressPage = { chromeVisible.value = true }
         slideLayout = root
 
@@ -164,14 +327,31 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
             val publication = ReaderRepository.get(bookId) ?: return@post
 
             setupTts()
+            wirePageCurlCallbacks(navigator)
+
+            val decListener = object : DecorableNavigator.Listener {
+                override fun onDecorationActivated(event: DecorableNavigator.OnActivatedEvent): Boolean {
+                    val container = (context?.applicationContext as? BookReaderApp)?.container ?: return false
+                    val id = event.decoration.id
+                    viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+                        val found = container.annotationDao.findById(id)
+                        if (found != null) {
+                            activatedAnnotation.value = found
+                        }
+                    }
+                    return true
+                }
+            }
+            decorationListener = decListener
+            navigator.addDecorationListener("highlights", decListener)
 
             overlay.setContent {
                 BookReaderTheme {
                     val chrome by chromeVisible.collectAsState()
                     val speech by ttsState.collectAsState()
+                    val selection by activeSelection.collectAsState()
+                    val activeAnn by activatedAnnotation.collectAsState()
                     var readingBg by remember { mutableIntStateOf(android.graphics.Color.WHITE) }
-                    // Dùng CanvasBackdrop nhẹ trên nền giấy để WebView giữ nguyên vị trí
-                    // trong AppleBooksCardSlideLayout, tránh lỗi kẹt/cắt vùng vẽ Android 16.
                     val backdrop = rememberCanvasBackdrop {
                         val base = Color(readingBg)
                         drawRect(base)
@@ -189,8 +369,28 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                     }
 
                     Box(Modifier.fillMaxSize()) {
+                        if (curlActive) {
+                            val bgColor = Color(readingBg)
+                            val backPaper = if (bgColor.luminance() < 0.35f) {
+                                Color(0xFF1F1F21)
+                            } else {
+                                Color(0xFFF4F0E6)
+                            }
+                            PageCurl3DShaderOverlay(
+                                currentBitmap = curlCurrentBitmap,
+                                underBitmap = curlUnderBitmap,
+                                progress = curlProgress,
+                                startPos = curlStartPos,
+                                dragPos = curlDragPos,
+                                direction = curlDirection,
+                                paperBackColor = backPaper,
+                                backgroundColor = bgColor
+                            )
+                        }
+
                         // Lớp điều khiển Liquid Glass nằm trong suốt phía trên Readium.
                         EpubReaderOverlay(
+                            bookId = bookId,
                             navigator = navigator,
                             publication = publication,
                             controlsVisible = chrome,
@@ -204,10 +404,23 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                             },
                             onReadingBackground = { color ->
                                 readingBg = color
+                                readingBgArgb = color
                                 slideLayout?.setBackgroundColor(color)
                                 navigatorContainerView?.setBackgroundColor(color)
                                 navigatorContainerView?.postInvalidateOnAnimation()
                             },
+                            onVerticalScrollChanged = { vertical ->
+                                verticalScrollEnabled = vertical
+                                slideLayout?.verticalScroll = vertical
+                            },
+                            onFontOverrideChanged = { cssFamily ->
+                                activeFontCssFamily = cssFamily
+                                injectReadingStyleGuard()
+                            },
+                            activeSelection = selection,
+                            onClearSelection = { clearActiveSelection() },
+                            activatedAnnotation = activeAnn,
+                            onClearActivatedAnnotation = { activatedAnnotation.value = null },
                             fetchPassage = { callback -> readVisiblePassage(callback) },
                             ttsState = speech,
                             onTtsStart = { startListening() },
@@ -222,6 +435,16 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                                     bounds.right.toInt(),
                                     bounds.bottom.toInt()
                                 )
+                            },
+                            onSelectionToolbarBounds = { bounds ->
+                                selectionToolbarBounds = bounds?.let {
+                                    android.graphics.Rect(
+                                        it.left.toInt(),
+                                        it.top.toInt(),
+                                        it.right.toInt(),
+                                        it.bottom.toInt()
+                                    )
+                                }
                             },
                             backdrop = backdrop,
                             hazeState = null
@@ -244,6 +467,221 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                             delay(300L)
                             saveLocator(locator)
                         }
+                }
+            }
+        }
+    }
+
+    private fun clearActiveSelection() {
+        activeSelection.value = null
+        val navigator = childFragmentManager
+            .findFragmentByTag(TAG) as? EpubNavigatorFragment
+        navigator?.clearSelection()
+    }
+
+    private fun captureNavigatorBitmap(): ImageBitmap? {
+        val target = navigatorContainerView ?: return null
+        val w = target.width
+        val h = target.height
+        if (w <= 0 || h <= 0) return null
+        return runCatching {
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.drawColor(readingBgArgb)
+            target.draw(canvas)
+            bmp.asImageBitmap()
+        }.getOrNull()
+    }
+
+    private fun wirePageCurlCallbacks(navigator: EpubNavigatorFragment) {
+        val layout = slideLayout ?: return
+        layout.canCurl = { _ ->
+            !verticalScrollEnabled && activeSelection.value == null && !curlAnimating
+        }
+        layout.onCurlStart = { direction, startX, startY ->
+            if (verticalScrollEnabled || activeSelection.value != null || curlAnimating) {
+                false
+            } else {
+                val currentSnap = captureNavigatorBitmap()
+                val stepped = if (direction < 0) {
+                    navigator.goForward(animated = false)
+                } else {
+                    navigator.goBackward(animated = false)
+                }
+                if (currentSnap == null || !stepped) {
+                    false
+                } else {
+                    curlAnimJob?.cancel()
+                    curlToken++
+                    val token = curlToken
+                    curlCurrentBitmap = currentSnap
+                    curlUnderBitmap = null
+                    curlDirection = direction
+                    curlStartPos = Offset(startX, startY)
+                    curlDragPos = Offset(startX, startY)
+                    curlProgress = 0f
+                    curlActive = true
+                    navigatorContainerView?.postDelayed({
+                        if (isAdded && token == curlToken && curlActive) {
+                            snapWebViewColumns()
+                            curlUnderBitmap = captureNavigatorBitmap()
+                        }
+                    }, 75L)
+                    navigatorContainerView?.postDelayed({
+                        if (isAdded && token == curlToken && curlActive) {
+                            curlUnderBitmap = captureNavigatorBitmap()
+                        }
+                    }, 180L)
+                    true
+                }
+            }
+        }
+        layout.onCurlMove = { dragX, dragY ->
+            if (curlActive && !curlAnimating) {
+                val width = (navigatorContainerView?.width ?: 1).toFloat().coerceAtLeast(1f)
+                curlDragPos = Offset(dragX, dragY)
+                val travel = if (curlDirection < 0) {
+                    curlStartPos.x - dragX
+                } else {
+                    dragX - curlStartPos.x
+                }
+                curlProgress = (travel / (width * 0.88f)).coerceIn(0f, 1f)
+            }
+        }
+        layout.onCurlEnd = { velocityX ->
+            if (curlActive && !curlAnimating) {
+                val directionalVelocity = if (curlDirection < 0) -velocityX else velocityX
+                val commit = when {
+                    directionalVelocity > 800f -> true
+                    directionalVelocity < -800f -> false
+                    else -> curlProgress > 0.22f
+                }
+                val token = curlToken
+                val startP = curlProgress
+                val targetP = if (commit) 1f else 0f
+                val startDrag = curlDragPos
+                val width = (navigatorContainerView?.width ?: 1).toFloat().coerceAtLeast(1f)
+                val endX = if (commit) {
+                    if (curlDirection < 0) 0f else width
+                } else {
+                    curlStartPos.x
+                }
+                val endDrag = Offset(endX, curlStartPos.y)
+                curlAnimJob?.cancel()
+                curlAnimJob = viewLifecycleOwner.lifecycleScope.launch(AndroidUiDispatcher.Main) {
+                    curlAnimating = true
+                    try {
+                        val anim = Animatable(startP)
+                        anim.animateTo(
+                            targetValue = targetP,
+                            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                        ) {
+                            if (token == curlToken) {
+                                curlProgress = value
+                                val denom = (targetP - startP)
+                                val frac = if (abs(denom) > 0.001f) {
+                                    ((value - startP) / denom).coerceIn(0f, 1f)
+                                } else {
+                                    1f
+                                }
+                                curlDragPos = Offset(
+                                    startDrag.x + (endDrag.x - startDrag.x) * frac,
+                                    startDrag.y + (endDrag.y - startDrag.y) * frac
+                                )
+                            }
+                        }
+                    } finally {
+                        if (token == curlToken) {
+                            if (!commit) {
+                                if (curlDirection < 0) {
+                                    navigator.goBackward(animated = false)
+                                } else {
+                                    navigator.goForward(animated = false)
+                                }
+                            }
+                            curlActive = false
+                            curlAnimating = false
+                            curlCurrentBitmap = null
+                            curlUnderBitmap = null
+                            snapWebViewColumns()
+                        }
+                    }
+                }
+            }
+        }
+        layout.onCurlCancel = {
+            if (curlActive) {
+                curlAnimJob?.cancel()
+                curlToken++
+                if (curlDirection < 0) {
+                    navigator.goBackward(animated = false)
+                } else {
+                    navigator.goForward(animated = false)
+                }
+                curlActive = false
+                curlAnimating = false
+                curlCurrentBitmap = null
+                curlUnderBitmap = null
+            }
+        }
+        layout.onEdgeTapTurn = { direction ->
+            if (!verticalScrollEnabled && activeSelection.value == null && !curlAnimating) {
+                val width = (navigatorContainerView?.width ?: 1).toFloat().coerceAtLeast(1f)
+                val height = (navigatorContainerView?.height ?: 1).toFloat().coerceAtLeast(1f)
+                val currentSnap = captureNavigatorBitmap()
+                val stepped = if (direction < 0) {
+                    navigator.goForward(animated = false)
+                } else {
+                    navigator.goBackward(animated = false)
+                }
+                if (currentSnap != null && stepped) {
+                    curlAnimJob?.cancel()
+                    curlToken++
+                    val token = curlToken
+                    val startX = if (direction < 0) width * 0.92f else width * 0.08f
+                    val endX = if (direction < 0) width * 0.08f else width * 0.92f
+                    val y = height * 0.52f
+                    curlCurrentBitmap = currentSnap
+                    curlUnderBitmap = null
+                    curlDirection = direction
+                    curlStartPos = Offset(startX, y)
+                    curlDragPos = Offset(startX, y)
+                    curlProgress = 0f
+                    curlActive = true
+                    navigatorContainerView?.postDelayed({
+                        if (isAdded && token == curlToken && curlActive) {
+                            snapWebViewColumns()
+                            curlUnderBitmap = captureNavigatorBitmap()
+                        }
+                    }, 65L)
+                    navigatorContainerView?.postDelayed({
+                        if (isAdded && token == curlToken && curlActive) {
+                            curlUnderBitmap = captureNavigatorBitmap()
+                        }
+                    }, 170L)
+                    curlAnimJob = viewLifecycleOwner.lifecycleScope.launch(AndroidUiDispatcher.Main) {
+                        curlAnimating = true
+                        try {
+                            val anim = Animatable(0f)
+                            anim.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+                            ) {
+                                if (token == curlToken) {
+                                    curlProgress = value
+                                    curlDragPos = Offset(startX + (endX - startX) * value, y)
+                                }
+                            }
+                        } finally {
+                            if (token == curlToken) {
+                                curlActive = false
+                                curlAnimating = false
+                                curlCurrentBitmap = null
+                                curlUnderBitmap = null
+                                snapWebViewColumns()
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -386,6 +824,38 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
      */
     private fun injectReadingStyleGuard() {
         val root = view ?: return
+        val fontFamily = activeFontCssFamily
+        val fontRule = if (!fontFamily.isNullOrBlank()) {
+            val fallback = when (fontFamily) {
+                "Inter" -> "sans-serif"
+                "JetBrains Mono" -> "monospace"
+                else -> "serif"
+            }
+            val escaped = fontFamily.replace("'", "\\'")
+            listOf(
+                "html, body, body p, body div, body span, body li, body blockquote, body dd, body dt {",
+                "  font-family: '$escaped', $fallback !important;",
+                "}"
+            )
+        } else {
+            emptyList()
+        }
+        val cssLines = listOf(
+            "html, body {",
+            "  background-color: transparent !important;",
+            "  background-image: none !important;",
+            "}",
+            "body { -webkit-text-size-adjust: 100% !important; }",
+            "img, svg, video { max-width: 100% !important; height: auto !important; }",
+            "table, pre { max-width: 100% !important; }",
+            "html, body, body * {",
+            "  -webkit-user-select: text !important;",
+            "  user-select: text !important;",
+            "}"
+        ) + fontRule
+        val cssJsArray = cssLines.joinToString(",\n") { line ->
+            "'" + line.replace("\\", "\\\\").replace("'", "\\'") + "'"
+        }
         val script = """
             (function() {
               try {
@@ -397,29 +867,13 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                   (document.head || document.documentElement).appendChild(style);
                 }
                 style.textContent = [
-                  'html, body {',
-                  '  background-color: transparent !important;',
-                  '  background-image: none !important;',
-                  '}',
-                  'body { -webkit-text-size-adjust: 100% !important; }',
-                  'img, svg, video { max-width: 100% !important; height: auto !important; }',
-                  'table, pre { max-width: 100% !important; }',
-                  'html, body, body * {',
-                  '  -webkit-user-select: none !important;',
-                  '  user-select: none !important;',
-                  '  -webkit-touch-callout: none !important;',
-                  '}',
-                  'body input, body textarea, body [contenteditable="true"] {',
-                  '  -webkit-user-select: text !important;',
-                  '  user-select: text !important;',
-                  '}'
+                  $cssJsArray
                 ].join('\n');
               } catch (e) {}
             })()
         """.trimIndent()
         findWebViews(root).forEach { web ->
-            // Chặn nốt long-click/context menu native của WebView (link, ảnh).
-            web.setOnLongClickListener { true }
+            web.setOnLongClickListener(null)
             if (web.width > 0) web.evaluateJavascript(script, null)
         }
     }
@@ -503,11 +957,33 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        sessionStartMs = SystemClock.elapsedRealtime()
+        val app = context?.applicationContext as? BookReaderApp
+        if (app != null && bookId.isNotBlank()) {
+            viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+                runCatching { app.container.markBookOpened(bookId) }
+            }
+        }
+    }
+
     override fun onPause() {
         // TTS không chạy foreground service: rời app thì dừng đọc, quay lại bấm tiếp.
         ttsIntentActive = false
         tts?.pause()
         saveReadingLocation()
+        val started = sessionStartMs
+        sessionStartMs = 0L
+        if (started > 0L && bookId.isNotBlank()) {
+            val elapsedSec = ((SystemClock.elapsedRealtime() - started) / 1000L).coerceAtLeast(0L)
+            val app = context?.applicationContext as? BookReaderApp
+            if (elapsedSec >= 1L && app != null) {
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { app.container.recordReadingSeconds(bookId, elapsedSec) }
+                }
+            }
+        }
         super.onPause()
     }
 
@@ -557,6 +1033,18 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
     }
 
     override fun onDestroyView() {
+        curlAnimJob?.cancel()
+        curlAnimJob = null
+        curlToken++
+        curlActive = false
+        curlAnimating = false
+        curlCurrentBitmap = null
+        curlUnderBitmap = null
+        val navigator = childFragmentManager.findFragmentByTag(TAG) as? EpubNavigatorFragment
+        decorationListener?.let { listener ->
+            runCatching { navigator?.removeDecorationListener(listener) }
+        }
+        decorationListener = null
         pagerWatcher?.let { watcher ->
             val observer = navigatorRoot?.viewTreeObserver
             if (observer != null && observer.isAlive) {
@@ -576,6 +1064,7 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
         navigatorContainerView = null
         configuredPager = null
         slideLayout = null
+        selectionToolbarBounds = null
         super.onDestroyView()
     }
 

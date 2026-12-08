@@ -16,8 +16,8 @@ android {
         applicationId = "com.example.bookreader"
         minSdk = 34
         targetSdk = 35
-        versionCode = 178
-        versionName = "1.8.0"
+        versionCode = 185
+        versionName = "1.8.3.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "GOOGLE_BOOKS_API_KEY", "\"\"")
@@ -63,6 +63,9 @@ android {
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         resources.excludes += "META-INF/DEPENDENCIES"
+        jniLibs {
+            pickFirsts += "lib/arm64-v8a/libonnxruntime.so"
+        }
     }
 
     testOptions {
@@ -104,6 +107,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.1")
+    implementation("org.apache.commons:commons-compress:1.27.1")
 
     implementation(libs.litertlm.android)
     implementation(libs.readium.shared)

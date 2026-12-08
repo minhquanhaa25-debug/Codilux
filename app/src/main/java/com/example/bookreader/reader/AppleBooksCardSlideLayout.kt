@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import kotlin.math.abs
@@ -16,7 +17,7 @@ internal enum class TapTarget {
     /** Link, nút, ô nhập... — phải để WebView xử lý cú chạm. */
     LINK,
 
-    /** Chữ trong trang — chạm để mở thanh điều khiển. */
+    /** Chữ trong trang — long-press nhường WebView bôi đen; chạm nhanh bật/tắt thanh điều khiển. */
     TEXT,
 
     /** Vùng giấy trắng. */
@@ -26,16 +27,13 @@ internal enum class TapTarget {
 /**
  * Lớp bọc quanh nội dung Readium cho trình đọc EPUB.
  *
- * Việc lật trang do `R2ViewPager` của Readium đảm nhận (mượt 120fps, không can
- * thiệp vào WebView), lớp này chỉ thêm 3 thứ:
- *  - chạm mép trái/phải (< 18% hoặc > 82%) để lật đúng một lượt,
- *  - nhấn giữ trên trang để hiện thanh điều khiển, chạm để ẩn,
- *  - khoá toàn bộ khi menu/sheet đang mở.
- *
- * **Không** chặn ACTION_DOWN/MOVE nên vuốt trang, bôi đen chữ và link vẫn đi
- * thẳng xuống WebView. Chỉ khi thả tay mà đó là một cú chạm nhanh (không di
- * chuyển) thì mới nuốt ACTION_UP để xử lý, trừ khi điểm chạm là link/nút — lúc
- * đó trả lại cho WebView để link vẫn mở được.
+ * - Khi `!verticalScroll` và không có vùng bôi đen (`!hasActiveSelection()`):
+ *   vuốt ngang vượt `touchSlop` hoặc chạm mép trái/phải (< 18% / > 82%) kích hoạt
+ *   hiệu ứng lật trang 3D [PageCurl3DShaderOverlay] đồng bộ với Readium bên dưới.
+ * - Nhấn giữ vào vùng giấy trắng (`TapTarget.BLANK`) hiện thanh điều khiển;
+ *   nhấn giữ vào chữ (`TapTarget.TEXT`) nhường cho WebView bôi đen chọn chữ.
+ * - Chạm vùng giữa (không phải link) bật/tắt `ReaderChrome`, hoặc xoá vùng chọn nếu đang bôi đen.
+ * - Khoá toàn bộ khi menu/sheet đang mở.
  */
 internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
     context: Context,
@@ -48,30 +46,35 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
     /** Chạm vào vùng trống khi thanh điều khiển đang hiện: ẩn thanh điều khiển. */
     var onTap: (() -> Unit)? = null
 
-    /** Gọi khi người dùng nhấn giữ trên trang (chữ hoặc giấy trắng). */
+    /** Chạm vùng giữa (không phải link): bật/tắt thanh điều khiển. */
+    var onToggleChrome: (() -> Unit)? = null
+
+    /** Gọi khi người dùng nhấn giữ trên giấy trắng (`TapTarget.BLANK`). */
     var onLongPressPage: (() -> Unit)? = null
 
-    /**
-     * Dò loại nội dung dưới một điểm (link / chữ / giấy trắng). Kết quả trả về
-     * bất đồng bộ qua callback; khi chưa có kết quả thì coi như chữ.
-     */
+    /** Dò loại nội dung dưới một điểm (link / chữ / giấy trắng). */
     var probeTapTarget: ((x: Float, y: Float, onResult: (TapTarget) -> Unit) -> Unit)? = null
 
     /**
-     * Vùng do Compose vẽ đè lên (ví dụ thanh nghe sách nổi ở đáy). Chạm trong
-     * vùng này phải đi thẳng vào Compose; lớp native tuyệt đối không được nuốt
-     * ACTION_UP, nếu không các chip giọng đọc/tốc độ sẽ không bấm được.
+     * Vùng do Compose vẽ đè lên (thanh nghe sách, scrubber, nút menu/AI...).
+     * Chạm trong vùng này đi thẳng vào Compose, không nuốt ACTION_UP.
      */
     var composeTapTarget: ((x: Float, y: Float) -> Boolean)? = null
 
-    /**
-     * Thanh điều khiển (nút ≡, tiêu đề chương, %) đang hiện.
-     *
-     * Khi hiện, vùng góc dưới phải thuộc về nút menu của lớp Compose. Lớp này
-     * không nuốt cú chạm ở đó để nút luôn bấm được, kể cả khi Compose chưa kịp
-     * nhận sự kiện (ví dụ ngay sau khi thanh điều khiển vừa hiện lại).
-     */
     var chromeVisible: Boolean = true
+    var verticalScroll: Boolean = false
+
+    /** Đang có vùng chọn văn bản trong WebView: khoá PageCurl3D, chạm ngoài để xoá chọn. */
+    var hasActiveSelection: () -> Boolean = { false }
+    var onClearSelection: (() -> Unit)? = null
+
+    /** Callbacks điều khiển PageCurl3D ở [EpubReaderFragment] (`direction`: -1 tiến, +1 lùi). */
+    var canCurl: (direction: Int) -> Boolean = { true }
+    var onCurlStart: ((direction: Int, startX: Float, startY: Float) -> Boolean)? = null
+    var onCurlMove: ((dragX: Float, dragY: Float) -> Unit)? = null
+    var onCurlEnd: ((velocityX: Float) -> Unit)? = null
+    var onCurlCancel: (() -> Unit)? = null
+    var onEdgeTapTurn: ((direction: Int) -> Unit)? = null
 
     /** Menu hoặc bảng cài đặt đang mở: không nhận bất kỳ cử chỉ nào. */
     var locked: Boolean = false
@@ -79,15 +82,10 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
             if (field == value) return
             field = value
             if (value) {
-                handler.removeCallbacks(probeRunnable)
-                handler.removeCallbacks(longPressRunnable)
-                pressed = false
-                moved = false
-                edge = 0
-                hit = null
-                probeRequested = false
-                swallowedUp = false
-                startedOnChrome = false
+                if (curling) {
+                    onCurlCancel?.invoke()
+                }
+                resetGesture()
             }
         }
 
@@ -104,6 +102,9 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
     private var edge = 0
     private var pressed = false
     private var moved = false
+    private var curling = false
+
+    private var velocityTracker: VelocityTracker? = null
 
     /** Kết quả dò nội dung của lần chạm hiện tại (null = chưa có). */
     private var hit: TapTarget? = null
@@ -141,17 +142,17 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
     }
 
     private val longPressRunnable: Runnable = Runnable {
-        if (!pressed || moved || longPressFired) return@Runnable
+        if (!pressed || moved || curling || longPressFired || hasActiveSelection()) return@Runnable
         when (hit) {
-            // Chữ và giấy trắng đều mở thanh điều khiển. Link giữ nguyên để
-            // WebView xử lý cú bấm/long-press của link.
-            TapTarget.BLANK, TapTarget.TEXT -> {
+            // Chỉ giấy trắng mới bật thanh điều khiển bằng nhấn giữ;
+            // nhấn giữ trên chữ nhường nguyên cho WebView bôi đen chọn chữ.
+            TapTarget.BLANK -> {
                 longPressFired = true
                 performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                 onLongPressPage?.invoke()
             }
             null -> {
-                // JS chưa trả kết quả — chờ thêm, nhưng tối đa ~0.9s.
+                // JS chưa trả kết quả — chờ thêm tối đa ~0.9s.
                 if (SystemClock.uptimeMillis() - downAt < 900L) {
                     handler.postDelayed(longPressRunnable, 80L)
                 }
@@ -160,17 +161,41 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
         }
     }
 
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        if (!disallowIntercept) {
+            super.requestDisallowInterceptTouchEvent(false)
+            return
+        }
+        val allowChildLock = verticalScroll ||
+            hasActiveSelection() ||
+            longPressFired ||
+            hit == TapTarget.LINK ||
+            (pressed && SystemClock.uptimeMillis() - downAt >= LONG_PRESS_MS)
+        if (allowChildLock) {
+            super.requestDisallowInterceptTouchEvent(true)
+        }
+    }
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        // Khi menu mở vẫn phải nuốt ACTION_UP của cú nhấn giữ đã mở menu.
         if (locked && !longPressFired) return false
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> beginGesture(ev)
-            MotionEvent.ACTION_MOVE -> trackMove(ev)
+            MotionEvent.ACTION_MOVE -> {
+                if (curling) return true
+                trackMove(ev)
+                if (curling) return true
+            }
             MotionEvent.ACTION_UP -> {
+                if (curling) {
+                    velocityTracker?.addMovement(ev)
+                    velocityTracker?.computeCurrentVelocity(1000)
+                    val vx = velocityTracker?.xVelocity ?: 0f
+                    onCurlEnd?.invoke(vx)
+                    resetGesture()
+                    return true
+                }
                 val swallow = shouldSwallowUp(ev)
                 if (swallow) {
-                    // Android ViewGroup không chuyển tiếp ACTION_UP đã bị intercept
-                    // xuống this.onTouchEvent, nên phải thực thi tap và reset ngay tại đây.
                     swallowedUp = true
                     performTapAction()
                     resetGesture()
@@ -178,28 +203,59 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
                 }
                 resetGesture()
             }
-            MotionEvent.ACTION_CANCEL -> resetGesture()
+            MotionEvent.ACTION_CANCEL -> {
+                if (curling) {
+                    onCurlCancel?.invoke()
+                }
+                resetGesture()
+            }
         }
         return false
     }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (locked) return false
+        if (locked && !longPressFired) {
+            if (curling) {
+                onCurlCancel?.invoke()
+                resetGesture()
+            }
+            return false
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (!pressed) beginGesture(event)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                velocityTracker?.addMovement(event)
+                if (curling) {
+                    onCurlMove?.invoke(event.x, event.y)
+                    return true
+                }
                 trackMove(event)
+                if (curling) {
+                    onCurlMove?.invoke(event.x, event.y)
+                }
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                velocityTracker?.addMovement(event)
+                if (curling) {
+                    velocityTracker?.computeCurrentVelocity(1000)
+                    val vx = velocityTracker?.xVelocity ?: 0f
+                    onCurlEnd?.invoke(vx)
+                    resetGesture()
+                    return true
+                }
                 val swallow = swallowedUp || shouldSwallowUp(event)
                 if (swallow) performTapAction()
                 resetGesture()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                if (curling) {
+                    onCurlCancel?.invoke()
+                }
                 resetGesture()
                 return true
             }
@@ -210,6 +266,8 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
     private fun beginGesture(ev: MotionEvent) {
         handler.removeCallbacks(probeRunnable)
         handler.removeCallbacks(longPressRunnable)
+        velocityTracker?.recycle()
+        velocityTracker = VelocityTracker.obtain().apply { addMovement(ev) }
         downX = ev.x
         downY = ev.y
         downAt = SystemClock.uptimeMillis()
@@ -217,14 +275,11 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
         probeRequested = false
         longPressFired = false
         swallowedUp = false
+        curling = false
         pressed = true
         moved = false
         gestureToken++
-        // Vùng nút (≡) / menu popup thuộc về Compose. Lớp native phải đứng
-        // ngoài hoàn toàn, nếu không nó sẽ nuốt ACTION_UP và cú bấm nút bị
-        // huỷ (đây chính là lỗi "bấm nút tuỳ chỉnh không được").
-        // Thanh nghe sách nằm ngoài vùng nút menu nên phải khoanh riêng; đây là
-        // lỗi khiến các chip VI/EN và tốc độ "bấm như không bấm".
+
         val onComposeSurface = composeTapTarget?.invoke(ev.x, ev.y) == true
         startedOnChrome = onComposeSurface || (chromeVisible &&
             ev.x >= width - chromeZoneWidth &&
@@ -238,17 +293,31 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
             ev.x > width * 0.82f -> 1
             else -> 0
         }
-        // Dò ngay từ lúc chạm để biết đây có phải link không trước khi thả tay.
         handler.post(probeRunnable)
         handler.postDelayed(longPressRunnable, LONG_PRESS_MS)
     }
 
     private fun trackMove(ev: MotionEvent) {
         if (!pressed) return
-        if (abs(ev.x - downX) > touchSlop || abs(ev.y - downY) > touchSlop) {
+        velocityTracker?.addMovement(ev)
+        val dx = ev.x - downX
+        val dy = ev.y - downY
+        if (!moved && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
             moved = true
             handler.removeCallbacks(probeRunnable)
             handler.removeCallbacks(longPressRunnable)
+            if (!verticalScroll &&
+                !hasActiveSelection() &&
+                !startedOnChrome &&
+                abs(dx) > touchSlop &&
+                abs(dx) > abs(dy) * 1.25f &&
+                onCurlStart != null
+            ) {
+                val direction = if (dx < 0f) -1 else 1
+                if (canCurl(direction) && onCurlStart?.invoke(direction, downX, downY) == true) {
+                    curling = true
+                }
+            }
         }
     }
 
@@ -256,37 +325,50 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
     private fun shouldSwallowUp(ev: MotionEvent): Boolean {
         if (!pressed) return false
         if (longPressFired) return true
-        if (moved) return false
-        // Chạm trong vùng nút menu: để Compose tự xử lý, không tự lật trang.
+        if (moved || curling) return false
         if (startedOnChrome) return false
         val quick = SystemClock.uptimeMillis() - downAt < 420L &&
             abs(ev.x - downX) <= touchSlop &&
             abs(ev.y - downY) <= touchSlop
         if (!quick) return false
-        // Khi thanh điều khiển đang ẩn và chạm vào vùng giữa, không nuốt để link/văn bản WebView nhận trực tiếp.
-        if (edge == 0 && !chromeVisible) return false
-        // Chạm link/nút hoặc probe chưa xong ở vùng giữa: trả lại cho WebView, không nuốt.
+        if (hasActiveSelection()) return true
         if (hit == TapTarget.LINK) return false
-        if (edge == 0 && hit == null) return false
-        return true
+        if (verticalScroll) {
+            return hit != null
+        }
+        if (edge != 0) return true
+        return hit != null
     }
 
     private fun performTapAction() {
-        // Nhấn giữ vừa mở thanh điều khiển: nhả tay không được tính là chạm
-        // để ẩn, nếu không thanh vừa hiện đã biến mất ngay.
         if (longPressFired) return
+        if (hasActiveSelection()) {
+            onClearSelection?.invoke()
+            return
+        }
+        if (verticalScroll) {
+            if (onToggleChrome != null) {
+                onToggleChrome?.invoke()
+            } else {
+                onTap?.invoke()
+            }
+            return
+        }
         when (edge) {
-            -1 -> onPreviousPage?.invoke()
-            1 -> onNextPage?.invoke()
-            else -> onTap?.invoke()
+            -1 -> if (onEdgeTapTurn != null) onEdgeTapTurn?.invoke(1) else onPreviousPage?.invoke()
+            1 -> if (onEdgeTapTurn != null) onEdgeTapTurn?.invoke(-1) else onNextPage?.invoke()
+            else -> if (onToggleChrome != null) onToggleChrome?.invoke() else onTap?.invoke()
         }
     }
 
     private fun resetGesture() {
         handler.removeCallbacks(probeRunnable)
         handler.removeCallbacks(longPressRunnable)
+        velocityTracker?.recycle()
+        velocityTracker = null
         pressed = false
         moved = false
+        curling = false
         edge = 0
         hit = null
         probeRequested = false
@@ -296,6 +378,9 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        if (curling) {
+            onCurlCancel?.invoke()
+        }
         resetGesture()
         super.onDetachedFromWindow()
     }
@@ -304,8 +389,7 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
         const val LONG_PRESS_MS = 420L
 
         /**
-         * Vùng nút (≡) + AI góc dưới phải: 132dp × 170dp tính từ mép phải/đáy, đã
-         * gồm lề 18dp + nút menu 56dp + khoảng cách 10dp + nút AI 44dp + đệm an toàn.
+         * Vùng nút (≡) + AI góc dưới phải: 132dp × 170dp tính từ mép phải/đáy.
          */
         const val CHROME_ZONE_WIDTH_DP = 132f
         const val CHROME_ZONE_HEIGHT_DP = 170f

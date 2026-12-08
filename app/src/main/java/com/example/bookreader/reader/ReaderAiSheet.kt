@@ -77,7 +77,9 @@ internal fun ReaderAiSheet(
     passage: String?,
     onDismiss: () -> Unit,
     backdrop: Backdrop? = null,
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    initialQuestion: String? = null,
+    passageHeaderLabel: String? = null
 ) {
     val context = LocalContext.current
     val container = remember(context) {
@@ -89,7 +91,7 @@ internal fun ReaderAiSheet(
     }
 
     val messages = remember { mutableStateListOf<ReaderAiMessage>() }
-    var input by remember { mutableStateOf("") }
+    var input by remember(initialQuestion) { mutableStateOf(initialQuestion.orEmpty()) }
     var sending by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -212,7 +214,7 @@ internal fun ReaderAiSheet(
                     Text(
                         when {
                             loadingPassage -> "ĐANG ĐỌC TRANG…"
-                            hasPassage -> "ĐOẠN ĐANG ĐỌC"
+                            hasPassage -> passageHeaderLabel ?: "ĐOẠN ĐANG ĐỌC"
                             else -> "TRANG NÀY KHÔNG CÓ CHỮ"
                         },
                         fontSize = 10.sp,

@@ -27,25 +27,36 @@ import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-/** Lò xo đàn hồi kiểu Apple iOS 26 Liquid Glass: nhả tay là nảy nhẹ tự nhiên. */
+/** Lò xo đàn hồi kiểu Apple iOS 26 Liquid Glass: nhả tay phản hồi tức thì, không có độ trễ. */
 internal val LiquidGlassBounceSpring = spring<Float>(
-    dampingRatio = 0.34f,
-    stiffness = 360f
+    dampingRatio = 0.56f,
+    stiffness = 680f
 )
 
 internal val LiquidGlassElasticSpring = spring<Float>(
-    dampingRatio = 0.30f,
-    stiffness = 340f
+    dampingRatio = 0.54f,
+    stiffness = 660f
 )
 
 internal val LiquidGlassSheetSpring = spring<Float>(
-    dampingRatio = 0.56f,
-    stiffness = 320f
+    dampingRatio = 0.62f,
+    stiffness = 440f
 )
 
 internal val LiquidGlassOffsetSpring = spring<IntOffset>(
-    dampingRatio = 0.56f,
-    stiffness = 340f
+    dampingRatio = 0.62f,
+    stiffness = 460f
+)
+
+/** Lò xo 120 Hz cho thấu kính giọt nước trên dock điều hướng kiểu Apple Books. */
+internal val LiquidGlassDropletSpring = spring<Float>(
+    dampingRatio = 0.62f,
+    stiffness = 720f
+)
+
+internal val LiquidGlassDropletPopSpring = spring<Float>(
+    dampingRatio = 0.64f,
+    stiffness = 820f
 )
 
 /**
@@ -106,42 +117,25 @@ fun rememberLiquidGlassSpring(
                 }
 
                 is PressInteraction.Release -> {
-                    // Nếu chạm lướt quá nhanh chưa kịp lún sâu, nhún nhanh xuống rồi bật lò xo lên
-                    // để luôn thấy độ nảy giọt nước đặc trưng thay vì đứng yên.
                     coroutineScope {
                         launch {
-                            if (scaleAnim.value > pressedScale + 0.038f) {
-                                scaleAnim.animateTo(
-                                    targetValue = (pressedScale + 0.012f).coerceAtMost(0.94f),
-                                    animationSpec = tween(durationMillis = 36, easing = FastOutSlowInEasing)
-                                )
-                            }
                             scaleAnim.animateTo(
                                 targetValue = 1f,
-                                initialVelocity = 3.5f,
+                                initialVelocity = 3.2f,
                                 animationSpec = LiquidGlassElasticSpring
                             )
                         }
                         launch {
-                            if (squishAnim.value < 0.024f) {
-                                squishAnim.animateTo(
-                                    targetValue = 0.044f,
-                                    animationSpec = tween(durationMillis = 36, easing = FastOutSlowInEasing)
-                                )
-                            }
                             squishAnim.animateTo(
                                 targetValue = 0f,
-                                initialVelocity = -0.55f,
-                                animationSpec = spring(dampingRatio = 0.28f, stiffness = 360f)
+                                initialVelocity = -0.45f,
+                                animationSpec = spring(dampingRatio = 0.52f, stiffness = 580f)
                             )
                         }
                         launch {
-                            if (pulseAnim.value < 0.75f) {
-                                pulseAnim.snapTo(1.0f)
-                            }
                             pulseAnim.animateTo(
                                 targetValue = 0f,
-                                animationSpec = spring(dampingRatio = 0.36f, stiffness = 280f)
+                                animationSpec = spring(dampingRatio = 0.54f, stiffness = 520f)
                             )
                         }
                     }

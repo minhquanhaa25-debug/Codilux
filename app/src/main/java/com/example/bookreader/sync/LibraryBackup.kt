@@ -7,10 +7,15 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import com.example.bookreader.data.AnnotationEntity
 import com.example.bookreader.data.AppDatabase
+import com.example.bookreader.data.BookCollectionCrossRef
 import com.example.bookreader.data.BookDao
 import com.example.bookreader.data.BookEntity
+import com.example.bookreader.data.BookReadingMetaEntity
+import com.example.bookreader.data.CollectionEntity
 import com.example.bookreader.data.FtsStore
+import com.example.bookreader.data.ReadingSessionEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -122,6 +127,7 @@ class LibraryBackup(
                 if (!dbFile.isFile) return@withContext RestoreResult.InvalidArchive
 
                 val imported = readBackupBooks(dbFile)
+                val v2Data = readBackupV2Tables(dbFile)
                 copyFileTree(File(work, "files/Books"), File(context.filesDir, "Books"))
                 copyFileTree(File(work, "files/Covers"), File(context.filesDir, "Covers"))
                 restoreProgress(File(work, "progress.json"))
@@ -145,6 +151,7 @@ class LibraryBackup(
                         FtsStore.upsert(db, b.id, b.titleNormalized, b.authorNormalized, "${b.titleNormalized} ${b.authorNormalized}")
                     }
                 }
+                restoreV2Tables(v2Data)
                 Log.i(TAG, "restore: $restored books, $skipped skipped")
                 RestoreResult.Success(restored, skipped)
             }
@@ -161,7 +168,7 @@ class LibraryBackup(
     private fun zipLibrary(target: File, books: List<BookEntity>): Long {
         ZipOutputStream(FileOutputStream(target).buffered()).use { zip ->
             val manifest = JSONObject().apply {
-                put("version", 1)
+                put("version", 2)
                 put("createdAt", System.currentTimeMillis())
                 put("books", books.size)
             }
@@ -374,6 +381,201 @@ class LibraryBackup(
             db.close()
         }
         return result
+    }
+
+    private data class BackupV2Data(
+        val annotations: List<AnnotationEntity> = emptyList(),
+        val collections: List<CollectionEntity> = emptyList(),
+        val collectionRefs: List<BookCollectionCrossRef> = emptyList(),
+        val readingMeta: List<BookReadingMetaEntity> = emptyList(),
+        val readingSessions: List<ReadingSessionEntity> = emptyList()
+    )
+
+    private fun listBackupTables(db: SQLiteDatabase): Set<String> {
+        val tables = HashSet<String>()
+        db.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null).use { c ->
+            while (c.moveToNext()) {
+                c.getString(0)?.let { tables.add(it) }
+            }
+        }
+        return tables
+    }
+
+    private fun readBackupV2Tables(dbFile: File): BackupV2Data {
+        val db = SQLiteDatabase.openDatabase(
+            dbFile.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        )
+        return try {
+            val tables = listBackupTables(db)
+
+            val annotations = if ("annotations" in tables) {
+                buildList {
+                    db.rawQuery("SELECT * FROM annotations", null).use { c ->
+                        val idIdx = c.getColumnIndex("id")
+                        val bookIdIdx = c.getColumnIndex("bookId")
+                        val typeIdx = c.getColumnIndex("type")
+                        val colorIdx = c.getColumnIndex("colorHex")
+                        val locIdx = c.getColumnIndex("locatorJson")
+                        val quoteIdx = c.getColumnIndex("quoteText")
+                        val noteIdx = c.getColumnIndex("noteText")
+                        val chapterIdx = c.getColumnIndex("chapterTitle")
+                        val pageIdx = c.getColumnIndex("pageIndex")
+                        val progIdx = c.getColumnIndex("progression")
+                        val createdIdx = c.getColumnIndex("createdAt")
+                        val updatedIdx = c.getColumnIndex("updatedAt")
+                        if (idIdx >= 0 && bookIdIdx >= 0 && typeIdx >= 0) {
+                            while (c.moveToNext()) {
+                                add(
+                                    AnnotationEntity(
+                                        id = c.getString(idIdx),
+                                        bookId = c.getString(bookIdIdx),
+                                        type = c.getString(typeIdx),
+                                        colorHex = if (colorIdx >= 0) c.getString(colorIdx).orEmpty() else "",
+                                        locatorJson = if (locIdx >= 0) c.getString(locIdx).orEmpty() else "",
+                                        quoteText = if (quoteIdx >= 0) c.getString(quoteIdx).orEmpty() else "",
+                                        noteText = if (noteIdx >= 0) c.getString(noteIdx).orEmpty() else "",
+                                        chapterTitle = if (chapterIdx >= 0) c.getString(chapterIdx).orEmpty() else "",
+                                        pageIndex = if (pageIdx >= 0) c.getInt(pageIdx) else 0,
+                                        progression = if (progIdx >= 0) c.getDouble(progIdx) else 0.0,
+                                        createdAt = if (createdIdx >= 0) c.getLong(createdIdx) else 0L,
+                                        updatedAt = if (updatedIdx >= 0) c.getLong(updatedIdx) else 0L
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            } else emptyList()
+
+            val collections = if ("collections" in tables) {
+                buildList {
+                    db.rawQuery("SELECT * FROM collections", null).use { c ->
+                        val idIdx = c.getColumnIndex("id")
+                        val nameIdx = c.getColumnIndex("name")
+                        val createdIdx = c.getColumnIndex("createdAt")
+                        if (idIdx >= 0 && nameIdx >= 0) {
+                            while (c.moveToNext()) {
+                                add(
+                                    CollectionEntity(
+                                        id = c.getString(idIdx),
+                                        name = c.getString(nameIdx),
+                                        createdAt = if (createdIdx >= 0) c.getLong(createdIdx) else 0L
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            } else emptyList()
+
+            val refs = if ("book_collections" in tables) {
+                buildList {
+                    db.rawQuery("SELECT * FROM book_collections", null).use { c ->
+                        val bookIdx = c.getColumnIndex("bookId")
+                        val colIdx = c.getColumnIndex("collectionId")
+                        if (bookIdx >= 0 && colIdx >= 0) {
+                            while (c.moveToNext()) {
+                                add(
+                                    BookCollectionCrossRef(
+                                        bookId = c.getString(bookIdx),
+                                        collectionId = c.getString(colIdx)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            } else emptyList()
+
+            val metas = if ("book_reading_meta" in tables) {
+                buildList {
+                    db.rawQuery("SELECT * FROM book_reading_meta", null).use { c ->
+                        val bookIdx = c.getColumnIndex("bookId")
+                        val statusIdx = c.getColumnIndex("status")
+                        val openedIdx = c.getColumnIndex("lastOpenedAt")
+                        val secIdx = c.getColumnIndex("totalReadingSeconds")
+                        if (bookIdx >= 0 && statusIdx >= 0) {
+                            while (c.moveToNext()) {
+                                add(
+                                    BookReadingMetaEntity(
+                                        bookId = c.getString(bookIdx),
+                                        status = c.getString(statusIdx),
+                                        lastOpenedAt = if (openedIdx >= 0) c.getLong(openedIdx) else 0L,
+                                        totalReadingSeconds = if (secIdx >= 0) c.getLong(secIdx) else 0L
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            } else emptyList()
+
+            val sessions = if ("reading_sessions" in tables) {
+                buildList {
+                    db.rawQuery("SELECT * FROM reading_sessions", null).use { c ->
+                        val keyIdx = c.getColumnIndex("dateKey")
+                        val secIdx = c.getColumnIndex("secondsRead")
+                        if (keyIdx >= 0 && secIdx >= 0) {
+                            while (c.moveToNext()) {
+                                add(
+                                    ReadingSessionEntity(
+                                        dateKey = c.getString(keyIdx),
+                                        secondsRead = c.getLong(secIdx)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            } else emptyList()
+
+            BackupV2Data(
+                annotations = annotations,
+                collections = collections,
+                collectionRefs = refs,
+                readingMeta = metas,
+                readingSessions = sessions
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    private suspend fun restoreV2Tables(data: BackupV2Data) {
+        if (data.annotations.isEmpty() &&
+            data.collections.isEmpty() &&
+            data.collectionRefs.isEmpty() &&
+            data.readingMeta.isEmpty() &&
+            data.readingSessions.isEmpty()
+        ) return
+
+        val knownBookIds = bookDao.getAllBooks().map { it.id }.toSet()
+
+        if (data.annotations.isNotEmpty()) {
+            val filtered = data.annotations.filter { it.bookId in knownBookIds }
+            if (filtered.isNotEmpty()) database.annotationDao().upsertAll(filtered)
+        }
+        if (data.collections.isNotEmpty()) {
+            database.collectionDao().upsertCollections(data.collections)
+        }
+        if (data.collectionRefs.isNotEmpty()) {
+            val filteredRefs = data.collectionRefs.filter { it.bookId in knownBookIds }
+            if (filteredRefs.isNotEmpty()) database.collectionDao().upsertRefs(filteredRefs)
+        }
+        if (data.readingMeta.isNotEmpty()) {
+            val filteredMeta = data.readingMeta.filter { it.bookId in knownBookIds }
+            if (filteredMeta.isNotEmpty()) database.readingMetaDao().upsertAll(filteredMeta)
+        }
+        if (data.readingSessions.isNotEmpty()) {
+            val existing = database.readingSessionDao().getAll().associateBy { it.dateKey }
+            val merged = data.readingSessions.map { s ->
+                val cur = existing[s.dateKey]?.secondsRead ?: 0L
+                s.copy(secondsRead = maxOf(cur, s.secondsRead))
+            }
+            database.readingSessionDao().upsertAll(merged)
+        }
     }
 
     /** Đường dẫn trong bản sao lưu chỉ được trỏ về thư mục Books hoặc Covers hiện tại của app. */

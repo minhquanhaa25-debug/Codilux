@@ -88,13 +88,15 @@ import com.example.bookreader.ui.components.PaperGlassButton
 import com.example.bookreader.ui.components.PaperGlassPopupCard
 import com.example.bookreader.ui.components.PaperGlassPopupItem
 import com.example.bookreader.ui.components.PaperHairline
+import com.example.bookreader.ui.components.paperGlassSurface
 import com.example.bookreader.ui.pressScale
 import com.example.bookreader.ui.rememberShimmerBrush
 import com.example.bookreader.ui.theme.paperPalette
+import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.HazeState
 
 @Composable
 fun DiscoverRoute(
@@ -174,7 +176,10 @@ private fun DiscoverScreen(
         drawRect(palette.background)
         drawContent()
     }
-    val hazeState = rememberHazeState()
+    val headerBackdrop = rememberCanvasBackdrop {
+        drawRect(palette.background)
+    }
+    val hazeState: HazeState? = null
     var topChromePx by remember { mutableIntStateOf(0) }
     val topChromeDp = with(LocalDensity.current) { topChromePx.toDp() }
 
@@ -188,7 +193,8 @@ private fun DiscoverScreen(
                     state.aiSuggestions.isNotEmpty(),
                 sourceCount = state.sourceCount,
                 resultCount = snapshot?.online?.size ?: 0,
-                queryActive = state.query.isNotBlank()
+                queryActive = state.query.isNotBlank(),
+                backdrop = headerBackdrop
             )
 
             Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -197,7 +203,6 @@ private fun DiscoverScreen(
                     Modifier
                         .fillMaxSize()
                         .layerBackdrop(backdrop)
-                        .hazeSource(hazeState)
                 ) {
                     when {
                         state.query.isBlank() -> Box(Modifier.fillMaxSize().padding(top = topChromeDp)) {
@@ -403,20 +408,30 @@ private fun DiscoverScreen(
                         )
                     }
 
-                    GenreQuickChips(onGenre = { label -> viewModel.submitSearch(label) })
+                    GenreQuickChips(
+                        onGenre = { label -> viewModel.submitSearch(label) },
+                        backdrop = backdrop,
+                        hazeState = hazeState
+                    )
                     ScopeChips(
                         selected = state.scopeFilter,
-                        onSelect = viewModel::setScopeFilter
+                        onSelect = viewModel::setScopeFilter,
+                        backdrop = backdrop,
+                        hazeState = hazeState
                     )
                     SourceChips(
                         selected = state.sourceFilter,
-                        onSelect = viewModel::setSourceFilter
+                        onSelect = viewModel::setSourceFilter,
+                        backdrop = backdrop,
+                        hazeState = hazeState
                     )
                     FilterRow(
                         languageFilter = state.languageFilter,
                         formatFilter = state.formatFilter,
                         onLanguage = viewModel::setLanguageFilter,
-                        onFormat = viewModel::setFormatFilter
+                        onFormat = viewModel::setFormatFilter,
+                        backdrop = backdrop,
+                        hazeState = hazeState
                     )
                     state.error?.let { message ->
                         DownloadErrorBanner(message = message, onDismiss = viewModel::clearError)
@@ -435,7 +450,8 @@ private fun DiscoverHeader(
     aiUnderstood: Boolean,
     sourceCount: Int,
     resultCount: Int,
-    queryActive: Boolean
+    queryActive: Boolean,
+    backdrop: Backdrop? = null
 ) {
     val dark = isSystemInDarkTheme()
     val palette = remember(dark) { paperPalette(dark) }
@@ -450,10 +466,16 @@ private fun DiscoverHeader(
         Box(
             Modifier
                 .size(40.dp)
-                .pressScale(backInteraction, pressedScale = 0.88f)
+                .paperGlassSurface(
+                    backdrop = backdrop,
+                    shape = CircleShape,
+                    dark = dark,
+                    pill = false,
+                    tintAlpha = if (dark) 0.24f else 0.28f,
+                    interactionSource = backInteraction,
+                    pressedScale = 0.88f
+                )
                 .clip(CircleShape)
-                .background(palette.chip.copy(alpha = 0.82f))
-                .border(0.5.dp, palette.hairline, CircleShape)
                 .clickable(
                     interactionSource = backInteraction,
                     indication = null,
@@ -505,7 +527,11 @@ private fun DiscoverHeader(
 }
 
 @Composable
-private fun GenreQuickChips(onGenre: (String) -> Unit) {
+private fun GenreQuickChips(
+    onGenre: (String) -> Unit,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
+) {
     val haptics = LocalHapticFeedback.current
     val dark = isSystemInDarkTheme()
     val palette = remember(dark) { paperPalette(dark) }
@@ -516,12 +542,21 @@ private fun GenreQuickChips(onGenre: (String) -> Unit) {
     ) {
         items(GenreCatalog.genres, key = { it.keyword }) { genre ->
             val interaction = remember { MutableInteractionSource() }
+            val shape = RoundedCornerShape(50)
             Box(
                 Modifier
-                    .pressScale(interaction, pressedScale = 0.91f)
-                    .clip(RoundedCornerShape(50))
-                    .background(palette.chip.copy(alpha = 0.78f))
-                    .border(0.5.dp, palette.hairline, RoundedCornerShape(50))
+                    .paperGlassSurface(
+                        backdrop = backdrop,
+                        hazeState = hazeState,
+                        shape = shape,
+                        dark = dark,
+                        pill = true,
+                        tintAlpha = if (dark) 0.24f else 0.28f,
+                        blurScale = 0.85f,
+                        interactionSource = interaction,
+                        pressedScale = 0.91f
+                    )
+                    .clip(shape)
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
@@ -535,7 +570,7 @@ private fun GenreQuickChips(onGenre: (String) -> Unit) {
                 Text(
                     genre.label,
                     style = MaterialTheme.typography.labelLarge,
-                    color = palette.inkMuted
+                    color = palette.ink.copy(alpha = 0.84f)
                 )
             }
         }
@@ -543,7 +578,12 @@ private fun GenreQuickChips(onGenre: (String) -> Unit) {
 }
 
 @Composable
-private fun ScopeChips(selected: String?, onSelect: (String?) -> Unit) {
+private fun ScopeChips(
+    selected: String?,
+    onSelect: (String?) -> Unit,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
+) {
     val haptics = LocalHapticFeedback.current
     val dark = isSystemInDarkTheme()
     val palette = remember(dark) { paperPalette(dark) }
@@ -556,17 +596,30 @@ private fun ScopeChips(selected: String?, onSelect: (String?) -> Unit) {
             val isSelected = value == selected || (value == null && selected == null)
             val interaction = remember { MutableInteractionSource() }
             val chipShape = RoundedCornerShape(12.dp)
-            Box(
+            val chipModifier = if (isSelected) {
                 Modifier
                     .weight(1f)
                     .pressScale(interaction, pressedScale = 0.91f)
                     .clip(chipShape)
-                    .background(if (isSelected) palette.accent else palette.chip.copy(alpha = 0.72f))
-                    .border(
-                        0.5.dp,
-                        if (isSelected) Color.Transparent else palette.hairline,
-                        chipShape
+                    .background(palette.accent)
+            } else {
+                Modifier
+                    .weight(1f)
+                    .paperGlassSurface(
+                        backdrop = backdrop,
+                        hazeState = hazeState,
+                        shape = chipShape,
+                        dark = dark,
+                        pill = false,
+                        tintAlpha = if (dark) 0.24f else 0.28f,
+                        blurScale = 0.85f,
+                        interactionSource = interaction,
+                        pressedScale = 0.91f
                     )
+                    .clip(chipShape)
+            }
+            Box(
+                chipModifier
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
@@ -581,7 +634,7 @@ private fun ScopeChips(selected: String?, onSelect: (String?) -> Unit) {
                 Text(
                     option.label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (isSelected) palette.onAccent else palette.inkMuted,
+                    color = if (isSelected) palette.onAccent else palette.ink.copy(alpha = 0.84f),
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1
                 )
@@ -591,7 +644,12 @@ private fun ScopeChips(selected: String?, onSelect: (String?) -> Unit) {
 }
 
 @Composable
-private fun SourceChips(selected: String?, onSelect: (String?) -> Unit) {
+private fun SourceChips(
+    selected: String?,
+    onSelect: (String?) -> Unit,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
+) {
     val haptics = LocalHapticFeedback.current
     val dark = isSystemInDarkTheme()
     val palette = remember(dark) { paperPalette(dark) }
@@ -604,16 +662,28 @@ private fun SourceChips(selected: String?, onSelect: (String?) -> Unit) {
             val isSelected = option.value == selected
             val interaction = remember { MutableInteractionSource() }
             val chipShape = RoundedCornerShape(12.dp)
-            Box(
+            val chipModifier = if (isSelected) {
                 Modifier
                     .pressScale(interaction, pressedScale = 0.91f)
                     .clip(chipShape)
-                    .background(if (isSelected) palette.accent else palette.chip.copy(alpha = 0.72f))
-                    .border(
-                        0.5.dp,
-                        if (isSelected) Color.Transparent else palette.hairline,
-                        chipShape
+                    .background(palette.accent)
+            } else {
+                Modifier
+                    .paperGlassSurface(
+                        backdrop = backdrop,
+                        hazeState = hazeState,
+                        shape = chipShape,
+                        dark = dark,
+                        pill = false,
+                        tintAlpha = if (dark) 0.24f else 0.28f,
+                        blurScale = 0.85f,
+                        interactionSource = interaction,
+                        pressedScale = 0.91f
                     )
+                    .clip(chipShape)
+            }
+            Box(
+                chipModifier
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
@@ -627,7 +697,7 @@ private fun SourceChips(selected: String?, onSelect: (String?) -> Unit) {
                 Text(
                     option.label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (isSelected) palette.onAccent else palette.inkMuted,
+                    color = if (isSelected) palette.onAccent else palette.ink.copy(alpha = 0.84f),
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1
                 )
@@ -641,7 +711,9 @@ private fun FilterRow(
     languageFilter: String?,
     formatFilter: String?,
     onLanguage: (String?) -> Unit,
-    onFormat: (String?) -> Unit
+    onFormat: (String?) -> Unit,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null
 ) {
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 4.dp),
@@ -656,6 +728,8 @@ private fun FilterRow(
                 onLanguage(DiscoverFilters.LanguageOptions.firstOrNull { it.label == label }?.value)
             },
             onClear = { onLanguage(null) },
+            backdrop = backdrop,
+            hazeState = hazeState,
             modifier = Modifier.weight(1f)
         )
         FilterMenu(
@@ -666,6 +740,8 @@ private fun FilterRow(
             selected = formatFilter,
             onSelect = { onFormat(it) },
             onClear = { onFormat(null) },
+            backdrop = backdrop,
+            hazeState = hazeState,
             modifier = Modifier.weight(1f)
         )
     }
@@ -678,6 +754,8 @@ private fun FilterMenu(
     selected: String?,
     onSelect: (String) -> Unit,
     onClear: () -> Unit,
+    backdrop: Backdrop? = null,
+    hazeState: HazeState? = null,
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -688,10 +766,18 @@ private fun FilterMenu(
     Box(modifier) {
         Row(
             Modifier
-                .pressScale(interaction, pressedScale = 0.92f)
+                .paperGlassSurface(
+                    backdrop = backdrop,
+                    hazeState = hazeState,
+                    shape = shape,
+                    dark = dark,
+                    pill = false,
+                    tintAlpha = if (dark) 0.24f else 0.28f,
+                    blurScale = 0.85f,
+                    interactionSource = interaction,
+                    pressedScale = 0.92f
+                )
                 .clip(shape)
-                .background(palette.chip.copy(alpha = 0.78f))
-                .border(0.5.dp, palette.hairline, shape)
                 .clickable(interactionSource = interaction, indication = null) { expanded = true }
                 .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -699,7 +785,7 @@ private fun FilterMenu(
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
-                color = palette.inkMuted,
+                color = palette.ink.copy(alpha = 0.84f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)

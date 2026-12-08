@@ -1,32 +1,133 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Glass body: clean white surface with warm edge -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M36,22 L72,22 Q86,22 86,36 L86,72 Q86,86 72,86 L36,86 Q22,86 22,72 L22,36 Q22,22 36,22 Z" />
+    <!-- Neutral cool-graphite ambient drop shadow beneath crystal book (no muddy brown) -->
+    <path android:pathData="M42.3,29.8 L67.3,29.8 Q77.4,29.8 77.4,39.9 L77.4,70.7 Q77.4,80.8 67.3,80.8 L42.3,80.8 Q32.2,80.8 32.2,70.7 L32.2,39.9 Q32.2,29.8 42.3,29.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54.8"
+                android:centerY="56.6"
+                android:gradientRadius="32">
+                <item android:offset="0" android:color="#2E121216" />
+                <item android:offset="0.72" android:color="#16121216" />
+                <item android:offset="1" android:color="#00121216" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
-    <!-- Specular highlight chéo nhẹ trên mặt kính -->
-    <path
-        android:fillColor="#40FFFFFF"
-        android:pathData="M24,44 L24,34 Q24,20 38,22 L60,22 L26,56 Z" />
+    <!-- Smoked-obsidian glass book body (#1B1816 core with warm depth) -->
+    <path android:pathData="M41.7,28.8 L66.3,28.8 Q75.8,28.8 75.8,38.3 L75.8,68.9 Q75.8,78.4 66.3,78.4 L41.7,78.4 Q32.2,78.4 32.2,68.9 L32.2,38.3 Q32.2,28.8 41.7,28.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="32.2"
+                android:startY="28.8"
+                android:endX="75.8"
+                android:endY="78.4">
+                <item android:offset="0" android:color="#FF28221D" />
+                <item android:offset="0.52" android:color="#FF1B1816" />
+                <item android:offset="1" android:color="#FF120F0E" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
-    <!-- Vết specular nhẹ ở góc trái dưới -->
+    <!-- Warm liquid-glass rim refraction (champagne ivory #FFF3E0 -> warm amber #E6A87C) -->
     <path
-        android:fillColor="#20FFFFFF"
-        android:pathData="M60,84 L74,84 Q82,84 82,72 L82,60 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M41.7,29.4 L66.3,29.4 Q75.2,29.4 75.2,38.3 L75.2,68.9 Q75.2,77.8 66.3,77.8 L41.7,77.8 Q32.8,77.8 32.8,68.9 L32.8,38.3 Q32.8,29.4 41.7,29.4 Z"
+        android:strokeWidth="1.45">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="32.2"
+                android:startY="28.8"
+                android:endX="75.8"
+                android:endY="78.4">
+                <item android:offset="0" android:color="#EEFFF3E0" />
+                <item android:offset="0.38" android:color="#99E6A87C" />
+                <item android:offset="0.72" android:color="#BBE6A87C" />
+                <item android:offset="1" android:color="#EED87B4A" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
-    <!-- Bìa sách (nhìn'identité cũ nhưng tinh tế hơn) -->
+    <!-- Subtle editorial spine hinge groove -->
     <path
-        android:fillColor="#181817"
-        android:pathData="M40,28 L68,28 Q80,28 80,40 L80,68 Q80,80 68,80 L40,80 Q28,80 28,68 L28,40 Q28,28 40,28 Z" />
+        android:fillColor="#24000000"
+        android:pathData="M36.1,31.2 L36.8,31.2 L36.8,76.0 L36.1,76.0 Z" />
+    <path
+        android:fillColor="#14FFEAD0"
+        android:pathData="M36.8,31.2 L37.3,31.2 L37.3,76.0 L36.8,76.0 Z" />
 
-    <!-- Góc gấp terracotta -->
+    <!-- Diagonal liquid-glass sheen across upper-left dome -->
+    <path android:pathData="M41.7,29.4 L64.0,29.4 Q47.0,43.0 32.8,62.0 L32.8,38.3 Q32.8,29.4 41.7,29.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="33"
+                android:startY="30"
+                android:endX="58"
+                android:endY="54">
+                <item android:offset="0" android:color="#38FFF7EC" />
+                <item android:offset="0.6" android:color="#14FFF3E0" />
+                <item android:offset="1" android:color="#00FFF3E0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Pill cast shadow -->
     <path
-        android:fillColor="#D26E46"
-        android:pathData="M80,60 L60,80 L80,80 Z" />
+        android:fillColor="#480A0705"
+        android:pathData="M42.6,50.3 L54.0,50.3 Q57.0,50.3 57.0,53.3 Q57.0,56.3 54.0,56.3 L42.6,56.3 Q39.6,56.3 39.6,53.3 Q39.6,50.3 42.6,50.3 Z" />
+
+    <!-- Horizontal frosted ivory-glass pill bookmark/title bar -->
+    <path android:pathData="M42.4,49.6 L53.8,49.6 Q56.8,49.6 56.8,52.6 Q56.8,55.6 53.8,55.6 L42.4,55.6 Q39.4,55.6 39.4,52.6 Q39.4,49.6 42.4,49.6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="48.1"
+                android:startY="49.6"
+                android:endX="48.1"
+                android:endY="55.6">
+                <item android:offset="0" android:color="#FFFFFDF9" />
+                <item android:offset="0.55" android:color="#FFF8F4EC" />
+                <item android:offset="1" android:color="#FFE8DAC7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft cast crease shadow behind 3D lifted terracotta page curl -->
+    <path
+        android:fillColor="#550A0604"
+        android:pathData="M54.2,78.4 Q63.2,65.2 75.8,56.8 L75.8,59.4 Q64.4,67.2 56.8,78.4 Z" />
+
+    <!-- 3D lifted terracotta glass page curl (#D8653B -> #F29A6E) -->
+    <path android:pathData="M56.8,78.4 Q64.4,67.2 75.8,59.4 L75.8,68.9 Q75.8,78.4 66.3,78.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="62.0"
+                android:startY="64.0"
+                android:endX="75.0"
+                android:endY="77.6">
+                <item android:offset="0" android:color="#FFB64622" />
+                <item android:offset="0.28" android:color="#FFD8653B" />
+                <item android:offset="0.82" android:color="#FFF29A6E" />
+                <item android:offset="1" android:color="#FFFFD6B0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Translucent glass highlight along the lifted curl ridge -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M56.9,78.2 Q64.5,67.3 75.6,59.6"
+        android:strokeWidth="0.9"
+        android:strokeColor="#AAFFE4CA" />
 </vector>
