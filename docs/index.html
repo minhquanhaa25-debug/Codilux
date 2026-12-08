@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Codilux — App đọc sách mã nguồn mở (Android 14+)</title>
-<meta name="description" content="Codilux là app đọc sách mã nguồn mở cho Android 14+: EPUB, PDF, CBZ, FB2, TXT, 11 nguồn sách mở, Liquid Glass, lật trang 3D, AI BYOK. Tải APK miễn phí trên GitHub.">
+<meta name="description" content="Codilux là app đọc sách mã nguồn mở cho Android 14+ và Windows (beta): EPUB, PDF, CBZ, FB2, TXT, 11 nguồn sách mở, Liquid Glass, lật trang 3D, AI BYOK. Tải APK miễn phí trên GitHub.">
 <meta name="keywords" content="Codilux, app đọc sách, đọc sách Android, EPUB, PDF, CBZ, FB2, TXT, mã nguồn mở, Readium, Kotlin, Jetpack Compose, Liquid Glass, 3D Page Curl, AI BYOK, thư viện sách, app Việt">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="author" content="minhquanhaa25-debug">
@@ -17,7 +17,7 @@
 <meta property="og:site_name" content="Codilux">
 <meta property="og:locale" content="vi_VN">
 <meta property="og:title" content="Codilux — App đọc sách mã nguồn mở (Android 14+)">
-<meta property="og:description" content="EPUB, PDF, CBZ, FB2, TXT · 11 nguồn sách mở · Liquid Glass · lật trang 3D · AI BYOK. Miễn phí, không quảng cáo, không tài khoản.">
+<meta property="og:description" content="EPUB, PDF, CBZ, FB2, TXT · 11 nguồn sách mở · Liquid Glass · lật trang 3D · AI BYOK, Windows beta. Miễn phí, không quảng cáo, không tài khoản.">
 <meta property="og:url" content="https://minhquanhaa25-debug.github.io/Codilux/">
 <meta property="og:image" content="https://minhquanhaa25-debug.github.io/Codilux/og.png">
 <meta property="og:image:type" content="image/png">
@@ -41,7 +41,7 @@
       "alternateName": "Codilux Reader",
       "applicationCategory": "ReferenceApplication",
       "applicationSubCategory": "Ebook Reader",
-      "operatingSystem": "Android 14+",
+      "operatingSystem": "Android 14+, Windows 10/11 (64-bit, beta)",
       "softwareVersion": "1.8.3.2",
       "datePublished": "2026-12-08",
       "dateModified": "2026-12-08",
@@ -61,6 +61,7 @@
         "Readium SDK",
         "AI đọc cùng theo khoá riêng (BYOK)",
         "TTS offline",
+        "Bản Windows beta 1.8.0 cho Windows 10/11 64-bit",
         "Không tài khoản, không quảng cáo, không theo dõi"
       ],
       "offers": {
@@ -124,10 +125,10 @@
         },
         {
           "@type": "Question",
-          "name": "Codilux có bản iOS hoặc Windows không?",
+          "name": "Codilux có bản Windows không?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Hiện tại Codilux dành cho Android 14 trở lên. Chưa có bản iOS hay Windows."
+            "text": "Có. Codilux có bản Windows beta 1.8.0 cho Windows 10/11 64-bit (file zip portable, chưa ký số). Android 14+ vẫn là bản chính thức mới nhất v1.8.3.2. Hiện chưa có bản iOS."
           }
         }
       ]
@@ -297,7 +298,7 @@
       <div>
         <p class="kicker">Mã nguồn mở · Android 14+</p>
         <h1 id="hero-title">Đọc mọi thứ.<br><em>Miễn phí.</em></h1>
-        <p class="lead">Codilux là app đọc sách mã nguồn mở cho Android. Một thư viện trong túi: <strong>11 nguồn sách mở</strong>, 5 định dạng phổ biến, giao diện Liquid Glass và AI đọc cùng — không quảng cáo, không tài khoản.</p>
+        <p class="lead">Codilux là app đọc sách mã nguồn mở cho Android. Một thư viện trong túi: <strong>11 nguồn sách mở</strong>, 5 định dạng phổ biến, giao diện Liquid Glass và AI đọc cùng — không quảng cáo, không tài khoản. Có cả bản beta cho Windows 10/11 (64-bit).</p>
         <div class="actions">
           <a class="btn btn-primary" href="https://github.com/minhquanhaa25-debug/Codilux/releases" rel="noopener">
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
@@ -307,12 +308,17 @@
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.36-3.88-1.36-.53-1.34-1.3-1.7-1.3-1.7-1.06-.72.08-.7.08-.7 1.17.08 1.79 1.2 1.79 1.2 1.04 1.78 2.73 1.27 3.4.97.1-.75.41-1.27.74-1.56-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.4-5.25 5.69.42.36.8 1.08.8 2.18v3.23c0 .31.2.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z"/></svg>
             Mã nguồn trên GitHub
           </a>
+          <a class="btn btn-ghost" href="https://github.com/minhquanhaa25-debug/Codilux/releases/tag/windows-v1.8.0-beta" rel="noopener">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+            Windows 1.8.0 beta
+          </a>
         </div>
         <div class="meta" aria-label="Thông tin bản phát hành">
           <span>Kotlin · Jetpack Compose</span>
           <span>Readium SDK</span>
           <span>75,7 MB</span>
           <span>Cập nhật 08/12/2026</span>
+          <span>Windows beta 1.8.0 (64-bit)</span>
         </div>
       </div>
 
@@ -419,6 +425,13 @@
         <p>Không đăng ký, không email. Chọn sách từ thư viện hoặc thêm file EPUB/PDF của bạn.</p>
       </div>
     </div>
+    <div class="card" style="margin-top:16px">
+      <h3>Hoặc trên Windows 10/11 (64-bit) — bản beta 1.8.0</h3>
+      <p>Tải file zip từ GitHub Releases, giải nén và chạy <code>Codilux.exe</code>. Đây là bản portable (runtime gói sẵn, không cần cài đặt) và chưa ký số nên SmartScreen có thể cảnh báo ở lần mở đầu. Android 14+ vẫn là bản chính thức mới nhất (v1.8.3.2).</p>
+      <div class="actions" style="margin-top:16px">
+        <a class="btn btn-primary" href="https://github.com/minhquanhaa25-debug/Codilux/releases/tag/windows-v1.8.0-beta" rel="noopener">Tải bản Windows beta</a>
+      </div>
+    </div>
   </section>
 
   <section class="section wrap" id="faq" aria-labelledby="faq-title">
@@ -448,8 +461,8 @@
         <p>Không. Sách đã tải nằm trên máy, không mạng vẫn đọc được; TTS cũng chạy offline. Chỉ phần AI gọi nhà cung cấp qua khoá riêng mới cần mạng.</p>
       </details>
       <details>
-        <summary>Codilux có bản iOS hoặc Windows không?</summary>
-        <p>Hiện tại Codilux dành cho Android 14 trở lên. Chưa có bản iOS hay Windows.</p>
+        <summary>Codilux có bản Windows không?</summary>
+        <p>Có. Codilux có bản Windows beta 1.8.0 cho Windows 10/11 64-bit (file zip portable, chưa ký số). Android 14+ vẫn là bản chính thức mới nhất v1.8.3.2. Hiện chưa có bản iOS.</p>
       </details>
     </div>
   </section>
@@ -461,6 +474,7 @@
         <p>v1.8.3.2 · 75,7 MB · Android 14+ · mã nguồn mở trên GitHub.</p>
       </div>
       <a class="btn btn-primary" href="https://github.com/minhquanhaa25-debug/Codilux/releases" rel="noopener">Tải Codilux miễn phí</a>
+      <a class="btn btn-ghost" href="https://github.com/minhquanhaa25-debug/Codilux/releases/tag/windows-v1.8.0-beta" rel="noopener">Windows 1.8.0 beta</a>
     </div>
   </section>
 </main>

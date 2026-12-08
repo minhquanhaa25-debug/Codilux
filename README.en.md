@@ -1,0 +1,52 @@
+# Codilux
+
+**English** | [Tiếng Việt](README.md)
+
+An ebook reader for Android and Windows (beta), with a liquid glass interface.
+
+## Features
+
+- Read EPUB, PDF, CBZ, FB2 and TXT right on your device
+- Search for books online from multiple open sources: Gutenberg, Internet Archive, Open Library, OpenStax, Standard Ebooks and Wikisource
+- On-device AI: search suggestions and keyword extraction, with no data sent to the cloud
+- Bookshelf, genres, reading progress and continue reading
+- Text-to-speech (offline TTS)
+- Library backup and sync
+
+## Requirements
+
+- Android 14 or later (minSdk 34)
+- Windows 10/11 (64-bit): beta 1.8.0, a portable zip in Releases
+- iOS: coming soon
+
+## Download
+
+Go to Releases and download the APK for each version:
+https://github.com/minhquanhaa25-debug/Codilux/releases
+
+### Windows (beta 1.8.0, 64-bit)
+
+Download `Codilux-Windows-1.8.0-beta.zip` from the [windows-v1.8.0-beta](https://github.com/minhquanhaa25-debug/Codilux/releases/tag/windows-v1.8.0-beta) release, extract it and run `Codilux.exe`. It is a portable build (no installer, runtime included) and is unsigned, so SmartScreen may warn you on first launch.
+
+## Build
+
+./gradlew :app:assembleRelease
+
+The APK is located at app/build/outputs/apk/release/app-release.apk.
+
+## Version history
+
+- v1.0-beta: the first beta
+- v1.0: the most complete 1.0 release (beta)
+- v1.5.2: the best 1.5.2 release
+- v1.6.0: release 1.6.0
+- v1.7.7: the previous release
+- v1.8.0: Codilux Liquid Glass 120Hz, SimpMusic-style navigation bar (My Books / Suggestions), new icon
+- v1.8.3.1
+- v1.8.3.2: the latest Android release
+- Windows 1.8.0 beta: the first Windows release (64-bit, portable, 08/12/2026)
+
+## Notes
+
+- The app is under development and may still contain bugs.
+- Only download APKs from the official Releases page.

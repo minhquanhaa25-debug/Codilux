@@ -1,6 +1,8 @@
 # Codilux
 
-Ứng dụng đọc sách cho Android, giao diện kính lỏng (liquid glass).
+[Tiếng Việt](README.md) | **English**
+
+Ứng dụng đọc sách cho Android và Windows (beta), giao diện kính lỏng (liquid glass).
 
 ## Tính năng
 
@@ -14,12 +16,17 @@
 ## Yêu cầu
 
 - Android 14 trở lên (minSdk 34)
+- Windows 10/11 (64-bit): bản beta 1.8.0, file zip portable ở mục Releases
 - iOS: sắp ra mắt
 
 ## Tải app
 
 Vào mục Releases, tải file APK của từng phiên bản:
 https://github.com/minhquanhaa25-debug/Codilux/releases
+
+### Windows (beta 1.8.0, 64-bit)
+
+Tải `Codilux-Windows-1.8.0-beta.zip` ở bản phát hành [windows-v1.8.0-beta](https://github.com/minhquanhaa25-debug/Codilux/releases/tag/windows-v1.8.0-beta), giải nén và chạy `Codilux.exe`. Bản portable (không cần cài đặt, runtime gói sẵn) và chưa ký số nên SmartScreen có thể cảnh báo khi mở lần đầu.
 
 ## Build
 
@@ -35,6 +42,9 @@ File APK nằm tại app/build/outputs/apk/release/app-release.apk.
 - v1.6.0: bản 1.6.0
 - v1.7.7: bản trước đó
 - v1.8.0: Codilux Liquid Glass 120Hz, thanh điều hướng kiểu SimpMusic (My Books / Gợi ý), icon mới
+- v1.8.3.1
+- v1.8.3.2: bản Android mới nhất
+- Windows 1.8.0 beta: bản Windows đầu tiên (64-bit, portable, 08/12/2026)
 
 ## Lưu ý
 
