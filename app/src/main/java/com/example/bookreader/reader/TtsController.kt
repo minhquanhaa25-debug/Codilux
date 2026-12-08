@@ -2,7 +2,8 @@ package com.example.bookreader.reader
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.MediaPlayer
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.PlaybackParams
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
@@ -13,7 +14,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,14 +23,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.io.File
-import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
 
 enum class TtsStatus { IDLE, PREPARING, PLAYING, PAUSED }
 
@@ -39,21 +42,30 @@ data class TtsState(
     val chapter: String = "",
     val speed: Float = 1f,
     val lang: VoiceLang = VoiceLang.VI,
-    val progress: Float = 0f
+    val progress: Float = 0f,
+    val detail: String = "",
+)
+
+private data class DecodedPcmChunk(
+    val index: Int,
+    val samples: ShortArray,
+    val sampleRate: Int,
 )
 
 /**
- * Bộ "Sách nói" tự nhiên, mượt mà, dễ nghe cho Android:
- * - **Chính (Online)**: truyền luồng giọng đọc Neural (`translate.googleapis.com`
- *   MP3) qua `OkHttpClient`, đệm trước 2 câu kế tiếp bằng `Channel(2)` nên đọc
- *   liên mạch không có khoảng ngắt giữa câu; phát bằng `MediaPlayer` + `PlaybackParams`
- *   giữ nguyên cao độ tự nhiên ở mọi tốc độ 0.5×–2.0×.
- * - **Dự phòng (Offline)**: tự động dùng Google / hệ thống `TextToSpeech` chất lượng cao
- *   cài trên thiết bị nếu đang mất kết nối mạng.
+ * Bộ "Sách nói" thuần thiết bị (on-device neural TTS) phát luồng PCM liên mạch (gapless):
+ * - Tiếng Việt (`VoiceLang.VI`): **VieNeu-TTS v3 Turbo int8** + **MOSS-Audio-Tokenizer-Nano** (48 kHz)
+ *   cùng từ điển phát âm **SEA-G2P** memory-mapped.
+ * - Tiếng Anh (`VoiceLang.EN`): **Kokoro-82M int8** qua `sherpa-onnx` (24 kHz).
+ * - Chỉ giữ tối đa **một engine active** trong RAM tại mỗi thời điểm; chuyển ngôn ngữ tự đóng
+ *   engine cũ trước khi nạp engine mới.
+ * - Phát qua **một `AudioTrack` (`MODE_STREAM`) duy nhất** với `PlaybackParams` giữ nguyên cao
+ *   độ ở mọi tốc độ 0.5×–2.0× và hàng đợi tổng hợp trước 2 đoạn (`Channel(2)`).
+ * - Tự động dự phòng sang hệ thống `TextToSpeech` nếu thiết bị chưa có model và đang ngoại tuyến.
  */
 class TtsController(
-    private val context: Context,
-    private val scope: CoroutineScope
+    context: Context,
+    private val scope: CoroutineScope,
 ) {
 
     private val _state = MutableStateFlow(TtsState())
@@ -65,14 +77,14 @@ class TtsController(
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("tts", Context.MODE_PRIVATE)
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
+
+    private val engineMutex = Mutex()
+    @Volatile private var vieNeuEngine: VieNeuV3TurboEngine? = null
+    @Volatile private var kokoroEngine: KokoroVoiceEngine? = null
 
     private var job: Job? = null
-    private val playerLock = Any()
-    @Volatile private var mediaPlayer: MediaPlayer? = null
+    private val trackLock = Any()
+    @Volatile private var audioTrack: AudioTrack? = null
     @Volatile private var systemTts: TextToSpeech? = null
     @Volatile private var usingSystemTts = false
 
@@ -81,7 +93,6 @@ class TtsController(
     @Volatile private var generation = 0
 
     private var activeChunks: List<String> = emptyList()
-    private var activeText: String = ""
     private var activeChapter: String = ""
 
     init {
@@ -91,14 +102,14 @@ class TtsController(
     }
 
     fun play(text: String, chapter: String) {
-        val chunks = chunk(clean(text))
+        val maxLen = if (_state.value.lang == VoiceLang.VI) MAX_CHUNK_VI else MAX_CHUNK
+        val chunks = chunkSpeechText(cleanSpeechText(text), maxLen)
         if (chunks.isEmpty()) {
             stop()
             onChapterFinished?.invoke()
             return
         }
         activeChunks = chunks
-        activeText = text
         activeChapter = chapter
         startFrom(0)
     }
@@ -109,11 +120,17 @@ class TtsController(
         usingSystemTts = false
         playedChunk = startIndex
         val gen = generation
+        val initMsg = if (_state.value.lang == VoiceLang.VI) {
+            "Đang chuẩn bị VieNeu-TTS v3 Turbo…"
+        } else {
+            "Đang chuẩn bị Kokoro-82M…"
+        }
         _state.update {
             it.copy(
                 status = TtsStatus.PREPARING,
                 chapter = activeChapter,
-                progress = startIndex.toFloat() / activeChunks.size.coerceAtLeast(1)
+                progress = startIndex.toFloat() / activeChunks.size.coerceAtLeast(1),
+                detail = initMsg,
             )
         }
         job = scope.launch(Dispatchers.Default) {
@@ -125,16 +142,18 @@ class TtsController(
         val status = _state.value.status
         if (status != TtsStatus.PLAYING && status != TtsStatus.PREPARING) return
         paused = true
-        synchronized(playerLock) {
+        synchronized(trackLock) {
             runCatching {
-                val mp = mediaPlayer
-                if (mp != null && mp.isPlaying) mp.pause()
+                val t = audioTrack
+                if (t != null && t.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    t.pause()
+                }
             }
         }
         if (usingSystemTts) {
             runCatching { systemTts?.stop() }
         }
-        _state.update { it.copy(status = TtsStatus.PAUSED) }
+        _state.update { it.copy(status = TtsStatus.PAUSED, detail = "") }
     }
 
     fun resume() {
@@ -144,22 +163,22 @@ class TtsController(
             startFrom(playedChunk)
             return
         }
-        synchronized(playerLock) {
+        synchronized(trackLock) {
             runCatching {
-                val mp = mediaPlayer
-                if (mp != null && !mp.isPlaying) {
-                    applyPlaybackSpeed(mp)
-                    mp.start()
+                val t = audioTrack
+                if (t != null && t.state == AudioTrack.STATE_INITIALIZED) {
+                    applyTrackSpeed(t)
+                    t.play()
                 }
             }
         }
-        _state.update { it.copy(status = TtsStatus.PLAYING) }
+        _state.update { it.copy(status = TtsStatus.PLAYING, detail = "") }
     }
 
     fun stop() {
         stopPlayback()
         activeChunks = emptyList()
-        _state.update { it.copy(status = TtsStatus.IDLE, progress = 0f) }
+        _state.update { it.copy(status = TtsStatus.IDLE, progress = 0f, detail = "") }
     }
 
     fun setSpeed(value: Float) {
@@ -169,17 +188,18 @@ class TtsController(
         prefs.edit().putFloat(KEY_SPEED, next).apply()
         if (usingSystemTts) {
             runCatching { systemTts?.setSpeechRate(next) }
-        } else if (_state.value.status == TtsStatus.PLAYING) {
-            val applied = synchronized(playerLock) { mediaPlayer?.let(::applyPlaybackSpeed) == true }
-            if (!applied) restartAtCurrentChunk()
+        } else if (isAudible()) {
+            synchronized(trackLock) {
+                audioTrack?.let(::applyTrackSpeed)
+            }
         }
         Log.i("BRTTS", "speed ${next}x")
     }
 
-    private fun applyPlaybackSpeed(mp: MediaPlayer): Boolean {
+    private fun applyTrackSpeed(track: AudioTrack): Boolean {
         val speed = _state.value.speed
         return runCatching {
-            mp.playbackParams = PlaybackParams()
+            track.playbackParams = PlaybackParams()
                 .setSpeed(speed)
                 .setPitch(1f)
         }.isSuccess
@@ -214,6 +234,10 @@ class TtsController(
 
     fun shutdown() {
         stop()
+        runCatching { vieNeuEngine?.close() }
+        vieNeuEngine = null
+        runCatching { kokoroEngine?.close() }
+        kokoroEngine = null
         runCatching { systemTts?.shutdown() }
         systemTts = null
     }
@@ -223,60 +247,134 @@ class TtsController(
         generation++
         job?.cancel()
         job = null
-        releaseMediaPlayer()
+        releaseAudioTrack()
         runCatching { systemTts?.stop() }
-        cleanTempCache()
+    }
+
+    private suspend fun ensureEngine(lang: VoiceLang, gen: Int) {
+        engineMutex.withLock {
+            val reportStatus: (String) -> Unit = { msg ->
+                if (gen == generation) {
+                    _state.update { it.copy(detail = msg) }
+                }
+            }
+            when (lang) {
+                VoiceLang.VI -> {
+                    if (kokoroEngine != null) {
+                        runCatching { kokoroEngine?.close() }
+                        kokoroEngine = null
+                    }
+                    if (vieNeuEngine == null) {
+                        vieNeuEngine = VieNeuV3TurboEngine.loadSuspend(appContext, reportStatus)
+                    }
+                }
+                VoiceLang.EN -> {
+                    if (vieNeuEngine != null) {
+                        runCatching { vieNeuEngine?.close() }
+                        vieNeuEngine = null
+                    }
+                    if (kokoroEngine == null) {
+                        kokoroEngine = KokoroVoiceEngine.loadSuspend(appContext, reportStatus)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun synthesizeChunk(
+        lang: VoiceLang,
+        text: String,
+        idx: Int,
+    ): DecodedPcmChunk = withContext(Dispatchers.Default) {
+        val (floats, sr) = when (lang) {
+            VoiceLang.VI -> {
+                val eng = vieNeuEngine ?: error("VieNeu engine not initialized")
+                eng.synthesizeChunk(text) to eng.sampleRate
+            }
+            VoiceLang.EN -> {
+                val eng = kokoroEngine ?: error("Kokoro engine not initialized")
+                eng.synthesize(text, speed = 1.0f) to eng.sampleRate
+            }
+        }
+        val rawShorts = ShortArray(floats.size) { i ->
+            (floats[i].coerceIn(-1f, 1f) * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
+        }
+        val sentenceEnd = text.endsWith('.') || text.endsWith('!') || text.endsWith('?') || text.endsWith('…')
+        val smoothed = trimSilenceAndSmoothPcm(rawShorts, sr, sentenceEnd)
+        DecodedPcmChunk(index = idx, samples = smoothed, sampleRate = sr)
     }
 
     private suspend fun speakChapter(chunks: List<String>, startIndex: Int, gen: Int) {
         val lang = _state.value.lang
-        val firstFile = runCatching { downloadNeuralChunk(lang, chunks[startIndex], gen, startIndex) }
+        val firstPcm = runCatching {
+            ensureEngine(lang, gen)
+            if (gen != generation) return
+            _state.update { it.copy(detail = "Đang tổng hợp giọng đọc…") }
+            synthesizeChunk(lang, chunks[startIndex], startIndex)
+        }
 
-        if (firstFile.isFailure) {
-            Log.w("BRTTS", "Neural TTS online failed, using Android TextToSpeech fallback: ${firstFile.exceptionOrNull()?.message}")
-            speakWithSystemTtsFallback(chunks, startIndex, gen, lang)
+        if (firstPcm.isFailure) {
+            val err = firstPcm.exceptionOrNull()
+            if (err is CancellationException) throw err
+            Log.e("BRTTS", "On-device TTS ($lang) failed; system TTS fallback is disabled: ${err?.message}", err)
+            fail("Không thể chạy ${lang.label}: ${err?.message ?: "lỗi model"}. Đã tắt giọng mặc định của máy.")
             return
         }
 
-        val queue = Channel<Pair<Int, File>>(capacity = 2)
-        val producer = scope.launch(Dispatchers.IO) {
+        val queue = Channel<DecodedPcmChunk>(capacity = 2)
+        val producer = scope.launch(Dispatchers.Default) {
             try {
-                queue.send(startIndex to firstFile.getOrThrow())
+                queue.send(firstPcm.getOrThrow())
                 for (i in (startIndex + 1) until chunks.size) {
                     if (!isActive || gen != generation) break
-                    val file = downloadNeuralChunk(lang, chunks[i], gen, i)
-                    queue.send(i to file)
+                    val decoded = runCatching { synthesizeChunk(lang, chunks[i], i) }.getOrNull()
+                    if (decoded != null) {
+                        queue.send(decoded)
+                    } else if (gen == generation) {
+                        Log.w("BRTTS", "skipping failed chunk $i/${chunks.size}")
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("BRTTS", "neural tts download error: ${e.message}")
+                Log.w("BRTTS", "tts synthesis error: ${e.message}")
             } finally {
                 queue.close()
             }
         }
 
         var played = 0
+        var activeSampleRate = 0
         try {
-            for ((index, mp3File) in queue) {
-                if (gen != generation || !scope.isActive) {
-                    mp3File.delete()
-                    break
+            for (chunkData in queue) {
+                if (gen != generation || !scope.isActive) break
+                if (chunkData.samples.isEmpty()) {
+                    played++
+                    continue
                 }
-                playedChunk = index
+                if (activeSampleRate != chunkData.sampleRate) {
+                    openAudioTrack(chunkData.sampleRate, gen)
+                    activeSampleRate = chunkData.sampleRate
+                }
+                playedChunk = chunkData.index
                 _state.update {
                     it.copy(
                         status = if (paused) TtsStatus.PAUSED else TtsStatus.PLAYING,
-                        progress = index.toFloat() / chunks.size
+                        progress = (chunkData.index + 1f) / chunks.size.coerceAtLeast(1),
+                        detail = "",
                     )
                 }
-                playAudioFile(mp3File, gen)
-                mp3File.delete()
+                streamPcmToTrack(chunkData.samples, gen)
                 played++
             }
-            if (played > 0 && gen == generation && startIndex + played >= chunks.size) {
-                _state.update { it.copy(progress = 1f) }
-                withContext(Dispatchers.Main) { onChapterFinished?.invoke() }
+            if (played > 0 && gen == generation && !paused && startIndex + played >= chunks.size) {
+                delay(180)
+                if (gen == generation) {
+                    _state.update { it.copy(status = TtsStatus.IDLE, progress = 1f, detail = "") }
+                    withContext(Dispatchers.Main) { onChapterFinished?.invoke() }
+                }
+            } else if (gen == generation && !paused) {
+                _state.update { it.copy(status = TtsStatus.IDLE, detail = "") }
             }
         } catch (e: CancellationException) {
             throw e
@@ -285,73 +383,67 @@ class TtsController(
             fail("Lỗi phát âm thanh.")
         } finally {
             producer.cancel()
-            if (gen == generation) releaseMediaPlayer()
+            if (gen == generation) releaseAudioTrack()
         }
     }
 
-    private suspend fun downloadNeuralChunk(lang: VoiceLang, text: String, gen: Int, idx: Int): File =
-        withContext(Dispatchers.IO) {
-            val encoded = URLEncoder.encode(text, "UTF-8")
-            val url = "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${lang.key}&q=$encoded"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
-                .build()
-            val bytes = http.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("Neural TTS HTTP ${resp.code}")
-                resp.body.bytes()
-            }
-            if (bytes.size < 128) error("Empty audio payload")
-            val out = File(appContext.cacheDir, "tts_${gen}_${idx}.mp3")
-            out.writeBytes(bytes)
-            out
-        }
-
-    private suspend fun playAudioFile(file: File, gen: Int) {
-        while (paused && gen == generation) {
-            delay(40)
-        }
+    private fun openAudioTrack(sampleRate: Int, gen: Int) {
         if (gen != generation) return
-
-        val done = CompletableDeferred<Unit>()
-        val mp = MediaPlayer().apply {
-            setAudioAttributes(
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        ).coerceAtLeast(4096)
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
+                    .build(),
             )
-            setDataSource(file.absolutePath)
-            prepare()
-            setOnCompletionListener { done.complete(Unit) }
-            setOnErrorListener { _, what, extra ->
-                Log.w("BRTTS", "MediaPlayer error what=$what extra=$extra")
-                done.complete(Unit)
-                true
-            }
-            applyPlaybackSpeed(this)
-        }
-        synchronized(playerLock) {
-            releaseMediaPlayerLocked()
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build(),
+            )
+            .setBufferSizeInBytes(maxOf(minBuf * 2, sampleRate * 2))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        synchronized(trackLock) {
+            releaseAudioTrackLocked()
             if (gen != generation) {
-                runCatching { mp.release() }
+                runCatching { track.release() }
                 return
             }
-            mediaPlayer = mp
-            if (!paused) mp.start()
+            applyTrackSpeed(track)
+            if (!paused) {
+                track.play()
+            }
+            audioTrack = track
         }
+    }
 
-        try {
-            while (!done.isCompleted && gen == generation) {
+    private suspend fun streamPcmToTrack(samples: ShortArray, gen: Int) = withContext(Dispatchers.IO) {
+        val bytes = ByteArray(samples.size * 2)
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(samples)
+
+        var offset = 0
+        val sliceSize = 4096
+        while (offset < bytes.size && gen == generation) {
+            while (paused && gen == generation) {
                 delay(40)
             }
-        } finally {
-            synchronized(playerLock) {
-                if (mediaPlayer === mp) {
-                    releaseMediaPlayerLocked()
-                } else {
-                    runCatching { mp.release() }
-                }
+            if (gen != generation) break
+            val track = audioTrack ?: break
+            val count = minOf(sliceSize, bytes.size - offset)
+            val written = track.write(bytes, offset, count, AudioTrack.WRITE_BLOCKING)
+            if (written <= 0) {
+                delay(15)
+            } else {
+                offset += written
             }
         }
     }
@@ -360,11 +452,11 @@ class TtsController(
         chunks: List<String>,
         startIndex: Int,
         gen: Int,
-        lang: VoiceLang
+        lang: VoiceLang,
     ) {
         val tts = ensureSystemTts()
         if (tts == null) {
-            fail("Không thể kết nối giọng đọc mạng và máy chưa có TTS offline.")
+            fail("Chưa có model VieNeu/Kokoro và không thể tải từ mạng.")
             return
         }
         usingSystemTts = true
@@ -374,43 +466,49 @@ class TtsController(
             val bestVoice = runCatching {
                 tts.voices
                     ?.filter { it.locale.language.equals(locale.language, ignoreCase = true) }
-                    ?.maxByOrNull { v ->
-                        (if (v.quality >= 400) 20 else 0) + (if (!v.isNetworkConnectionRequired) 5 else 0)
-                    }
+                    ?.sortedWith(
+                        compareBy<android.speech.tts.Voice>(
+                            { if (it.isNetworkConnectionRequired) 1 else 0 },
+                            { -it.quality },
+                        ),
+                    )
+                    ?.firstOrNull()
             }.getOrNull()
             if (bestVoice != null) runCatching { tts.voice = bestVoice }
             tts.setSpeechRate(_state.value.speed)
         }
 
-        for (index in startIndex until chunks.size) {
-            if (gen != generation || !scope.isActive) break
-            while (paused && gen == generation) delay(60)
-            if (gen != generation) break
-            playedChunk = index
+        for (i in startIndex until chunks.size) {
+            if (!scope.isActive || gen != generation || paused) break
+            playedChunk = i
             _state.update {
                 it.copy(
                     status = TtsStatus.PLAYING,
-                    progress = index.toFloat() / chunks.size
+                    progress = (i + 1f) / chunks.size.coerceAtLeast(1),
+                    detail = "",
                 )
             }
-            val utteranceId = "tts_${gen}_$index"
             val done = CompletableDeferred<Unit>()
+            val uttId = "fb_${gen}_$i"
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) {}
-                override fun onDone(id: String?) {
-                    if (id == utteranceId) done.complete(Unit)
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) {
+                    if (utteranceId == uttId) done.complete(Unit)
                 }
                 @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) {
-                    if (id == utteranceId) done.complete(Unit)
+                override fun onError(utteranceId: String?) {
+                    if (utteranceId == uttId) done.complete(Unit)
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    if (utteranceId == uttId) done.complete(Unit)
                 }
             })
-            val bundle = Bundle()
-            tts.speak(chunks[index], TextToSpeech.QUEUE_FLUSH, bundle, utteranceId)
-            while (!done.isCompleted && gen == generation) delay(40)
+            val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f) }
+            tts.speak(chunks[i], TextToSpeech.QUEUE_FLUSH, params, uttId)
+            done.await()
         }
         if (gen == generation && !paused && playedChunk >= chunks.lastIndex) {
-            _state.update { it.copy(progress = 1f) }
+            _state.update { it.copy(status = TtsStatus.IDLE, progress = 1f, detail = "") }
             withContext(Dispatchers.Main) { onChapterFinished?.invoke() }
         }
     }
@@ -431,76 +529,117 @@ class TtsController(
         }
     }
 
-    private fun releaseMediaPlayer() = synchronized(playerLock) { releaseMediaPlayerLocked() }
+    private fun releaseAudioTrack() = synchronized(trackLock) { releaseAudioTrackLocked() }
 
-    private fun releaseMediaPlayerLocked() {
-        mediaPlayer?.let { mp ->
-            runCatching { if (mp.isPlaying) mp.stop() }
-            runCatching { mp.release() }
+    private fun releaseAudioTrackLocked() {
+        audioTrack?.let { t ->
+            runCatching { t.pause() }
+            runCatching { t.flush() }
+            runCatching { t.release() }
         }
-        mediaPlayer = null
-    }
-
-    private fun cleanTempCache() {
-        runCatching {
-            appContext.cacheDir.listFiles { _, name -> name.startsWith("tts_") && name.endsWith(".mp3") }
-                ?.forEach { it.delete() }
-        }
+        audioTrack = null
     }
 
     private suspend fun fail(message: String) {
         withContext(Dispatchers.Main) {
             onError?.invoke(message)
-            _state.update { it.copy(status = TtsStatus.IDLE) }
+            _state.update { it.copy(status = TtsStatus.IDLE, detail = "") }
         }
     }
 
-    private fun clean(text: String): String = text
-        .replace(Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]"), " ")
-        .replace(Regex("\\s+"), " ")
-        .trim()
-
-    private fun chunk(text: String): List<String> {
-        if (text.isBlank()) return emptyList()
-        val sentences = text.split(Regex("(?<=[.!?…,:;\\n])\\s+"))
-        val out = mutableListOf<String>()
-        val builder = StringBuilder()
-        for (sentence in sentences) {
-            val part = sentence.trim()
-            if (part.isEmpty()) continue
-            if (part.length > MAX_CHUNK) {
-                if (builder.isNotEmpty()) {
-                    out += builder.toString()
-                    builder.clear()
-                }
-                var idx = 0
-                while (idx < part.length) {
-                    var end = (idx + MAX_CHUNK).coerceAtMost(part.length)
-                    if (end < part.length) {
-                        val sp = part.lastIndexOf(' ', end)
-                        if (sp > idx + MAX_CHUNK / 2) end = sp
-                    }
-                    out += part.substring(idx, end).trim()
-                    idx = if (end < part.length && part[end] == ' ') end + 1 else end
-                }
-                continue
-            }
-            if (builder.length + part.length + 1 > MAX_CHUNK && builder.isNotEmpty()) {
-                out += builder.toString()
-                builder.clear()
-            }
-            if (builder.isNotEmpty()) builder.append(' ')
-            builder.append(part)
-        }
-        if (builder.isNotEmpty()) out += builder.toString()
-        return out.filter { it.isNotBlank() }
-    }
-
-    private companion object {
-        const val MAX_CHUNK = 180
+    internal companion object {
+        const val MAX_CHUNK_VI = 140
+        const val MAX_CHUNK = 190
         const val MIN_SPEED = 0.5f
         const val MAX_SPEED = 2f
         const val KEY_SPEED = "speed"
         const val KEY_LANG = "lang"
+
+        fun cleanSpeechText(text: String): String = text
+            .replace(Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]"), " ")
+            .replace(Regex("\\[\\d{1,3}]"), " ")
+            .replace(Regex("[*_=~]{3,}"), " ")
+            .replace('—', ',')
+            .replace('–', ',')
+            .replace("…", ".")
+            .replace('“', ' ')
+            .replace('”', ' ')
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        fun chunkSpeechText(text: String, maxChars: Int = MAX_CHUNK): List<String> {
+            if (text.isBlank()) return emptyList()
+            val sentences = text.split(Regex("(?<=[.!?;\\n])\\s+"))
+            val out = mutableListOf<String>()
+            val builder = StringBuilder()
+            for (sentence in sentences) {
+                val part = sentence.trim()
+                if (part.isEmpty()) continue
+                if (part.length > maxChars) {
+                    if (builder.isNotEmpty()) {
+                        out += builder.toString()
+                        builder.clear()
+                    }
+                    var idx = 0
+                    while (idx < part.length) {
+                        var end = (idx + maxChars).coerceAtMost(part.length)
+                        if (end < part.length) {
+                            val clause = maxOf(
+                                part.lastIndexOf(',', end),
+                                part.lastIndexOf(';', end),
+                                part.lastIndexOf(':', end),
+                            )
+                            val cut = if (clause > idx + 32) clause + 1
+                            else part.lastIndexOf(' ', end).let { if (it > idx + 20) it + 1 else end }
+                            end = cut
+                        }
+                        val piece = part.substring(idx, end).trim()
+                        if (piece.isNotEmpty()) out += piece
+                        idx = end
+                    }
+                } else {
+                    if (builder.isNotEmpty() && builder.length + 1 + part.length > maxChars) {
+                        out += builder.toString()
+                        builder.clear()
+                    }
+                    if (builder.isNotEmpty()) builder.append(' ')
+                    builder.append(part)
+                }
+            }
+            if (builder.isNotEmpty()) out += builder.toString()
+            return out
+        }
+
+        internal fun trimSilenceAndSmoothPcm(
+            samples: ShortArray,
+            sampleRate: Int,
+            sentenceEnd: Boolean,
+        ): ShortArray {
+            if (samples.isEmpty()) return samples
+            val threshold = 320
+            var first = 0
+            while (first < samples.size && abs(samples[first].toInt()) < threshold) first++
+            var last = samples.lastIndex
+            while (last > first && abs(samples[last].toInt()) < threshold) last--
+            if (first >= last) return samples
+
+            val padHead = (sampleRate * 0.025f).roundToInt()
+            val start = (first - padHead).coerceAtLeast(0)
+            val padTail = (sampleRate * 0.03f).roundToInt()
+            val end = (last + padTail).coerceAtMost(samples.lastIndex)
+            val voiceSlice = samples.copyOfRange(start, end + 1)
+
+            val fadeLen = minOf((sampleRate * 0.01f).roundToInt(), voiceSlice.size / 4)
+            for (i in 0 until fadeLen) {
+                val gain = (0.5f * (1f - cos(PI * i / fadeLen))).toFloat()
+                voiceSlice[i] = (voiceSlice[i] * gain).roundToInt().toShort()
+                val tailIdx = voiceSlice.lastIndex - i
+                voiceSlice[tailIdx] = (voiceSlice[tailIdx] * gain).roundToInt().toShort()
+            }
+
+            val pauseMs = if (sentenceEnd) 0.16f else 0.06f
+            val pauseSamples = (sampleRate * pauseMs).roundToInt()
+            return voiceSlice + ShortArray(pauseSamples)
+        }
     }
 }

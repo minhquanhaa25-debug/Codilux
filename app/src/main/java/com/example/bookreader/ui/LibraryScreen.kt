@@ -249,7 +249,7 @@ private fun LibraryScreen(
             AnimatedContent(
                 targetState = activeTab,
                 transitionSpec = {
-                    fadeIn(tween(180)) togetherWith fadeOut(tween(130))
+                    fadeIn(tween(110)) togetherWith fadeOut(tween(55))
                 },
                 label = "appleBooksTab"
             ) { tabIndex ->
@@ -359,8 +359,8 @@ private fun LibraryScreen(
         // Sibling B: Header + Ô tìm kiếm Liquid Glass + bộ sưu tập + chip thể loại nổi (chỉ hiện ở tab Thư viện).
         AnimatedVisibility(
             visible = activeTab == 1,
-            enter = fadeIn(tween(160)),
-            exit = fadeOut(tween(120)),
+            enter = fadeIn(tween(110)),
+            exit = fadeOut(tween(45)),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
             Column(

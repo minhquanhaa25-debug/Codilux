@@ -519,7 +519,8 @@ private fun LiquidDraggableTabPill(
                     }
 
                     var moved = false
-                    var lastSlot = currentSelected.coerceIn(0, count - 1)
+                    val preTapSelected = currentSelected.coerceIn(0, count - 1)
+                    var lastSlot = preTapSelected
                     var prevX = down.position.x
                     var prevTime = down.uptimeMillis
 
@@ -566,11 +567,55 @@ private fun LiquidDraggableTabPill(
                                 .coerceIn(0, count - 1)
                         }
 
-                        if (target != currentSelected) {
+                        if (target != preTapSelected) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                         currentOnSelect(target)
-                    } finally {
+                        val quickTapSwitch = !moved && target != preTapSelected
+                        val snapTarget = target
+                        val endFrac = dragFractionLive
+                        val endVel = dragVelocityLive
+                        isDragging = false
+                        isSettling = true
+                        lateinit var launched: Job
+                        launched = scope.launch {
+                            try {
+                                indicatorFraction.snapTo(endFrac)
+                                dragVelocityX.snapTo(endVel)
+                                coroutineScope {
+                                    launch {
+                                        indicatorFraction.animateTo(
+                                            targetValue = snapTarget.toFloat(),
+                                            animationSpec = LiquidGlassDropletSpring
+                                        )
+                                    }
+                                    launch {
+                                        dragVelocityX.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(dampingRatio = 0.58f, stiffness = 540f)
+                                        )
+                                    }
+                                    launch {
+                                        if (quickTapSwitch) {
+                                            pressProgress.animateTo(
+                                                targetValue = 0.90f,
+                                                animationSpec = spring(dampingRatio = 0.62f, stiffness = 820f)
+                                            )
+                                        }
+                                        pressProgress.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(dampingRatio = 0.64f, stiffness = 620f)
+                                        )
+                                    }
+                                }
+                            } finally {
+                                if (settleJob === launched) {
+                                    isSettling = false
+                                }
+                            }
+                        }
+                        settleJob = launched
+                    } catch (e: Throwable) {
                         val snapTarget = currentSelected.coerceIn(0, count - 1)
                         val endFrac = dragFractionLive
                         val endVel = dragVelocityLive
@@ -608,6 +653,7 @@ private fun LiquidDraggableTabPill(
                             }
                         }
                         settleJob = launched
+                        throw e
                     }
                 }
             },
@@ -622,10 +668,10 @@ private fun LiquidDraggableTabPill(
                     shape = { CircleShape },
                     effects = {
                         vibrancy()
-                        blur(11.dp.toPx())
+                        blur(10.dp.toPx())
                         lens(
-                            refractionHeight = 9.dp.toPx(),
-                            refractionAmount = 15.dp.toPx(),
+                            refractionHeight = 10.dp.toPx(),
+                            refractionAmount = 18.dp.toPx(),
                             depthEffect = true,
                             chromaticAberration = true
                         )
@@ -646,10 +692,10 @@ private fun LiquidDraggableTabPill(
                     },
                     onDrawSurface = {
                         drawLiquidGlassSheen(
-                            tint = dockTint.copy(alpha = if (dark) 0.28f else 0.34f),
+                            tint = dockTint.copy(alpha = if (dark) 0.22f else 0.28f),
                             dark = dark,
                             pulse = pressProgress.value * 0.55f,
-                            strength = 0.74f
+                            strength = 0.72f
                         )
                     }
                 )
@@ -800,10 +846,10 @@ private fun LiquidDraggableTabPill(
                         effects = {
                             val pop = pressProgress.value.coerceIn(0f, 1f)
                             vibrancy()
-                            blur(radius = 1.6.dp.toPx())
+                            // Không làm đục giọt kính: thuần thấu kính trong veo kiểu Apple Books iOS 26.
                             lens(
-                                refractionHeight = (9.dp + 4.dp * pop).toPx(),
-                                refractionAmount = (16.dp + 10.dp * pop).toPx(),
+                                refractionHeight = (12.dp + 7.dp * pop).toPx(),
+                                refractionAmount = (22.dp + 22.dp * pop).toPx(),
                                 depthEffect = true,
                                 chromaticAberration = true
                             )
@@ -811,15 +857,15 @@ private fun LiquidDraggableTabPill(
                         highlight = {
                             val pop = pressProgress.value.coerceIn(0f, 1f)
                             Highlight.Default.copy(
-                                width = (1.3f + 0.5f * pop).dp,
-                                blurRadius = 1.5.dp,
-                                alpha = 0.94f
+                                width = (1.5f + 0.6f * pop).dp,
+                                blurRadius = 1.6.dp,
+                                alpha = 1f
                             )
                         },
                         shadow = { liquidGlassShadow(dark = dark) },
                         innerShadow = {
                             val pop = pressProgress.value.coerceIn(0f, 1f)
-                            liquidGlassInnerShadow(dark = dark, pulse = pop * 0.9f)
+                            liquidGlassInnerShadow(dark = dark, pulse = pop * 0.95f)
                         },
                         layerBlock = {
                             val pop = pressProgress.value.coerceIn(0f, 1f)
@@ -830,24 +876,28 @@ private fun LiquidDraggableTabPill(
                                 frac > maxIndex -> frac - maxIndex
                                 else -> 0f
                             }
-                            val velStretch = (abs(vel) * 0.08f).coerceAtMost(0.12f)
+                            val velStretch = (abs(vel) * 0.08f).coerceAtMost(0.14f)
                             translationX = padPx + frac * slotWidthPx + over * overshootShiftPx
-                            scaleX = 1f + 0.14f * pop + velStretch
-                            scaleY = 1f + 0.16f * pop - velStretch * 0.35f
+                            scaleX = 1f + 0.16f * pop + velStretch
+                            scaleY = 1f + 0.18f * pop - velStretch * 0.35f
                             alpha = (pop * 1.45f).coerceIn(0f, 1f)
                             transformOrigin = TransformOrigin.Center
                         },
                         onDrawSurface = {
                             val pop = pressProgress.value.coerceIn(0f, 1f)
                             drawLiquidGlassSheen(
-                                tint = Color.White.copy(alpha = if (dark) 0.08f else 0.14f),
+                                tint = Color.Transparent,
                                 dark = dark,
                                 pulse = pop,
-                                strength = 0.52f
+                                strength = 0.24f
                             )
                         }
                     )
-                    .border(0.8.dp, borderBrush, CircleShape)
+                    .border(
+                        0.95.dp,
+                        if (dark) Color.White.copy(alpha = 0.42f) else Color(0xFF16181D).copy(alpha = 0.16f),
+                        CircleShape
+                    )
 
                 else -> Modifier
                     .graphicsLayer {

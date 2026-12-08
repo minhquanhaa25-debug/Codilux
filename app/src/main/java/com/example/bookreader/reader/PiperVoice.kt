@@ -16,8 +16,8 @@ import java.io.File
 
 /** Giọng đọc sách nói mượt mà (Google Neural TTS + dự phòng offline). */
 enum class VoiceLang(val key: String, val label: String) {
-    VI("vi", "Tiếng Việt (Tự nhiên)"),
-    EN("en", "English (Natural)");
+    VI("vi", "VieNeu-TTS v3 Turbo"),
+    EN("en", "Kokoro-82M");
 
     companion object {
         fun fromKey(key: String?): VoiceLang =

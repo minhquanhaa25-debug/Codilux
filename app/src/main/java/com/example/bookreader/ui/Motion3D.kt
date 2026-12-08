@@ -76,21 +76,21 @@ fun Modifier.tilt3D(
     var tiltY by remember { mutableFloatStateOf(0f) }
     var touching by remember { mutableStateOf(false) }
 
-    val tiltSpec = spring<Float>(dampingRatio = 0.72f, stiffness = 380f)
-    val animatedX by animateFloatAsState(
+    val tiltSpec = spring<Float>(dampingRatio = 0.76f, stiffness = 520f)
+    val animatedX = animateFloatAsState(
         targetValue = if (touching) tiltX else 0f,
         animationSpec = tiltSpec,
         label = "tilt3DX"
     )
-    val animatedY by animateFloatAsState(
+    val animatedY = animateFloatAsState(
         targetValue = if (touching) tiltY else 0f,
         animationSpec = tiltSpec,
         label = "tilt3DY"
     )
     val active = touching || pressedByClick
-    val scale by animateFloatAsState(
+    val scale = animateFloatAsState(
         targetValue = if (active) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 540f),
         label = "tilt3DScale"
     )
 
@@ -123,11 +123,14 @@ fun Modifier.tilt3D(
             }
         }
         .graphicsLayer {
-            if (animatedX != 0f || animatedY != 0f || scale != 1f) {
-                rotationX = animatedX
-                rotationY = animatedY
-                scaleX = scale
-                scaleY = scale
+            val ax = animatedX.value
+            val ay = animatedY.value
+            val s = scale.value
+            if (ax != 0f || ay != 0f || s != 1f) {
+                rotationX = ax
+                rotationY = ay
+                scaleX = s
+                scaleY = s
                 cameraDistance = 20f * density
                 transformOrigin = TransformOrigin.Center
             }
