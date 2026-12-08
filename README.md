@@ -1,6 +1,6 @@
 # Codilux
 
-[Tiếng Việt](README.md) | **English**
+**Tiếng Việt** | [English](README.en.md)
 
 Ứng dụng đọc sách cho Android và Windows (beta), giao diện kính lỏng (liquid glass).
 
