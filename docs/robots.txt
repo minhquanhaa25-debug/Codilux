@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://minhquanhaa25-debug.github.io/Codilux/sitemap.xml
