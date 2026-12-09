@@ -33,19 +33,20 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun Modifier.depthLayer(
-    progress: Float,
+    progress: () -> Float,
     tiltX: Float = 12f,
     tiltY: Float = 0f,
     fromScale: Float = 0.9f,
     translateY: Float = 28f,
     camera: Float = 16f
 ): Modifier {
-    val p = progress.coerceIn(0f, 1f)
-    if (p >= 0.999f) return this
     val densityScale = LocalDensity.current.density
-    // Smoothstep: hai đầu chậm, giữa nhanh — không bị "bật" ở frame cuối.
-    val eased = p * p * (3f - 2f * p)
+    // Đọc progress ngay trong draw phase: animation chỉ invalidate layer,
+    // không recompose lại cả item.
     return graphicsLayer {
+        val p = progress().coerceIn(0f, 1f)
+        // Smoothstep: hai đầu chậm, giữa nhanh — không bị "bật" ở frame cuối.
+        val eased = p * p * (3f - 2f * p)
         rotationX = tiltX * (1f - eased)
         rotationY = tiltY * (1f - eased)
         val scale = fromScale + (1f - fromScale) * eased

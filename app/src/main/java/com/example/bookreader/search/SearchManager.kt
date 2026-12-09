@@ -12,6 +12,7 @@ import com.example.bookreader.search.academic.NcbiBookshelfProvider
 import com.example.bookreader.search.academic.OpenTextbookLibraryProvider
 import com.example.bookreader.search.academic.WikibooksProvider
 import com.example.bookreader.search.vi.Tve4uProvider
+import com.example.bookreader.settings.CustomOpenSource
 import com.example.bookreader.search.engine.RankingEngine
 import com.example.bookreader.search.engine.SearchDiagnostics
 import com.example.bookreader.search.engine.SearchOrchestrator
@@ -61,7 +62,8 @@ class SearchManager(
     private val okHttpClient: OkHttpClient,
     providers: List<BookSearchProvider>? = null,
     private val googleBooksKey: () -> String? = { null },
-    private val ftsSearch: (suspend (String) -> List<String>)? = null
+    private val ftsSearch: (suspend (String) -> List<String>)? = null,
+    private val customSourcesProvider: () -> List<CustomOpenSource> = { emptyList() }
 ) {
 
     /**
@@ -99,9 +101,20 @@ class SearchManager(
         OpenTextbookLibraryProvider(searchClient)
     )
 
+    private fun currentProviders(): List<BookSearchProvider> {
+        if (!isDefaultProviders) return activeProviders
+        val custom = customSourcesProvider()
+        if (custom.isEmpty()) return activeProviders
+        return activeProviders + custom.map { CustomOpenSourceProvider(searchClient, it) }
+    }
+
+    fun invalidateCache() {
+        memoryCache.clear()
+    }
+
     /** Số nguồn duy nhất (chip lọc) và số endpoint thực tế đang gọi. */
-    val sourceCount: Int get() = activeProviders.map { it.source }.distinct().size
-    val providerCount: Int get() = activeProviders.size
+    val sourceCount: Int get() = currentProviders().map { it.source }.distinct().size
+    val providerCount: Int get() = currentProviders().size
 
     /**
      * Nguồn vừa timeout/lỗi sẽ tạm nghỉ [PROVIDER_COOLDOWN_MS] để không kéo dài
@@ -345,7 +358,7 @@ class SearchManager(
         val now = System.currentTimeMillis()
         val tasks = SearchOrchestrator.tasks(
             plan,
-            activeProviders.filter { !isCoolingDown(it, now) && providerEnabled(it) }
+            currentProviders().filter { !isCoolingDown(it, now) && providerEnabled(it) }
         )
         if (tasks.isEmpty()) return@withContext emptyList()
 
@@ -432,14 +445,15 @@ class SearchManager(
         val cacheKey = DISPLAY_CACHE_PREFIX + normalized
 
         // 1. Cache: phản hồi tức thì trước cả cooldown, không gọi mạng.
+        val sourceTotalSnapshot = currentProviders().size
         memoryCache.get(cacheKey)?.takeIf { it.isNotEmpty() }?.let {
             send(
                 SearchSnapshot(
                     query = trimmed,
                     online = it,
                     done = true,
-                    completedSources = activeProviders.size,
-                    totalSources = activeProviders.size
+                    completedSources = sourceTotalSnapshot,
+                    totalSources = sourceTotalSnapshot
                 )
             )
             return@channelFlow
@@ -455,8 +469,8 @@ class SearchManager(
                         query = trimmed,
                         online = items,
                         done = true,
-                        completedSources = activeProviders.size,
-                        totalSources = activeProviders.size
+                        completedSources = sourceTotalSnapshot,
+                        totalSources = sourceTotalSnapshot
                     )
                 )
                 return@channelFlow
@@ -464,7 +478,7 @@ class SearchManager(
         }
 
         val now = System.currentTimeMillis()
-        val liveProviders = activeProviders.filter { !isCoolingDown(it, now) && providerEnabled(it) }
+        val liveProviders = currentProviders().filter { !isCoolingDown(it, now) && providerEnabled(it) }
         val activeTasks = SearchOrchestrator.tasks(plan, liveProviders)
         val totalSources = activeTasks.size
         if (activeTasks.isEmpty()) {

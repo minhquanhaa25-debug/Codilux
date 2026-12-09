@@ -3,6 +3,7 @@ package com.example.bookreader.ui.bookshelf
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -51,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -78,6 +80,7 @@ import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.hazeBlur
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -111,26 +114,58 @@ fun BookPullout(
     val palette = remember(dark) { paperPalette(dark) }
 
     val anim = remember { Animatable(0f) }
+    // Lớp phủ đục ban đầu: trong lúc tấm đang chạy vào, mặt kính thật bị che
+    // kín; khi tấm đứng yên thì lớp phủ mờ dần để lộ kính - không còn cú
+    // "đổi da" đột ngột đúng lúc animation dừng.
+    val veil = remember { Animatable(1f) }
     var closing by remember { mutableStateOf(false) }
+    // Giữ job đóng hiện tại để huỷ khi người dùng chọn cuốn sách khác giữa
+    // lúc tấm cũ đang đóng, tránh nó đóng luôn tấm mới.
+    val closeJob = remember { mutableStateOf<Job?>(null) }
+    // Trong lúc sheet còn di chuyển, dùng mặt kính nhẹ thay vì blur backdrop
+    // (blur phải render lại mỗi frame vì vùng nền dịch theo sheet). Khi đã đứng
+    // yên mới chuyển sang Liquid Glass thật - lúc đó không còn frame nào bị rớt.
+    var glassSettled by remember { mutableStateOf(false) }
 
     LaunchedEffect(selected.book.id) {
+        closeJob.value?.cancel()
         closing = false
+        glassSettled = false
+        veil.snapTo(1f)
         anim.snapTo(0f)
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         anim.animateTo(
             targetValue = 1f,
-            animationSpec = LiquidGlassSheetSpring
+            animationSpec = spring(
+                // Gần tới hạn: lên nhanh rồi dừng êm, gần như không nảy -
+                // kiểu kéo lên của sheet iOS thay vì bật nảy như lò xo cứng.
+                dampingRatio = 0.92f,
+                stiffness = 460f,
+                visibilityThreshold = 0.001f
+            )
         )
+        if (!closing) {
+            glassSettled = true
+            veil.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 240, easing = LinearOutSlowInEasing)
+            )
+        }
     }
 
     // Chạy hết animation đóng rồi mới đổi state, tránh tấm chi tiết biến mất đột ngột.
     fun finishThen(action: () -> Unit) {
         if (closing) return
         closing = true
-        scope.launch {
+        closeJob.value = scope.launch {
             anim.animateTo(
                 targetValue = 0f,
                 animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)
-            )
+            ) {
+                // Khi sheet đã mờ gần hết thì bỏ lớp glass nặng để chuyến đóng
+                // không tốn blur mỗi frame.
+                if (value < 0.45f && glassSettled) glassSettled = false
+            }
             action()
             onDismiss()
         }
@@ -145,15 +180,15 @@ fun BookPullout(
         bottomEnd = 2.dp
     )
     val scrimBase = if (dark) 0.62f else 0.30f
-    val eased = anim.value
-    val translate = (1f - eased) * 260f
 
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .fillMaxSize()
+                // graphicsLayer phải đứng TRƯỚC background thì scrim mới mờ dần
+                // theo animation, thay vì bật đục ngay từ frame đầu.
+                .graphicsLayer { alpha = (anim.value * 1.7f).coerceIn(0f, 1f) }
                 .background(Color.Black.copy(alpha = scrimBase))
-                .graphicsLayer { alpha = eased.coerceIn(0f, 1f) }
                 .pointerInput(Unit) {
                     detectTapGestures {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -167,42 +202,51 @@ fun BookPullout(
         } else {
             Color.White.copy(alpha = 0.84f)
         }
-        val glassSurfaceModifier = when {
-            backdrop != null -> Modifier
+        val transformModifier = Modifier.graphicsLayer {
+            val e = anim.value.coerceIn(0f, 1f)
+            translationY = (1f - e) * 200.dp.toPx()
+            val s = 0.98f + 0.02f * e
+            scaleX = s
+            scaleY = s
+            alpha = e
+        }
+        val surfaceModifier = when {
+            glassSettled && backdrop != null -> Modifier
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { sheetShape },
                     effects = {
-                        liquidGlassOptics(pill = false, pulse = 0f, blurScale = 1.55f)
+                        // chromatic = false: tách màu ở mép thấu kính đang kéo
+                        // màu đỏ của bìa sách phía sau thành vệt hồng trên đỉnh tấm.
+                        liquidGlassOptics(pill = false, pulse = 0f, blurScale = 1.28f, chromatic = false)
                     },
                     highlight = { liquidGlassHighlight(0f) },
                     shadow = { Shadow.Default },
                     innerShadow = { liquidGlassInnerShadow(dark = dark) },
-                    layerBlock = {
-                        translationY = translate.dp.toPx()
-                        val s = 0.95f + 0.05f * eased
-                        scaleX = s
-                        scaleY = s
-                        alpha = eased.coerceIn(0f, 1f)
-                    },
                     onDrawSurface = {
                         drawLiquidGlassSheen(
-                            tint = palette.surface.copy(alpha = if (dark) 0.44f else 0.48f),
+                            tint = palette.surface.copy(alpha = if (dark) 0.56f else 0.62f),
                             dark = dark,
                             strength = 0.9f
                         )
                     }
                 )
-                .border(0.8.dp, glassBorder, sheetShape)
-
-            hazeState != null -> Modifier
-                .graphicsLayer {
-                    translationY = translate.dp.toPx()
-                    val s = 0.95f + 0.05f * eased
-                    scaleX = s
-                    scaleY = s
-                    alpha = eased.coerceIn(0f, 1f)
+                .drawWithContent {
+                    // Lớp phủ đục mờ dần sau khi tấm dừng: che cú đổi sang kính
+                    // và làm dịu màu nền hắt lên trong khoảnh khắc đầu.
+                    val v = veil.value
+                    if (v > 0.001f) {
+                        drawRect(
+                            palette.surface.copy(
+                                alpha = (if (dark) 0.93f else 0.96f) * v
+                            )
+                        )
+                    }
+                    drawContent()
                 }
+                .border(0.5.dp, glassBorder, sheetShape)
+
+            glassSettled && hazeState != null -> Modifier
                 .clip(sheetShape)
                 .hazeBlur(
                     input = HazeInput.Sources(hazeState),
@@ -212,19 +256,23 @@ fun BookPullout(
                         alpha(if (dark) 0.68f else 0.70f)
                     }
                 )
+                .drawWithContent {
+                    val v = veil.value
+                    if (v > 0.001f) {
+                        drawRect(
+                            palette.surface.copy(
+                                alpha = (if (dark) 0.93f else 0.96f) * v
+                            )
+                        )
+                    }
+                    drawContent()
+                }
                 .border(0.5.dp, glassBorder, sheetShape)
 
             else -> Modifier
-                .graphicsLayer {
-                    translationY = translate.dp.toPx()
-                    val s = 0.95f + 0.05f * eased
-                    scaleX = s
-                    scaleY = s
-                    alpha = eased.coerceIn(0f, 1f)
-                }
                 .clip(sheetShape)
-                .background(palette.surface.copy(alpha = 0.95f))
-                .border(0.5.dp, palette.hairline, sheetShape)
+                .background(palette.surface.copy(alpha = if (dark) 0.93f else 0.96f))
+                .border(0.5.dp, glassBorder, sheetShape)
         }
 
         Box(
@@ -232,7 +280,8 @@ fun BookPullout(
                 .align(Alignment.BottomCenter)
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
-                .then(glassSurfaceModifier)
+                .then(transformModifier)
+                .then(surfaceModifier)
         ) {
             Column(
                 Modifier
@@ -258,7 +307,7 @@ fun BookPullout(
                             .width(96.dp)
                             .aspectRatio(2f / 3f)
                             .graphicsLayer {
-                                val enter = 1f - eased
+                                val enter = 1f - anim.value
                                 translationY = -6.dp.toPx() * enter
                             }
                     ) {

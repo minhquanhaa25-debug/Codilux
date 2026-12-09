@@ -59,6 +59,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.bookreader.data.CollectionEntity
@@ -73,6 +74,7 @@ import com.example.bookreader.ui.theme.PaperPalette
 import com.example.bookreader.ui.tilt3D
 import com.kyant.backdrop.Backdrop
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 private val CoverShape = RoundedCornerShape(8.dp)
 
@@ -120,7 +122,11 @@ fun LibraryGrid(
                     header()
                 }
             }
-            itemsIndexed(books, key = { _, book -> book.book.id }) { index, book ->
+            itemsIndexed(
+                books,
+                key = { _, book -> book.book.id },
+                contentType = { _, _ -> "shelf-book" }
+            ) { index, book ->
                 BookTile(
                     book = book,
                     palette = palette,
@@ -151,15 +157,28 @@ private fun BookTile(
         appeared = true
     }
     val depth = rememberDepthProgress(visible = appeared)
+    // Sau khi animation vào sân xong, bỏ hẳn graphicsLayer để mỗi bìa sách
+    // không còn giữ thêm một render layer khi cuộn.
+    var depthSettled by remember { mutableStateOf(false) }
+    LaunchedEffect(depth) {
+        snapshotFlow { depth.value }.first { it >= 0.999f }
+        depthSettled = true
+    }
 
     Column(
         modifier
             .fillMaxWidth()
-            .depthLayer(
-                progress = depth.value,
-                tiltX = 10f,
-                fromScale = 0.94f,
-                translateY = 18f
+            .then(
+                if (depthSettled) {
+                    Modifier
+                } else {
+                    Modifier.depthLayer(
+                        progress = { depth.value },
+                        tiltX = 10f,
+                        fromScale = 0.94f,
+                        translateY = 18f
+                    )
+                }
             )
             .tilt3D(interaction, maxTilt = 8f, pressedScale = 0.965f)
             .clickable(interactionSource = interaction, indication = null) {
@@ -174,11 +193,10 @@ private fun BookTile(
                 .shadow(
                     elevation = 8.dp,
                     shape = CoverShape,
-                    clip = false,
+                    clip = true,
                     ambientColor = palette.shadow.copy(alpha = 0.22f),
                     spotColor = palette.shadow.copy(alpha = 0.28f)
                 )
-                .clip(CoverShape)
                 .background(palette.chip)
         ) {
             BookCover(
@@ -414,20 +432,20 @@ fun CollectionsAndSortBar(
             modifier = Modifier
                 .weight(1f)
                 .height(34.dp)
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
                     val fadePx = 28.dp.toPx().coerceAtMost(size.width * 0.28f)
                     if (fadePx > 1f) {
+                        // Tan dần về màu giấy thay vì compositing Offscreen + DstIn:
+                        // bỏ được một offscreen buffer khi cuộn.
                         drawRect(
                             brush = Brush.horizontalGradient(
-                                colors = listOf(Color.Black, Color.Transparent),
+                                colors = listOf(Color.Transparent, palette.background),
                                 startX = size.width - fadePx,
                                 endX = size.width
                             ),
                             topLeft = Offset(size.width - fadePx, 0f),
-                            size = Size(fadePx, size.height),
-                            blendMode = BlendMode.DstIn
+                            size = Size(fadePx, size.height)
                         )
                     }
                 },

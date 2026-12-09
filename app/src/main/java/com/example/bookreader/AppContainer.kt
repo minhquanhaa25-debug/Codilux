@@ -18,6 +18,7 @@ import java.time.LocalDate
 import com.example.bookreader.search.SearchManager
 import com.example.bookreader.search.engine.HttpResilienceInterceptor
 import com.example.bookreader.settings.AiSettingsStore
+import com.example.bookreader.settings.CustomOpenSourceStore
 import com.example.bookreader.sync.BookDownloadManager
 import com.example.bookreader.sync.LibraryBackup
 import com.example.bookreader.sync.RemoteBookStore
@@ -63,8 +64,13 @@ class AppContainer(context: Context) {
             bookDao,
             okHttpClient,
             googleBooksKey = { aiSettings.read().googleBooksKey },
-            ftsSearch = { query -> fullTextIndex.searchIds(query) }
+            ftsSearch = { query -> fullTextIndex.searchIds(query) },
+            customSourcesProvider = { customOpenSources.readEnabled() }
         )
+    }
+
+    val customOpenSources: CustomOpenSourceStore by lazy {
+        CustomOpenSourceStore(appContext)
     }
 
     val downloadManager: BookDownloadManager by lazy {

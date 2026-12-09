@@ -110,6 +110,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.hazeBlur
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.launch
 
 /**
@@ -124,21 +125,22 @@ import kotlinx.coroutines.launch
 internal fun BackdropEffectScope.liquidGlassOptics(
     pill: Boolean,
     pulse: Float,
-    blurScale: Float = 1f
+    blurScale: Float = 1f,
+    chromatic: Boolean = true
 ) {
     val minSide = size.minDimension.coerceAtLeast(1f)
-    val extra = pulse * 2.5.dp.toPx()
+    val extra = pulse * 2.8.dp.toPx()
     val blurRadius = minOf(
-        (if (pill) 10.dp else 14.dp).toPx() * blurScale,
-        18.dp.toPx()
+        (if (pill) 11.dp else 15.dp).toPx() * blurScale,
+        20.dp.toPx()
     )
     val refractionHeight = minOf(
-        (if (pill) 9.5.dp else 8.dp).toPx() + extra,
-        minSide * 0.24f
+        (if (pill) 10.dp else 8.5.dp).toPx() + extra,
+        minSide * 0.25f
     )
     val refractionAmount = minOf(
-        (if (pill) 16.dp else 12.dp).toPx() + extra * 2.5f,
-        minSide * 0.34f
+        (if (pill) 17.dp else 13.dp).toPx() + extra * 2.6f,
+        minSide * 0.35f
     )
     vibrancy()
     blur(radius = blurRadius)
@@ -146,7 +148,7 @@ internal fun BackdropEffectScope.liquidGlassOptics(
         refractionHeight = refractionHeight,
         refractionAmount = refractionAmount,
         depthEffect = true,
-        chromaticAberration = true
+        chromaticAberration = chromatic
     )
 }
 
@@ -155,7 +157,7 @@ internal fun BackdropEffectScope.liquidGlassOptics(
  */
 internal fun liquidGlassHighlight(pulse: Float, dark: Boolean = false): Highlight =
     Highlight.Default.copy(
-        width = 1.15.dp + (pulse * 0.75f).dp,
+        width = 1.3.dp + (pulse * 0.9f).dp,
         blurRadius = 1.5.dp,
         alpha = if (dark) {
             (0.68f + 0.16f * pulse).coerceAtMost(0.92f)
@@ -191,6 +193,9 @@ internal fun liquidGlassInnerShadow(dark: Boolean, pulse: Float = 0f): InnerShad
 
 /**
  * Vẽ nền tint + lớp sương mờ chuẩn Apple Books Liquid Glass + vệt sáng đỉnh trên-trái tinh khiết.
+ * Bổ sung đường specular mảnh trên đỉnh, phản chiếu mờ ở đáy, quầng sáng góc và tán sắc
+ * màu rất nhẹ ở hai mép (lạnh trên-trái, ấm dưới-phải) để khối kính dày hơn,
+ * cùng cú quét sáng kép khi [pulse] bật lên (nhấn / thả tay).
  */
 internal fun DrawScope.drawLiquidGlassSheen(
     tint: Color,
@@ -216,6 +221,32 @@ internal fun DrawScope.drawLiquidGlassSheen(
             }
         )
     )
+    // Tán sắc nhẹ: mép lạnh phía trên-trái, mép ấm phía dưới-phải.
+    drawRect(
+        brush = Brush.linearGradient(
+            0f to Color(0xFF9BD8FF).copy(alpha = (if (dark) 0.05f else 0.09f) * strength),
+            0.45f to Color.Transparent,
+            1f to Color(0xFFFFC2D8).copy(alpha = (if (dark) 0.05f else 0.08f) * strength),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height)
+        )
+    )
+    // Phản chiếu mờ hắt lên từ đáy kính.
+    drawRect(
+        brush = Brush.verticalGradient(
+            0.86f to Color.Transparent,
+            1f to Color.White.copy(alpha = (if (dark) 0.05f else 0.10f) * strength)
+        )
+    )
+    // Quầng sáng tụ ở góc trên-trái như ánh sáng hắt vào cạnh thấu kính.
+    drawRect(
+        brush = Brush.radialGradient(
+            0f to Color.White.copy(alpha = (if (dark) 0.10f else 0.20f) * strength),
+            1f to Color.Transparent,
+            center = Offset.Zero,
+            radius = size.minDimension * 0.62f
+        )
+    )
     val glow = (if (dark) 0.12f else 0.24f) * strength * (1f + pulse * 0.35f)
     drawRect(
         brush = Brush.linearGradient(
@@ -228,6 +259,59 @@ internal fun DrawScope.drawLiquidGlassSheen(
             end = Offset(size.width, size.height)
         )
     )
+    // Đường bắt sáng cực mảnh ở mép trên, cong nhẹ về hai đầu.
+    if (size.height > 1f) {
+        drawRect(
+            brush = Brush.horizontalGradient(
+                0f to Color.Transparent,
+                0.16f to Color.White.copy(alpha = (if (dark) 0.32f else 0.64f) * strength),
+                0.5f to Color.White.copy(alpha = (if (dark) 0.14f else 0.32f) * strength),
+                0.84f to Color.White.copy(alpha = (if (dark) 0.32f else 0.64f) * strength),
+                1f to Color.Transparent
+            ),
+            size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx().coerceAtMost(size.height))
+        )
+    }
+    // Caustic: dải sáng tản ngay dưới mép trên, như ánh sáng hội tụ trong thấu kính.
+    val causticHeight = (10.dp.toPx()).coerceAtMost(size.height)
+    if (causticHeight > 1f) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = (if (dark) 0.05f else 0.12f) * strength),
+                1f to Color.Transparent
+            ),
+            topLeft = Offset(0f, 1.dp.toPx()),
+            size = androidx.compose.ui.geometry.Size(size.width, causticHeight)
+        )
+    }
+    // Vệt sáng quét chéo theo nhịp nhấn: pulse chạy 0 -> ~1.15 khi chạm rồi hồi
+    // về 0. Dùng smoothstep để dải sáng tăng tốc giữa hành trình và chậm dần ở
+    // hai đầu, kèm một dải phụ trễ phía sau tạo cảm giác thấu kính dày.
+    if (pulse > 0.01f) {
+        val sweep = pulse.coerceIn(0f, 1.15f)
+        val eased = sweep * sweep * (3f - 2f * sweep)
+
+        fun drawBand(center: Float, alphaScale: Float) {
+            val t = center.coerceIn(0f, 1f)
+            val bandAlpha = sin(t * 3.14159265f) *
+                (if (dark) 0.18f else 0.24f) * strength * alphaScale
+            if (bandAlpha <= 0.004f) return
+            val bandWidth = size.width * 0.42f
+            val cx = size.width * (1.14f - t * 1.28f)
+            drawRect(
+                brush = Brush.linearGradient(
+                    0f to Color.Transparent,
+                    0.5f to Color.White.copy(alpha = bandAlpha.coerceIn(0f, 0.32f)),
+                    1f to Color.Transparent,
+                    start = Offset(cx - bandWidth, 0f),
+                    end = Offset(cx + bandWidth, size.height)
+                )
+            )
+        }
+
+        drawBand(eased, 1f)
+        drawBand(eased - 0.26f, 0.55f)
+    }
 }
 
 /**
@@ -287,7 +371,7 @@ fun Modifier.paperGlassSurface(
                     )
                 }
             )
-            .border(0.75.dp, borderBrush, shape)
+            .border(0.5.dp, borderBrush, shape)
 
         hazeState != null -> this
             .graphicsLayer {
@@ -316,7 +400,7 @@ fun Modifier.paperGlassSurface(
                 chromatic = 0.45f,
                 contrastRim = if (dark) 0f else 1f
             )
-            .border(0.7.dp, borderBrush, shape)
+            .border(0.5.dp, borderBrush, shape)
 
         else -> this
             .graphicsLayer {
@@ -335,6 +419,17 @@ fun Modifier.paperGlassSurface(
             )
             .clip(shape)
             .background(palette.surface.copy(alpha = if (dark) 0.90f else 0.94f))
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = if (dark) 0.07f else 0.18f),
+                    0.42f to Color.Transparent,
+                    1f to if (dark) {
+                        Color.Black.copy(alpha = 0.10f)
+                    } else {
+                        Color.Black.copy(alpha = 0.025f)
+                    }
+                )
+            )
             .liquidGlassRim(
                 shape = shape,
                 dark = dark,
@@ -343,7 +438,7 @@ fun Modifier.paperGlassSurface(
                 chromatic = 0.35f,
                 contrastRim = if (dark) 0f else 1f
             )
-            .border(0.6.dp, if (dark) palette.hairline else Color.Black.copy(alpha = 0.08f), shape)
+            .border(0.6.dp, borderBrush, shape)
     }
 }
 

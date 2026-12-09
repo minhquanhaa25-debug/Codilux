@@ -60,7 +60,7 @@ half4 main(float2 fragCoord) {
     float distIn = max(0.0, -sd);
 
     // Crisp outer specular edge + soft inner Fresnel bevel.
-    float crispEdge = exp(-abs(sd + 0.75) * 1.15) * insideMask;
+    float crispEdge = exp(-abs(sd + 0.9) * 0.85) * insideMask;
     float bevelBand = smoothstep(iRimWidth, 0.0, distIn) * insideMask;
 
     // Directional Apple Books lighting: top-left key light + bottom-right rim bounce.
@@ -86,19 +86,20 @@ half4 main(float2 fragCoord) {
     float darkMicroAlpha = 0.0;
     if (iDarkMode < 0.5) {
         float bottomSide = clamp(0.38 + 0.62 * (1.0 - topBias), 0.0, 1.0);
-        darkMicroAlpha = crispEdge * (0.08 * iContrastRim) * bottomSide;
+        darkMicroAlpha = crispEdge * (0.05 * iContrastRim) * bottomSide;
     }
 
-    // Specular white highlight strength.
+    // Specular white highlight strength. Giữ sàn cao để viền sáng liền mạch
+    // quanh cả chu vi thay vì đứt quãng ở hai cạnh giữa.
     float baseSpec = mix(
-        0.24 + 0.52 * keyCatch + 0.24 * bounceCatch,
-        0.10 + 0.34 * keyCatch + 0.22 * bounceCatch,
+        0.30 + 0.46 * keyCatch + 0.20 * bounceCatch,
+        0.14 + 0.30 * keyCatch + 0.20 * bounceCatch,
         iDarkMode
     );
     float specAlpha = clamp(
         (crispEdge * baseSpec + bevelBand * (0.07 + 0.14 * keyCatch + 0.06 * bounceCatch)) * pulseBoost,
         0.0,
-        mix(0.92, 0.68, iDarkMode)
+        mix(0.86, 0.62, iDarkMode)
     );
 
     // Subtle chromatic rim sheen on top of specular edge.

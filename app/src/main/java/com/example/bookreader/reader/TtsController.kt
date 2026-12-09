@@ -83,6 +83,8 @@ class TtsController(
     @Volatile private var kokoroEngine: KokoroVoiceEngine? = null
 
     private var job: Job? = null
+    private var warmUpJob: Job? = null
+    private var releaseJob: Job? = null
     private val trackLock = Any()
     @Volatile private var audioTrack: AudioTrack? = null
     @Volatile private var systemTts: TextToSpeech? = null
@@ -102,6 +104,9 @@ class TtsController(
     }
 
     fun play(text: String, chapter: String) {
+        prefs.edit().putBoolean(KEY_USED, true).apply()
+        releaseJob?.cancel()
+        releaseJob = null
         val maxLen = if (_state.value.lang == VoiceLang.VI) MAX_CHUNK_VI else MAX_CHUNK
         val chunks = chunkSpeechText(cleanSpeechText(text), maxLen)
         if (chunks.isEmpty()) {
@@ -214,6 +219,53 @@ class TtsController(
         if (restart) restartAtCurrentChunk()
     }
 
+    /**
+     * Nạp sẵn model của [lang] ở nền để lần bấm đọc đầu tiên gần như tức thì.
+     * Chỉ chạy khi TTS đã từng được dùng, trễ 2.5s để nhường frame mở sách, và
+     * có thể huỷ bằng [cancelWarmUp] khi người dùng bắt đầu lật trang.
+     */
+    fun warmUp(lang: VoiceLang = _state.value.lang) {
+        if (isEngineReady(lang)) return
+        if (warmUpJob?.isActive == true) return
+        warmUpJob = scope.launch(Dispatchers.Default) {
+            // Trễ một nhịp ngắn để frame mở sách vẽ xong trước đã.
+            delay(1_200L)
+            val gen = generation
+            runCatching { ensureEngine(lang, gen) }
+        }
+    }
+
+    /** Huỷ nạp trước để không tranh CPU với animation lật trang. */
+    fun cancelWarmUp() {
+        warmUpJob?.cancel()
+        warmUpJob = null
+    }
+
+    private fun isEngineReady(lang: VoiceLang): Boolean = when (lang) {
+        VoiceLang.VI -> vieNeuEngine != null
+        VoiceLang.EN -> kokoroEngine != null
+    }
+
+    /**
+     * Giải phóng model sau một lúc không dùng: trình đọc lấy lại RAM và CPU
+     * cho các animation nặng như lật trang.
+     */
+    private fun scheduleEngineRelease() {
+        releaseJob?.cancel()
+        releaseJob = scope.launch(Dispatchers.Default) {
+            delay(90_000L)
+            if (job?.isActive == true) return@launch
+            engineMutex.withLock {
+                if (job?.isActive == true) return@withLock
+                runCatching { vieNeuEngine?.close() }
+                runCatching { kokoroEngine?.close() }
+                vieNeuEngine = null
+                kokoroEngine = null
+                Log.i("BRTTS", "released idle TTS engines")
+            }
+        }
+    }
+
     private fun isAudible(): Boolean {
         val status = _state.value.status
         return status == TtsStatus.PLAYING ||
@@ -233,6 +285,10 @@ class TtsController(
     }
 
     fun shutdown() {
+        warmUpJob?.cancel()
+        warmUpJob = null
+        releaseJob?.cancel()
+        releaseJob = null
         stop()
         runCatching { vieNeuEngine?.close() }
         vieNeuEngine = null
@@ -554,6 +610,7 @@ class TtsController(
         const val MAX_SPEED = 2f
         const val KEY_SPEED = "speed"
         const val KEY_LANG = "lang"
+        private const val KEY_USED = "used"
 
         fun cleanSpeechText(text: String): String = text
             .replace(Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]"), " ")
@@ -637,7 +694,7 @@ class TtsController(
                 voiceSlice[tailIdx] = (voiceSlice[tailIdx] * gain).roundToInt().toShort()
             }
 
-            val pauseMs = if (sentenceEnd) 0.16f else 0.06f
+            val pauseMs = if (sentenceEnd) 0.24f else 0.09f
             val pauseSamples = (sampleRate * pauseMs).roundToInt()
             return voiceSlice + ShortArray(pauseSamples)
         }

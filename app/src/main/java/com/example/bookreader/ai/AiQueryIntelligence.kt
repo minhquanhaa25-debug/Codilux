@@ -126,9 +126,9 @@ class AiQueryIntelligence(
             try {
                 val request = buildChatRequest(
                     config = config,
-                    systemPrompt = "Bạn là dịch giả. Dịch văn bản người dùng sang $targetLanguage, chỉ trả bản dịch, không giải thích.",
+                    systemPrompt = "Dịch sang $targetLanguage, chỉ trả bản dịch, không giải thích.",
                     userPrompt = trimmed,
-                    maxTokens = 512
+                    maxTokens = 420
                 )
                 executeCall(request).use { response ->
                     if (!response.isSuccessful) return@withContext null
@@ -253,7 +253,7 @@ class AiQueryIntelligence(
                     config = config,
                     systemPrompt = TEST_SYSTEM_PROMPT,
                     userPrompt = "ping",
-                    maxTokens = 64
+                    maxTokens = 16
                 )
                 executeCall(request).use { response ->
                     val body = response.body.string()
@@ -312,15 +312,25 @@ class AiQueryIntelligence(
     suspend fun answer(
         systemPrompt: String,
         userPrompt: String,
-        maxTokens: Int = 700
+        maxTokens: Int = MeoMucPromptOptimizer.DEFAULT_CHAT_MAX_TOKENS
+    ): AiReply = answerChat(
+        systemPrompt = systemPrompt,
+        messages = listOf(ChatMessage("user", userPrompt)),
+        maxTokens = maxTokens
+    )
+
+    suspend fun answerChat(
+        systemPrompt: String,
+        messages: List<ChatMessage>,
+        maxTokens: Int = MeoMucPromptOptimizer.DEFAULT_CHAT_MAX_TOKENS
     ): AiReply = withContext(Dispatchers.IO) {
         val config = settings.read()
         if (!config.enabled) return@withContext AiReply.NotConfigured
         try {
-            val request = buildChatRequest(
+            val request = buildChatMessagesRequest(
                 config = config,
                 systemPrompt = systemPrompt,
-                userPrompt = userPrompt,
+                userMessages = messages,
                 maxTokens = maxTokens,
                 temperature = 0.4
             )
@@ -350,15 +360,26 @@ class AiQueryIntelligence(
         userPrompt: String,
         maxTokens: Int,
         temperature: Double = 0.0
+    ): Request = buildChatMessagesRequest(
+        config = config,
+        systemPrompt = systemPrompt,
+        userMessages = listOf(ChatMessage("user", userPrompt)),
+        maxTokens = maxTokens,
+        temperature = temperature
+    )
+
+    private fun buildChatMessagesRequest(
+        config: AiConfig,
+        systemPrompt: String,
+        userMessages: List<ChatMessage>,
+        maxTokens: Int,
+        temperature: Double = 0.0
     ): Request {
         val payload = ChatRequest(
             model = config.modelName.trim(),
             temperature = temperature,
             max_tokens = maxTokens,
-            messages = listOf(
-                ChatMessage("system", systemPrompt),
-                ChatMessage("user", userPrompt)
-            )
+            messages = listOf(ChatMessage("system", systemPrompt)) + userMessages
         )
         return Request.Builder()
             .url(config.chatCompletionsUrl())
@@ -570,39 +591,24 @@ class AiQueryIntelligence(
 
         val JSON: okhttp3.MediaType = "application/json; charset=utf-8".toMediaType()
 
-        const val TEST_SYSTEM_PROMPT =
-            "Bạn là trợ lý kiểm tra kết nối. Hãy trả lời ngắn gọn bằng một từ: OK."
+        const val TEST_SYSTEM_PROMPT = "Chỉ trả lời 1 từ: OK."
 
         const val SYSTEM_PROMPT =
-            "Bạn là chuyên gia tìm sách miễn phí. Người dùng gõ một câu hỏi (tiếng Việt hoặc tiếng Anh) " +
-                "về sách cần tìm. Hãy trả về CHỈ MỘT DÒNG truy vấn tìm kiếm tiếng Anh ngắn gọn để hỏi " +
-                "các kho sách mở (Gutenberg, Open Library, Standard Ebooks, Google Books...). " +
-                "Nếu câu hỏi là thể loại (ví dụ 'kinh dị', 'trinh thám', 'sách kỹ năng sống', 'thơ'), " +
-                "trả về đúng từ khóa thể loại tiếng Anh (horror, mystery, self-help, poetry). " +
-                "Nếu là câu chuyện mô tả, rút gọn thành tên sách hoặc từ khóa chủ đề. " +
-                "Không giải thích, không thêm dấu ngoặc, không thêm dấu chấm cuối."
+            "Chuyên gia tìm ebook. Chuyển câu hỏi Việt/Anh thành CHỈ 1 dòng từ khóa tiếng Anh ngắn " +
+                "để tra Gutenberg/OpenLibrary/StandardEbooks (nếu là thể loại: dùng từ khóa chuẩn như horror, mystery, poetry). " +
+                "Không giải thích, không ngoặc kép, không dấu chấm."
 
         const val EXPAND_SYSTEM_PROMPT =
-            "Bạn là công cụ Query Expansion cho app đọc sách. Nhận câu tìm kiếm tiếng Việt hoặc tiếng Anh, " +
-                "hãy trả về CHỈ MỘT JSON hợp lệ (không markdown, không giải thích): " +
+            "Mở rộng truy vấn sách. Chỉ trả CHỈ 1 JSON (không markdown): " +
                 "{\"expanded\":[\"...\"],\"intent\":\"...\",\"suggestions\":[\"...\"],\"summary\":\"...\"}. " +
-                "expanded: 1 hoặc 2 truy vấn ngắn chuẩn xác nhất để tìm sách bản đầy đủ trên Internet Archive, Gutenberg, " +
-                "Standard Ebooks, TVE-4U và Anna's Archive (ưu tiên tên sách/tác giả gốc bằng tiếng Anh hoặc tiếng Việt có dấu, " +
-                "hoặc từ khóa thể loại chuẩn). " +
-                "intent: 1 câu tiếng Việt ngắn nói ý định tìm kiếm. " +
-                "suggestions: 2 đến 4 cụm tìm liên quan thật ngắn. " +
-                "summary: 1-2 câu gợi ý ngắn."
+                "expanded: 1-2 truy vấn tên sách/tác giả/thể loại chuẩn; " +
+                "intent: 1 câu tiếng Việt ngắn; suggestions: 2-4 cụm tìm ngắn; summary: 1-2 câu gợi ý ngắn."
 
         /** Prompt insight: bắt buộc model trả đúng một object JSON theo schema. */
         const val INSIGHT_SYSTEM_PROMPT =
-            "Bạn là trợ lý tìm sách miễn phí. Người dùng gõ một câu tìm sách bằng tiếng Việt hoặc tiếng Anh. " +
-                "Hãy trả về CHỈ MỘT đối tượng JSON hợp lệ, không giải thích, không bọc markdown, đúng schema: " +
+            "Trợ lý tìm ebook. Chỉ trả 1 JSON (không markdown): " +
                 "{\"intent\":\"...\",\"suggestions\":[\"...\"],\"summary\":\"...\"}. " +
-                "intent: một câu tiếng Việt ngắn nói bạn hiểu người dùng muốn tìm gì. " +
-                "suggestions: 2 đến 4 truy vấn tìm kiếm thay thế thật ngắn, tiếng Anh hoặc tiếng Việt " +
-                "tuỳ ngữ cảnh (tên sách, tác giả, thể loại). " +
-                "summary: 1 đến 3 câu tiếng Việt gợi ý cách tìm hoặc thể loại liên quan. " +
-                "Không thêm chữ nào ngoài JSON."
+                "intent: 1 câu tiếng Việt ý người tìm; suggestions: 2-4 cụm tìm thay thế ngắn; summary: 1-2 câu gợi ý ngắn."
     }
 }
 
@@ -615,7 +621,7 @@ internal data class ChatRequest(
 )
 
 @Serializable
-internal data class ChatMessage(
+data class ChatMessage(
     val role: String,
     val content: String
 )

@@ -8,8 +8,7 @@ import android.graphics.Paint
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,19 +39,29 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.sin
 
 private const val PAGE_CURL_COMMIT_FRACTION = 0.22f
-private const val PAGE_CURL_FLING_VELOCITY = 800f
+private const val PAGE_CURL_FLING_VELOCITY = 760f
 private const val LONG_PRESS_MS = 420L
+
+private val PageCurlSpringSpec = spring<Float>(
+    dampingRatio = 0.86f,
+    stiffness = 520f,
+    visibilityThreshold = 0.0015f
+)
 
 private const val PAGE_CURL_3D_AGSL = """
 uniform shader currentTex;
@@ -89,7 +99,9 @@ float4 sampleTex(float useUnder, float2 p) {
 }
 
 float4 shadeBackside(float4 texSample, float lighting) {
-    float3 paper = mix(texSample.rgb, paperBackColor.rgb, 0.85);
+    float luma = dot(paperBackColor.rgb, float3(0.299, 0.587, 0.114));
+    float bleed = mix(0.09, 0.15, smoothstep(0.2, 0.8, luma));
+    float3 paper = mix(paperBackColor.rgb, texSample.rgb, bleed);
     return float4(clamp(paper * lighting, 0.0, 1.0), 1.0);
 }
 
@@ -122,28 +134,29 @@ half4 main(float2 fragCoord) {
     }
 
     float sinT = sin(t * PI);
-    float R = max(W * 0.135 * pow(sinT, 0.72), 1.5);
+    float R = max(W * 0.14 * pow(sinT, 0.70), 1.5);
 
-    float edgeBias = (sp.y / H - 0.5) * 0.24;
-    float dragBias = (sp.y - dp.y) / (H * 1.15);
-    float angle = clamp((edgeBias + dragBias) * (1.0 - 0.60 * t), -0.34, 0.34);
+    float edgeBias = (sp.y / H - 0.5) * 0.28;
+    float dragBias = (sp.y - dp.y) / (H * 0.95);
+    float angle = clamp((edgeBias + dragBias) * (1.0 - 0.55 * t), -0.44, 0.44);
     float2 n = float2(cos(angle), sin(angle));
 
-    float cornerPad = 0.5 * H * abs(sin(angle)) + 6.0;
+    float cornerPad = 0.5 * H * abs(sin(angle)) + 8.0;
     float startX = W + cornerPad;
-    float endX = -R - cornerPad - 4.0;
+    float endX = -R - cornerPad - 6.0;
     float fx = mix(startX, endX, t);
     float2 foldCenter = float2(fx, 0.5 * H);
 
     float d = dot(p - foldCenter, n);
+    float spineAo = (1.0 - smoothstep(0.0, W * 0.085, p.x)) * 0.10 * sinT;
 
     if (d > R) {
         float4 under = sampleTex(backIsUnder, p);
         float shadowDist = d - R;
-        float shadowRange = max(R * 2.1, 18.0);
-        float shadowNorm = clamp(shadowDist / shadowRange, 0.0, 1.0);
-        float castShadow = (1.0 - smoothstep(0.0, 1.0, shadowNorm)) * 0.34 * sinT;
-        under.rgb *= (1.0 - castShadow);
+        float contactShadow = exp(-shadowDist / max(R * 0.28, 6.0)) * 0.40;
+        float penumbraShadow = exp(-shadowDist / max(R * 2.30, 28.0)) * 0.22;
+        float castShadow = clamp((contactShadow + penumbraShadow) * sinT, 0.0, 0.62);
+        under.rgb *= (1.0 - max(castShadow, spineAo));
         return half4(under);
     }
 
@@ -152,8 +165,8 @@ half4 main(float2 fragCoord) {
         float asinU = asin(u);
 
         float4 under = sampleTex(backIsUnder, p);
-        float cornerShadow = (1.0 - u) * 0.24 * sinT;
-        under.rgb *= (1.0 - cornerShadow);
+        float cornerShadow = (1.0 - u) * 0.28 * sinT;
+        under.rgb *= (1.0 - max(cornerShadow, spineAo));
 
         float sBot = R * asinU;
         float2 pBot = p + (sBot - d) * n;
@@ -161,7 +174,7 @@ half4 main(float2 fragCoord) {
         float4 baseLayer = under;
         if (botCov > 0.001) {
             float4 texBot = sampleTex(frontIsUnder, pBot);
-            float frontLight = 1.0 - 0.14 * pow(u, 1.4);
+            float frontLight = (1.0 - 0.26 * pow(u, 1.35)) * (1.0 - spineAo * 0.5);
             texBot.rgb *= frontLight;
             baseLayer = mix(under, texBot, botCov);
         }
@@ -171,10 +184,17 @@ half4 main(float2 fragCoord) {
         float topCov = rectCoverage(pTop, pageSize);
         if (topCov > 0.001) {
             float4 texTop = sampleTex(frontIsUnder, pTop);
-            float cylLight = 0.80 + 0.24 * pow(u, 0.65);
-            float spec = pow(u, 5.0) * 0.14;
+            float3 cylNormal = float3(u * n.x, u * n.y, sqrt(max(1.0 - u * u, 0.001)));
+            float3 lightDir = normalize(float3(-0.32, -0.18, 0.93));
+            float ndl = max(dot(cylNormal, lightDir), 0.0);
+            float cylLight = 0.72 + 0.30 * ndl;
+            float spec = pow(ndl, 14.0) * 0.20 * sinT + pow(ndl, 3.0) * 0.07 * sinT;
+            float rim = smoothstep(0.85, 1.0, u) * 0.18 * sinT;
             float4 topColor = shadeBackside(texTop, cylLight);
-            topColor.rgb = clamp(topColor.rgb + float3(spec), 0.0, 1.0);
+            // Gờ sáng mảnh dọc sống lật: ánh sáng bắt đúng đỉnh hình trụ.
+            float ridgeQ = (u - 0.94) / 0.06;
+            float ridge = exp(-ridgeQ * ridgeQ) * 0.16 * sinT;
+            topColor.rgb = clamp(topColor.rgb + float3(spec + rim + ridge), 0.0, 1.0);
             baseLayer = mix(baseLayer, topColor, topCov);
         }
         return half4(baseLayer);
@@ -187,18 +207,18 @@ half4 main(float2 fragCoord) {
 
     float2 outVec = max(max(-pFlap, pFlap - pageSize), float2(0.0));
     float overhangDist = length(outVec);
-    float overhangShadowRange = max(R * 1.45, 16.0);
+    float overhangShadowRange = max(R * 1.55, 18.0);
     float overhangFade = 1.0 - smoothstep(0.0, overhangShadowRange, overhangDist);
-    float shadowMask = overhangFade * smoothstep(0.0, 0.08, t) * 0.24 * sinT;
-    front.rgb *= (1.0 - shadowMask);
+    float shadowMask = overhangFade * smoothstep(0.0, 0.07, t) * 0.26 * sinT;
+    front.rgb *= (1.0 - max(shadowMask, spineAo));
 
     float flapCov = rectCoverage(pFlap, pageSize);
     if (flapCov > 0.001) {
         float4 texFlap = sampleTex(frontIsUnder, pFlap);
-        float foldProximity = exp(d / max(R * 0.45, 6.0));
-        float flapLight = 0.88 - 0.08 * foldProximity;
+        float foldProximity = exp(d / max(R * 0.42, 6.0));
+        float flapLight = 0.90 - 0.12 * foldProximity;
         float edgeDist = min(min(pFlap.x, W - pFlap.x), min(pFlap.y, H - pFlap.y));
-        float edgeRim = smoothstep(3.0, 0.0, edgeDist) * 0.08;
+        float edgeRim = smoothstep(6.0, 0.0, edgeDist) * 0.16;
         float4 flapColor = shadeBackside(texFlap, flapLight);
         flapColor.rgb = clamp(flapColor.rgb + float3(edgeRim), 0.0, 1.0);
         return half4(mix(front, flapColor, flapCov));
@@ -221,6 +241,18 @@ private class PageCurlShaderState {
     var fallbackBitmap: Bitmap? = null
     var fallbackColorArgb: Int = Int.MIN_VALUE
 
+    private var cachedCurBmp: Bitmap? = null
+    private var cachedCurW: Float = -1f
+    private var cachedCurH: Float = -1f
+    private var cachedCurZoom: Float = -1f
+    private var cachedCurShader: BitmapShader? = null
+
+    private var cachedUndBmp: Bitmap? = null
+    private var cachedUndW: Float = -1f
+    private var cachedUndH: Float = -1f
+    private var cachedUndZoom: Float = -1f
+    private var cachedUndShader: BitmapShader? = null
+
     fun ensureFallbackBitmap(argb: Int): Bitmap {
         val existing = fallbackBitmap
         if (existing != null && !existing.isRecycled && fallbackColorArgb == argb) {
@@ -234,7 +266,43 @@ private class PageCurlShaderState {
         return bmp
     }
 
+    fun getCurrentShader(bitmap: Bitmap, w: Float, h: Float, zoom: Float): BitmapShader {
+        val existing = cachedCurShader
+        if (existing != null && cachedCurBmp === bitmap &&
+            cachedCurW == w && cachedCurH == h && cachedCurZoom == zoom
+        ) {
+            return existing
+        }
+        val created = configureFittedBitmapShader(bitmap, w, h, zoom, matrixA)
+        cachedCurBmp = bitmap
+        cachedCurW = w
+        cachedCurH = h
+        cachedCurZoom = zoom
+        cachedCurShader = created
+        return created
+    }
+
+    fun getUnderShader(bitmap: Bitmap, w: Float, h: Float, zoom: Float): BitmapShader {
+        val existing = cachedUndShader
+        if (existing != null && cachedUndBmp === bitmap &&
+            cachedUndW == w && cachedUndH == h && cachedUndZoom == zoom
+        ) {
+            return existing
+        }
+        val created = configureFittedBitmapShader(bitmap, w, h, zoom, matrixB)
+        cachedUndBmp = bitmap
+        cachedUndW = w
+        cachedUndH = h
+        cachedUndZoom = zoom
+        cachedUndShader = created
+        return created
+    }
+
     fun release() {
+        cachedCurShader = null
+        cachedUndShader = null
+        cachedCurBmp = null
+        cachedUndBmp = null
         fallbackBitmap?.recycle()
         fallbackBitmap = null
     }
@@ -275,9 +343,9 @@ private fun configureFittedBitmapShader(
 fun PageCurl3DShaderOverlay(
     currentBitmap: ImageBitmap?,
     underBitmap: ImageBitmap?,
-    progress: Float,
-    startPos: Offset,
-    dragPos: Offset,
+    progress: () -> Float,
+    startPos: () -> Offset,
+    dragPos: () -> Offset,
     direction: Int,
     paperBackColor: Color,
     modifier: Modifier = Modifier,
@@ -303,16 +371,19 @@ fun PageCurl3DShaderOverlay(
         val curBmp = currentAndroid ?: state.ensureFallbackBitmap(bgArgb)
         val undBmp = underAndroid ?: state.ensureFallbackBitmap(bgArgb)
 
-        val currentShader = configureFittedBitmapShader(curBmp, w, h, zoom, state.matrixA)
-        val underShader = configureFittedBitmapShader(undBmp, w, h, zoom, state.matrixB)
+        val currentShader = state.getCurrentShader(curBmp, w, h, zoom)
+        val underShader = state.getUnderShader(undBmp, w, h, zoom)
 
         val shader = state.shader
         shader.setInputShader("currentTex", currentShader)
         shader.setInputShader("underTex", underShader)
         shader.setFloatUniform("resolution", w, h)
-        shader.setFloatUniform("startPos", startPos.x, startPos.y)
-        shader.setFloatUniform("dragPos", dragPos.x, dragPos.y)
-        shader.setFloatUniform("progress", progress.coerceIn(0f, 1f))
+        // Đọc state trong draw phase: kéo trang chỉ làm redraw, không recompose.
+        val start = startPos()
+        val drag = dragPos()
+        shader.setFloatUniform("startPos", start.x, start.y)
+        shader.setFloatUniform("dragPos", drag.x, drag.y)
+        shader.setFloatUniform("progress", progress().coerceIn(0f, 1f))
         shader.setFloatUniform("direction", direction.toFloat())
         shader.setFloatUniform("spineOnRight", if (rightToLeft) 1f else 0f)
         shader.setFloatUniform(
@@ -392,6 +463,12 @@ fun PageCurl3DContainer(
     enabled: Boolean = true
 ) {
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val pageSound = remember { PageTurnSound(context) }
+    DisposableEffect(pageSound) {
+        onDispose { pageSound.release() }
+    }
     var curlProgress by remember { mutableFloatStateOf(0f) }
     // +1 = next logical page, -1 = previous logical page, 0 = idle
     var turnDelta by remember { mutableIntStateOf(0) }
@@ -420,20 +497,31 @@ fun PageCurl3DContainer(
 
         fun settleCurl(
             targetProgress: Float,
-            durationMs: Int,
             commit: Boolean,
-            deltaToCommit: Int
+            deltaToCommit: Int,
+            initialVelocityPxPerSec: Float = 0f,
+            archEdgeTap: Boolean = false
         ) {
             animating = true
+            val normalizedVelocity = (initialVelocityPxPerSec / (width * 0.88f)).coerceIn(-5.5f, 5.5f)
+            val tapStart = startPos
+            val tapEndX = if (tapStart.x > width * 0.5f) width * 0.08f else width * 0.92f
             scope.launch {
                 val anim = Animatable(curlProgress)
                 anim.animateTo(
                     targetValue = targetProgress,
-                    animationSpec = tween(durationMs, easing = FastOutSlowInEasing)
+                    animationSpec = PageCurlSpringSpec,
+                    initialVelocity = normalizedVelocity
                 ) {
-                    curlProgress = value
+                    val v = value.coerceIn(0f, 1f)
+                    curlProgress = v
+                    if (archEdgeTap) {
+                        val arcY = height * (0.62f - 0.14f * sin(v * Math.PI).toFloat())
+                        dragPos = Offset(tapStart.x + (tapEndX - tapStart.x) * v, arcY)
+                    }
                 }
                 if (commit && deltaToCommit != 0) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     latestOnTurn(deltaToCommit)
                 }
                 turnDelta = 0
@@ -451,17 +539,19 @@ fun PageCurl3DContainer(
             val sDir = if (logicalDelta == 1) -1 else 1
             val fromRightSide = if (rtl) (sDir == 1) else (sDir == -1)
             val edgeX = if (fromRightSide) width * 0.92f else width * 0.08f
-            val midY = height * 0.56f
+            val midY = height * 0.62f
             startPos = Offset(edgeX, midY)
             dragPos = startPos
             turnDelta = logicalDelta
             shaderDirection = sDir
             curlProgress = 0.01f
+            pageSound.play(volume = 0.46f, rate = 1.03f)
             settleCurl(
                 targetProgress = 1f,
-                durationMs = 320,
                 commit = true,
-                deltaToCommit = logicalDelta
+                deltaToCommit = logicalDelta,
+                initialVelocityPxPerSec = width * 1.4f,
+                archEdgeTap = true
             )
         }
 
@@ -470,9 +560,9 @@ fun PageCurl3DContainer(
             PageCurl3DShaderOverlay(
                 currentBitmap = current,
                 underBitmap = under,
-                progress = curlProgress,
-                startPos = startPos,
-                dragPos = dragPos,
+                progress = { curlProgress },
+                startPos = { startPos },
+                dragPos = { dragPos },
                 direction = shaderDirection,
                 paperBackColor = paperBackColor,
                 backgroundColor = background,
@@ -581,6 +671,7 @@ fun PageCurl3DContainer(
                                         startPos = down.position
                                         dragPos = change.position
                                         dragging = true
+                                        pageSound.play(volume = 0.50f, rate = 0.97f)
                                     } else {
                                         aborted = true
                                     }
@@ -615,9 +706,9 @@ fun PageCurl3DContainer(
                             }
                             settleCurl(
                                 targetProgress = if (commit) 1f else 0f,
-                                durationMs = 280,
                                 commit = commit,
-                                deltaToCommit = activeLogicalDelta
+                                deltaToCommit = activeLogicalDelta,
+                                initialVelocityPxPerSec = directionalVelocity
                             )
                         } else if (!aborted && !longPressFired &&
                             abs(dx) < viewConfiguration.touchSlop &&

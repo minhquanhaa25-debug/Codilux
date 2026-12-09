@@ -7,10 +7,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -249,7 +253,20 @@ private fun LibraryScreen(
             AnimatedContent(
                 targetState = activeTab,
                 transitionSpec = {
-                    fadeIn(tween(110)) togetherWith fadeOut(tween(55))
+                    // Chuyển tab có hướng: tiến (Trang chủ -> Thư viện -> Cửa hàng)
+                    // màn mới từ phải trượt vào, lùi thì ngược lại; kèm fade mềm
+                    // để nội dung nặng dựng xong không bị "nháy" khung hình.
+                    val forward = targetState >= initialState
+                    (slideInHorizontally(
+                        animationSpec = tween(340, easing = FastOutSlowInEasing),
+                        initialOffsetX = { if (forward) it / 7 else -it / 7 }
+                    ) + fadeIn(animationSpec = tween(300, easing = FastOutSlowInEasing)))
+                        .togetherWith(
+                            slideOutHorizontally(
+                                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                targetOffsetX = { if (forward) -it / 9 else it / 9 }
+                            ) + fadeOut(animationSpec = tween(220, easing = FastOutLinearInEasing))
+                        )
                 },
                 label = "appleBooksTab"
             ) { tabIndex ->
@@ -359,8 +376,10 @@ private fun LibraryScreen(
         // Sibling B: Header + Ô tìm kiếm Liquid Glass + bộ sưu tập + chip thể loại nổi (chỉ hiện ở tab Thư viện).
         AnimatedVisibility(
             visible = activeTab == 1,
-            enter = fadeIn(tween(110)),
-            exit = fadeOut(tween(45)),
+            enter = fadeIn(tween(280, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(320, easing = FastOutSlowInEasing)) { -it / 4 },
+            exit = fadeOut(tween(180, easing = FastOutLinearInEasing)) +
+                slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { -it / 5 },
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
             Column(

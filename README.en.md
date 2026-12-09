@@ -43,8 +43,19 @@ The APK is located at app/build/outputs/apk/release/app-release.apk.
 - v1.7.7: the previous release
 - v1.8.0: Codilux Liquid Glass 120Hz, SimpMusic-style navigation bar (My Books / Suggestions), new icon
 - v1.8.3.1
-- v1.8.3.2: the latest Android release
+- v1.8.3.2
 - Windows 1.8.0 beta: the first Windows release (64-bit, portable, 08/12/2026)
+- v1.9.0-beta: the latest Android release (09/12/2026)
+
+### What's new in 1.9.0 beta
+
+- **Mèo Mực** - an ink-cat pixel companion across the main tabs and inside the reader: it roams the page, can be dragged, flung, petted and chatted with. Chat history persists between sessions.
+- **Mèo Mực as a mini agent** - understands Vietnamese commands to open the library, store, settings, go home, search a book, turn the page or close the book.
+- **Liquid Glass refinements** - a continuous specular rim, subtle chromatic dispersion, corner glow and caustic band; the book detail sheet settles into real glass without the one-frame pop.
+- **Smoother page curl** - half-resolution curl textures, a single under-page capture and separate front/under caches; an aborted curl now fades out instead of snapping.
+- **Page-turn sound** - a soft paper flip for EPUB, PDF and comics.
+- **TTS** - model weights are preloaded when a book opens and kept for the reading session, with more natural sentence and comma pauses.
+- **Library** - fewer dropped frames while scrolling and opening the book detail sheet.
 
 ## Notes
 

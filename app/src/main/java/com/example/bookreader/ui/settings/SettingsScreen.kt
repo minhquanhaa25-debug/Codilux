@@ -63,8 +63,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.bookreader.AppContainer
 import com.example.bookreader.ai.AiConnectionResult
+import com.example.bookreader.search.CustomOpenSourceProvider
+import com.example.bookreader.search.CustomSourceTestResult
 import com.example.bookreader.settings.AiConfig
 import com.example.bookreader.settings.AiProvider
+import com.example.bookreader.settings.CustomOpenSource
+import com.example.bookreader.settings.CustomOpenSourceStore
+import com.example.bookreader.settings.CustomSourceType
 import com.example.bookreader.sync.LibraryBackup
 import com.example.bookreader.ui.LibraryViewModel
 import com.example.bookreader.ui.components.liquidAurora
@@ -95,6 +100,8 @@ fun SettingsRoute(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
+    val customOpenSources = remember { container.customOpenSources }
+    val customSourcesList by customOpenSources.sources.collectAsStateWithLifecycle()
     val libraryState by libraryViewModel.state.collectAsStateWithLifecycle()
     val darkTheme = isSystemInDarkTheme()
     val palette = remember(darkTheme) { paperPalette(darkTheme) }
@@ -481,6 +488,29 @@ fun SettingsRoute(
                     )
                 },
                 onAutoBackupChange = { libraryViewModel.setAutoBackup(it) }
+            )
+
+            Spacer(Modifier.height(28.dp))
+            PaperHairline(darkTheme)
+            Spacer(Modifier.height(22.dp))
+
+            CustomOpenSourcesSection(
+                sources = customSourcesList,
+                dark = darkTheme,
+                palette = palette,
+                client = container.okHttpClient,
+                onAddOrUpdate = { source ->
+                    customOpenSources.upsert(source)
+                    container.searchManager.invalidateCache()
+                },
+                onToggle = { id, enabled ->
+                    customOpenSources.toggleEnabled(id, enabled)
+                    container.searchManager.invalidateCache()
+                },
+                onDelete = { id ->
+                    customOpenSources.delete(id)
+                    container.searchManager.invalidateCache()
+                }
             )
 
             Spacer(Modifier.height(28.dp))
@@ -1189,4 +1219,386 @@ private fun ReadingGoalSettingsCard(
             )
         }
     }
+}
+
+@Composable
+private fun CustomOpenSourcesSection(
+    sources: List<CustomOpenSource>,
+    dark: Boolean,
+    palette: PaperPalette,
+    client: okhttp3.OkHttpClient,
+    onAddOrUpdate: (CustomOpenSource) -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var urlTemplate by remember { mutableStateOf("") }
+    var sourceType by remember { mutableStateOf(CustomSourceType.OPDS) }
+    var authHeader by remember { mutableStateOf("") }
+    var showAuth by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<CustomSourceTestResult?>(null) }
+    var rowStatus by remember { mutableStateOf<Pair<String, CustomSourceTestResult>?>(null) }
+
+    val pasteUrl: () -> Unit = {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val pasted = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+        if (!pasted.isNullOrBlank()) {
+            urlTemplate = pasted
+            testResult = null
+        }
+    }
+
+    SectionEyebrow("NGUỒN SÁCH MỞ (BYOS)", palette)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "Nguồn mở của bạn",
+        style = MaterialTheme.typography.titleLarge,
+        fontFamily = FontFamily.Serif,
+        color = palette.ink
+    )
+    Spacer(Modifier.height(8.dp))
+    Text(
+        "Tự dán nguồn OPDS, JSON API hoặc trang tìm ebook riêng (hỗ trợ giữ chỗ {query}). " +
+            "Nguồn đang bật sẽ tự động tham gia mọi lượt tìm sách trong tab Khám phá.",
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        color = palette.inkMuted
+    )
+    Spacer(Modifier.height(14.dp))
+
+    if (sources.isNotEmpty()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(palette.surface)
+                .border(0.6.dp, palette.hairline, RoundedCornerShape(22.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            sources.forEachIndexed { idx, src ->
+                if (idx > 0) PaperHairline(dark)
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    src.name,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(palette.chip)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        src.type.displayName,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = palette.inkMuted
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                src.urlTemplate,
+                                fontSize = 12.sp,
+                                color = palette.inkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        PaperGlassSwitch(
+                            checked = src.enabled,
+                            onCheckedChange = { onToggle(src.id, it) },
+                            dark = dark
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PaperGlassButton(
+                            label = "Thử",
+                            onClick = {
+                                scope.launch {
+                                    rowStatus = src.id to CustomOpenSourceProvider.testCustomSource(client, src)
+                                }
+                            },
+                            dark = dark,
+                            primary = false,
+                            compact = true,
+                            palette = palette
+                        )
+                        PaperGlassButton(
+                            label = "Xóa",
+                            onClick = {
+                                if (rowStatus?.first == src.id) rowStatus = null
+                                onDelete(src.id)
+                            },
+                            dark = dark,
+                            primary = false,
+                            compact = true,
+                            palette = palette
+                        )
+                    }
+                    if (rowStatus?.first == src.id) {
+                        Spacer(Modifier.height(6.dp))
+                        CustomSourceTestBanner(rowStatus!!.second, palette, dark)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+    }
+
+    // Mẫu nhanh 1 chạm
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        CustomOpenSourceStore.QUICK_PRESETS.forEach { preset ->
+            val shape = RoundedCornerShape(50)
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(shape)
+                    .background(palette.chip.copy(alpha = 0.85f))
+                    .border(0.5.dp, palette.hairline, shape)
+                    .clickable {
+                        name = preset.name
+                        urlTemplate = preset.urlTemplate
+                        sourceType = preset.type
+                        testResult = null
+                    }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "+ ${preset.name}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    // Thẻ thêm nguồn mới
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(palette.surface)
+            .border(0.6.dp, palette.hairline, RoundedCornerShape(22.dp))
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            CustomSourceType.entries.forEach { t ->
+                val selected = sourceType == t
+                val chipShape = RoundedCornerShape(50)
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(chipShape)
+                        .background(if (selected) palette.accent else palette.chip.copy(alpha = 0.85f))
+                        .border(
+                            0.5.dp,
+                            if (selected) Color.Transparent else palette.hairline,
+                            chipShape
+                        )
+                        .clickable {
+                            sourceType = t
+                            testResult = null
+                        }
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        t.displayName,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) palette.onAccent else palette.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        PaperGlassTextField(
+            value = name,
+            onValueChange = { name = it },
+            dark = dark,
+            palette = palette,
+            label = "Tên nguồn",
+            placeholder = "Ví dụ: Thư viện OPDS cá nhân"
+        )
+        Spacer(Modifier.height(12.dp))
+        PaperGlassTextField(
+            value = urlTemplate,
+            onValueChange = {
+                urlTemplate = it
+                testResult = null
+            },
+            dark = dark,
+            palette = palette,
+            label = "URL nguồn (hỗ trợ {query})",
+            placeholder = when (sourceType) {
+                CustomSourceType.OPDS -> "https://example.org/opds?q={query}"
+                CustomSourceType.JSON_API -> "https://api.example.org/books?search={query}"
+                CustomSourceType.WEB_SEARCH -> "https://example.org/search?q={query}"
+            }
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Nếu không có {query}, app tự nối ?q=… hoặc lọc feed OPDS.",
+                fontSize = 11.5.sp,
+                color = palette.inkMuted,
+                modifier = Modifier.weight(1f)
+            )
+            PaperGlassButton(
+                label = "Dán nhanh",
+                onClick = pasteUrl,
+                dark = dark,
+                primary = false,
+                compact = true,
+                palette = palette
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        PaperGlassTextField(
+            value = authHeader,
+            onValueChange = {
+                authHeader = it
+                testResult = null
+            },
+            dark = dark,
+            palette = palette,
+            label = "Token / Header xác thực (tùy chọn)",
+            placeholder = "Bearer token hoặc X-API-Key: ...",
+            isPassword = !showAuth,
+            trailingContent = {
+                VisibilityToggleIcon(
+                    shown = showAuth,
+                    palette = palette,
+                    onClick = { showAuth = !showAuth }
+                )
+            }
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            PaperGlassButton(
+                label = "Thêm nguồn",
+                onClick = {
+                    val cleanUrl = CustomOpenSourceStore.normalizeUrlTemplate(urlTemplate)
+                    if (cleanUrl.isNotBlank()) {
+                        onAddOrUpdate(
+                            CustomOpenSource(
+                                name = name.trim(),
+                                urlTemplate = cleanUrl,
+                                type = sourceType,
+                                apiKeyHeader = authHeader.trim()
+                            )
+                        )
+                        name = ""
+                        urlTemplate = ""
+                        authHeader = ""
+                        testResult = null
+                    }
+                },
+                dark = dark,
+                primary = true,
+                enabled = urlTemplate.isNotBlank(),
+                palette = palette,
+                modifier = Modifier.weight(1f)
+            )
+            PaperGlassButton(
+                label = if (testing) "Đang thử..." else "Kiểm tra",
+                onClick = {
+                    val candidate = CustomOpenSource(
+                        name = name.trim().ifBlank { "Test" },
+                        urlTemplate = urlTemplate,
+                        type = sourceType,
+                        apiKeyHeader = authHeader.trim()
+                    )
+                    testing = true
+                    testResult = null
+                    scope.launch {
+                        try {
+                            testResult = CustomOpenSourceProvider.testCustomSource(client, candidate)
+                        } finally {
+                            testing = false
+                        }
+                    }
+                },
+                dark = dark,
+                primary = false,
+                enabled = !testing && urlTemplate.isNotBlank(),
+                palette = palette,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        testResult?.let { res ->
+            Spacer(Modifier.height(10.dp))
+            CustomSourceTestBanner(res, palette, dark)
+        }
+    }
+}
+
+@Composable
+private fun CustomSourceTestBanner(
+    result: CustomSourceTestResult,
+    palette: PaperPalette,
+    dark: Boolean
+) {
+    val ok = result is CustomSourceTestResult.Success
+    val fg = if (ok) {
+        if (dark) Color(0xFF9BE7AE) else Color(0xFF1B5E20)
+    } else {
+        if (dark) Color(0xFFF7A6A4) else Color(0xFF8C1D18)
+    }
+    val msg = when (result) {
+        is CustomSourceTestResult.Success ->
+            if (result.sampleCount > 0) {
+                "✓ Kết nối OK (${result.latencyMs} ms) · ${result.sampleCount} sách mẫu" +
+                    (result.sampleTitle?.let { " · \"$it\"" } ?: "")
+            } else {
+                "✓ Kết nối OK (${result.latencyMs} ms), chưa thấy mục EPUB/PDF mẫu với từ khóa thử."
+            }
+        is CustomSourceTestResult.InvalidUrl -> "✕ ${result.reason}"
+        is CustomSourceTestResult.HttpError -> "✕ HTTP ${result.code} — ${result.hint}"
+        is CustomSourceTestResult.NetworkError -> "✕ Lỗi mạng: ${result.detail}"
+    }
+    Text(
+        text = msg,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = fg
+    )
 }

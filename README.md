@@ -43,8 +43,19 @@ File APK nằm tại app/build/outputs/apk/release/app-release.apk.
 - v1.7.7: bản trước đó
 - v1.8.0: Codilux Liquid Glass 120Hz, thanh điều hướng kiểu SimpMusic (My Books / Gợi ý), icon mới
 - v1.8.3.1
-- v1.8.3.2: bản Android mới nhất
+- v1.8.3.2
 - Windows 1.8.0 beta: bản Windows đầu tiên (64-bit, portable, 08/12/2026)
+- v1.9.0-beta: bản Android mới nhất (09/12/2026)
+
+### 1.9.0 beta có gì mới
+
+- **Mèo Mực** - linh vật mèo mực pixel đồng hành ở mọi tab chính và ngay trong trình đọc: đi lang thang trong trang sách, kéo/thả, ném bay, vuốt ve, trò chuyện. Lịch sử chat được lưu lại giữa các phiên.
+- **Mèo Mực như mini agent** - nghe lệnh bằng tiếng Việt để mở thư viện, cửa hàng, cài đặt, về trang chủ, tìm sách, sang trang trước/sau hoặc đóng sách.
+- **Liquid Glass tinh chỉnh** - vành sáng liền mạch, tán sắc màu nhẹ ở mép, quầng sáng góc và dải caustic; tấm chi tiết sách chuyển sang kính thật mượt sau khi animation dừng, không còn cú nhảy một frame.
+- **Lật trang mượt hơn** - texture lật ở nửa độ phân giải, chỉ chụp trang nền một lần, tách cache front/under; khi lật không hết thì lớp trang cũ mờ dần thay vì cắt đột ngột.
+- **Âm thanh lật trang** - tiếng giấy lật nhẹ cho EPUB, PDF và truyện tranh.
+- **TTS** - nạp sẵn trọng số khi mở sách và giữ nguyên trong phiên đọc, khoảng nghỉ câu/dấu phẩy tự nhiên hơn.
+- **Thư viện** - giảm rớt frame khi cuộn và khi mở tấm chi tiết sách.
 
 ## Lưu ý
 

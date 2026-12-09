@@ -1,6 +1,7 @@
 package com.example.bookreader.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -808,10 +809,23 @@ private fun LiquidDraggableTabPill(
                 val isSelectedTab = index == activeSlotIndex
                 val tint = if (isSelectedTab) palette.ink else palette.inkMuted
                 val activeIcon = if (isSelectedTab) (tab.selectedIcon ?: tab.icon) else tab.icon
+                // Icon tab được chọn nảy lên một nhịp kèm viên kính giọt nước:
+                // phóng 1.12x + nhấc nhẹ -1dp bằng lò xo đàn hồi, tab thường nghỉ ở 1.0.
+                val tabPopScale by animateFloatAsState(
+                    targetValue = if (isSelectedTab) 1.14f else 1f,
+                    animationSpec = spring(dampingRatio = 0.52f, stiffness = 520f),
+                    label = "dockTabPop"
+                )
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .graphicsLayer {
+                            scaleX = tabPopScale
+                            scaleY = tabPopScale
+                            translationY = if (isSelectedTab) -tabPopScale * 1.2f else 0f
+                            transformOrigin = TransformOrigin.Center
+                        }
                         .padding(horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center

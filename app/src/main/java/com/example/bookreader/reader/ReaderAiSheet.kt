@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.example.bookreader.BookReaderApp
 import com.example.bookreader.ai.AiQueryIntelligence
 import com.example.bookreader.ai.AiReply
+import com.example.bookreader.ai.MeoMucPromptOptimizer
 import com.kyant.backdrop.Backdrop
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
@@ -118,6 +119,9 @@ internal fun ReaderAiSheet(
     suspend fun ask(question: String) {
         val text = question.trim()
         if (text.isBlank() || sending || loadingPassage) return
+        val historySnapshot = messages
+            .filterNot { it.isError }
+            .map { it.fromUser to it.text }
         messages.add(ReaderAiMessage(fromUser = true, text = text))
         input = ""
         sending = true
@@ -125,14 +129,17 @@ internal fun ReaderAiSheet(
             if (ai == null || !configured) {
                 null
             } else {
-                ai.answer(
-                    systemPrompt = SYSTEM_PROMPT,
-                    userPrompt = buildPrompt(
-                        bookTitle = bookTitle,
-                        locationLabel = locationLabel,
-                        passage = passage,
-                        question = text
-                    )
+                val chatMessages = MeoMucPromptOptimizer.buildConversationMessages(
+                    bookTitle = bookTitle,
+                    locationLabel = locationLabel,
+                    passage = passage,
+                    history = historySnapshot,
+                    newQuestion = text
+                )
+                ai.answerChat(
+                    systemPrompt = MeoMucPromptOptimizer.MEO_MUC_SYSTEM_PROMPT,
+                    messages = chatMessages,
+                    maxTokens = MeoMucPromptOptimizer.DEFAULT_CHAT_MAX_TOKENS
                 )
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -187,7 +194,7 @@ internal fun ReaderAiSheet(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Cùng AI đọc sách",
+                    "Mèo Mực · Cùng đọc sách",
                     fontFamily = FontFamily.Serif,
                     fontSize = 21.sp,
                     color = readerInk(dark)
@@ -261,7 +268,7 @@ internal fun ReaderAiSheet(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "AI đang trả lời…",
+                                "Mèo Mực đang trả lời…",
                                 fontSize = 12.sp,
                                 color = readerMuted(dark)
                             )
@@ -378,24 +385,6 @@ private fun AiBubble(message: ReaderAiMessage, dark: Boolean) {
     }
 }
 
-private fun buildPrompt(
-    bookTitle: String,
-    locationLabel: String,
-    passage: String?,
-    question: String
-): String = buildString {
-    append("Sách: ").append(bookTitle).append('\n')
-    append("Vị trí: ").append(locationLabel).append('\n')
-    if (passage.isNullOrBlank()) {
-        append("Ghi chú: trang hiện tại không trích được chữ (PDF dạng ảnh hoặc trang manga).\n")
-    } else {
-        append("Đoạn đang đọc:\n\"\"\"\n")
-        append(passage.take(2000))
-        append("\n\"\"\"\n")
-    }
-    append("\nCâu hỏi: ").append(question)
-}
-
 private fun errorText(error: AiReply.Error): String = when {
     error.code == 429 ->
         "AI đang hết lượt gọi miễn phí hôm nay (Gemini giới hạn 20 lượt/ngày). " +
@@ -409,10 +398,3 @@ private fun errorText(error: AiReply.Error): String = when {
     else ->
         "Không kết nối được AI. Kiểm tra mạng rồi thử lại."
 }
-
-private const val SYSTEM_PROMPT =
-    "Bạn là trợ lý đọc sách trong app BookReader, tên là Mèo Mực. " +
-        "Trả lời bằng tiếng Việt, xưng \"mình\" và gọi người đọc là \"bạn\". " +
-        "Ưu tiên dựa vào đoạn văn được cung cấp; nếu đoạn văn không đủ thông tin, " +
-        "nói rõ rồi bổ sung kiến thức nền. Trả lời gọn (dưới 180 từ), có thể dùng " +
-        "gạch đầu dòng. Không bịa trích dẫn hay số trang."

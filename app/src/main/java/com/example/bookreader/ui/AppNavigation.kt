@@ -8,10 +8,13 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -23,6 +26,8 @@ import androidx.navigation.navArgument
 import com.example.bookreader.AppContainer
 import com.example.bookreader.data.OnlineBookItem
 import com.example.bookreader.reader.ReaderActivity
+import com.example.bookreader.ui.components.MeoMucActions
+import com.example.bookreader.ui.components.MeoMucCompanion
 import com.example.bookreader.ui.discover.DiscoverRoute
 import com.example.bookreader.ui.settings.SettingsRoute
 
@@ -33,18 +38,83 @@ fun AppNavigation(container: AppContainer) {
     // Chia sẻ duy nhất một LibraryViewModel giữa Thư viện và Cài đặt.
     val libraryViewModel: LibraryViewModel = viewModel { LibraryViewModel(container) }
 
+    val meoActions = remember(navController) {
+        MeoMucActions(
+            openHome = {
+                navController.navigate("home") {
+                    popUpTo("home") { inclusive = false }
+                    launchSingleTop = true
+                }
+            },
+            openLibrary = {
+                navController.navigate("home") {
+                    popUpTo("home") { inclusive = false }
+                    launchSingleTop = true
+                }
+            },
+            openStore = {
+                navController.navigate("home") {
+                    popUpTo("home") { inclusive = false }
+                    launchSingleTop = true
+                }
+            },
+            openSettings = {
+                navController.navigate("settings") { launchSingleTop = true }
+            },
+            openDiscover = { query ->
+                navController.navigate("discover?q=${Uri.encode(query)}") {
+                    launchSingleTop = true
+                }
+            }
+        )
+    }
+
+    MeoMucCompanion(
+        container = container,
+        actions = meoActions,
+        modifier = Modifier.fillMaxSize()
+    ) {
     NavHost(
         navController = navController,
         startDestination = "home",
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        // Fade thuần, không trượt: nội dung hai màn này khá nặng lúc dựng lần
-        // đầu, trượt sẽ lộ khựng từng khung; alpha thì mắt gần như không thấy.
-        enterTransition = { fadeIn(tween(260, easing = FastOutSlowInEasing)) },
-        exitTransition = { fadeOut(tween(200, easing = FastOutLinearInEasing)) },
-        popEnterTransition = { fadeIn(tween(220, easing = FastOutSlowInEasing)) },
-        popExitTransition = { fadeOut(tween(180, easing = FastOutLinearInEasing)) }
+        // Chuyển màn có hướng theo thứ tự tab (Trang chủ -> Tìm kiếm -> Cài đặt):
+        // màn mới trượt nhẹ (1/6 bề ngang) + mờ dần vào, màn cũ trượt ngược ít
+        // hơn — đủ "đẩy" thị giác nhưng không lộ khựng khi dựng nội dung nặng lần đầu.
+        enterTransition = {
+            val forward = routeOrder(targetState.destination.route) >=
+                routeOrder(initialState.destination.route)
+            slideInHorizontally(
+                animationSpec = tween(360, easing = FastOutSlowInEasing),
+                initialOffsetX = { if (forward) it / 6 else -it / 6 }
+            ) + fadeIn(animationSpec = tween(320, easing = FastOutSlowInEasing))
+        },
+        exitTransition = {
+            val forward = routeOrder(targetState.destination.route) >=
+                routeOrder(initialState.destination.route)
+            slideOutHorizontally(
+                animationSpec = tween(280, easing = FastOutSlowInEasing),
+                targetOffsetX = { if (forward) -it / 8 else it / 8 }
+            ) + fadeOut(animationSpec = tween(240, easing = FastOutLinearInEasing))
+        },
+        popEnterTransition = {
+            val forward = routeOrder(targetState.destination.route) >=
+                routeOrder(initialState.destination.route)
+            slideInHorizontally(
+                animationSpec = tween(340, easing = FastOutSlowInEasing),
+                initialOffsetX = { if (forward) it / 6 else -it / 9 }
+            ) + fadeIn(animationSpec = tween(300, easing = FastOutSlowInEasing))
+        },
+        popExitTransition = {
+            val forward = routeOrder(targetState.destination.route) >=
+                routeOrder(initialState.destination.route)
+            slideOutHorizontally(
+                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                targetOffsetX = { if (forward) -it / 8 else it / 6 }
+            ) + fadeOut(animationSpec = tween(220, easing = FastOutLinearInEasing))
+        }
     ) {
         composable("home") {
             LibraryRoute(
@@ -85,6 +155,14 @@ fun AppNavigation(container: AppContainer) {
             )
         }
     }
+    }
+}
+
+/** Thứ tự logic của các tab chính để chuyển cảnh trượt đúng hướng tiến/lùi. */
+private fun routeOrder(route: String?): Int = when (route?.substringBefore('?')) {
+    "discover" -> 1
+    "settings" -> 2
+    else -> 0
 }
 
 private fun openOnlineBook(context: Context, item: OnlineBookItem) {
