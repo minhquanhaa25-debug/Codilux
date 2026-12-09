@@ -14,13 +14,32 @@ android {
 
     defaultConfig {
         applicationId = "com.example.bookreader"
-        minSdk = 34
+        minSdk = 24
         targetSdk = 35
-        versionCode = 190
-        versionName = "1.9.0-beta"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "GOOGLE_BOOKS_API_KEY", "\"\"")
+    }
+
+    // Hai ấn bản từ cùng mã nguồn:
+    // - full: bản chính, Liquid Glass thật trên máy hỗ trợ (AGSL), đánh số 1.x.
+    // - lite: dành cho thiết bị yếu (như J7 Prime), đánh số riêng 1.3, luôn bật
+    //   chế độ hiệu ứng nhẹ và đóng gói thêm ABI 32-bit.
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") {
+            dimension = "edition"
+            versionCode = 190
+            versionName = "1.9.0-beta"
+            ndk { abiFilters += "arm64-v8a" }
+            buildConfigField("boolean", "LITE_EDITION", "false")
+        }
+        create("lite") {
+            dimension = "edition"
+            versionCode = 1030
+            versionName = "1.3"
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            buildConfigField("boolean", "LITE_EDITION", "true")
+        }
     }
 
     signingConfigs {

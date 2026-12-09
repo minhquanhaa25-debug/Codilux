@@ -28,6 +28,10 @@ https://github.com/minhquanhaa25-debug/Codilux/releases
 
 Download `Codilux-Windows-1.8.0-beta.zip` from the [windows-v1.8.0-beta](https://github.com/minhquanhaa25-debug/Codilux/releases/tag/windows-v1.8.0-beta) release, extract it and run `Codilux.exe`. It is a portable build (no installer, runtime included) and is unsigned, so SmartScreen may warn you on first launch.
 
+### Codilux Lite (low-end devices)
+
+`Codilux-Lite-1.3.apk` is for old or low-end devices (Android 7+, including 32-bit ones such as the Galaxy J7 Prime): every feature and screen is kept, but heavy blur/shader glass is replaced by lightweight gradient surfaces, animations are toned down and loading is kept lean. The Lite edition has its own version line, currently 1.3.
+
 ## Build
 
 ./gradlew :app:assembleRelease
@@ -46,6 +50,7 @@ The APK is located at app/build/outputs/apk/release/app-release.apk.
 - v1.8.3.2
 - Windows 1.8.0 beta: the first Windows release (64-bit, portable, 08/12/2026)
 - v1.9.0-beta: the latest Android release (09/12/2026)
+- Codilux Lite 1.3: the official low-end edition (09/12/2026)
 
 ### What's new in 1.9.0 beta
 

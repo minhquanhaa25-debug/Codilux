@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -46,11 +47,14 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val PAGE_CURL_COMMIT_FRACTION = 0.22f
@@ -331,6 +335,52 @@ private fun configureFittedBitmapShader(
 }
 
 /**
+ * Bản lật trang nhẹ cho máy không có AGSL (API < 33): trượt-mờ chéo giữa
+ * trang hiện tại và trang kế. Không shader, không cấp phát bitmap mới, chỉ
+ * hai lệnh drawImage nên chạy được trên GPU yếu như Mali-T830.
+ */
+@Composable
+private fun LitePageTurnOverlay(
+    currentBitmap: ImageBitmap?,
+    underBitmap: ImageBitmap?,
+    progress: () -> Float,
+    startPos: () -> Offset,
+    dragPos: () -> Offset,
+    backgroundColor: Color,
+    modifier: Modifier,
+    colorFilter: ColorFilter?
+) {
+    Canvas(modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
+        drawRect(backgroundColor)
+        val p = progress().coerceIn(0f, 1f)
+        if (p <= 0f) return@Canvas
+        // Hướng trượt lấy từ chuyển động ngón tay thật, không phụ thuộc quy ước
+        // "direction" khác nhau giữa trình đọc EPUB và container PDF/truyện.
+        val dx = dragPos().x - startPos().x
+        val sign = if (dx <= 0f) -1f else 1f
+        val travel = w * 0.22f * sign
+        val dst = IntSize(w.roundToInt(), h.roundToInt())
+        // Trang kế nằm yên bên dưới, vẽ đúng một lần (không alpha, không dịch):
+        // rẻ hơn nữa so với crossfade và không bị bóng mờ hai lớp.
+        underBitmap?.let {
+            drawImage(image = it, dstSize = dst, colorFilter = colorFilter)
+        }
+        currentBitmap?.let {
+            drawImage(
+                image = it,
+                dstOffset = IntOffset((p * travel).roundToInt(), 0),
+                dstSize = dst,
+                alpha = 1f - 0.35f * p,
+                colorFilter = colorFilter
+            )
+        }
+    }
+}
+
+/**
  * Stateless AGSL `RuntimeShader` 3D conical/cylindrical page curl overlay.
  *
  * Uses `Canvas` + `android.graphics.Paint` + `RuntimeShader.setInputShader(...)`
@@ -354,6 +404,20 @@ fun PageCurl3DShaderOverlay(
     colorFilter: ColorFilter? = null,
     zoom: Float = 1f
 ) {
+    if (Build.VERSION.SDK_INT < 33) {
+        // Máy không có AGSL: dùng bản lật nhẹ (trượt mờ) thay vì RuntimeShader.
+        LitePageTurnOverlay(
+            currentBitmap = currentBitmap,
+            underBitmap = underBitmap,
+            progress = progress,
+            startPos = startPos,
+            dragPos = dragPos,
+            backgroundColor = backgroundColor,
+            modifier = modifier,
+            colorFilter = colorFilter
+        )
+        return
+    }
     val state = remember { PageCurlShaderState() }
     androidx.compose.runtime.DisposableEffect(state) {
         onDispose { state.release() }

@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -91,6 +92,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.example.bookreader.ui.LiquidGlassOffsetSpring
 import com.example.bookreader.ui.LiquidGlassSpringState
+import com.example.bookreader.ui.DeviceProfile
 import com.example.bookreader.ui.pressScale
 import com.example.bookreader.ui.rememberLiquidGlassSpring
 import com.example.bookreader.ui.theme.PaperPalette
@@ -338,9 +340,12 @@ fun Modifier.paperGlassSurface(
     val palette = paperPalette(dark)
     val tint = palette.surface.copy(alpha = tintAlpha)
     val borderBrush = remember(dark) { glassBorderBrush(dark = dark, pulse = 0f) }
+    // Máy cũ/ít RAM: bỏ backdrop + blur, dùng mặt phẳng gradient (vẫn giữ
+    // sheen và viền) để không kéo GPU yếu xuống dưới 30fps.
+    val lite = DeviceProfile.lite(LocalContext.current)
 
     return when {
-        backdrop != null -> this
+        backdrop != null && !lite -> this
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { shape },
@@ -373,7 +378,7 @@ fun Modifier.paperGlassSurface(
             )
             .border(0.5.dp, borderBrush, shape)
 
-        hazeState != null -> this
+        hazeState != null && !lite -> this
             .graphicsLayer {
                 val sx = activeSpring?.scaleX ?: 1f
                 val sy = activeSpring?.scaleY ?: 1f

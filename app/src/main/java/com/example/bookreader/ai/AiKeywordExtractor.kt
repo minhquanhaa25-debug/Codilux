@@ -1,6 +1,7 @@
 package com.example.bookreader.ai
 
 import android.content.Context
+import android.os.Build
 import android.os.PowerManager
 import android.util.Log
 import com.google.ai.edge.litertlm.Backend
@@ -157,6 +158,11 @@ object AiKeywordExtractor {
     }
 
     private fun warmUpLocked(context: Context): Result<Unit> {
+        // Native lib LiteRT-LM chỉ có cho arm64-v8a: máy 32-bit thuần sẽ
+        // UnsatisfiedLinkError, thử cũng vô ích.
+        if (Build.SUPPORTED_64_BIT_ABIS.isEmpty()) {
+            return Result.failure(Exception("Thiết bị không hỗ trợ AI cục bộ (32-bit)"))
+        }
         if (engine != null) return Result.success(Unit)
         val path = modelFile(context)
         if (!path.exists() || path.length() != MODEL_SIZE_BYTES) {

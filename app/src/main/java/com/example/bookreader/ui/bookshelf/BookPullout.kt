@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.bookreader.data.CollectionEntity
 import com.example.bookreader.ui.BookCover
+import com.example.bookreader.ui.DeviceProfile
 import com.example.bookreader.ui.LiquidGlassSheetSpring
 import com.example.bookreader.ui.components.drawLiquidGlassSheen
 import com.example.bookreader.ui.components.liquidGlassHighlight
@@ -112,6 +114,8 @@ fun BookPullout(
     val haptics = LocalHapticFeedback.current
     val dark = isSystemInDarkTheme()
     val palette = remember(dark) { paperPalette(dark) }
+    // Máy cũ/ít RAM: bỏ lớp kính blur, giữ sheen + viền để giao diện không đổi.
+    val lite = DeviceProfile.lite(LocalContext.current)
 
     val anim = remember { Animatable(0f) }
     // Lớp phủ đục ban đầu: trong lúc tấm đang chạy vào, mặt kính thật bị che
@@ -211,7 +215,7 @@ fun BookPullout(
             alpha = e
         }
         val surfaceModifier = when {
-            glassSettled && backdrop != null -> Modifier
+            glassSettled && backdrop != null && !lite -> Modifier
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { sheetShape },
@@ -246,7 +250,7 @@ fun BookPullout(
                 }
                 .border(0.5.dp, glassBorder, sheetShape)
 
-            glassSettled && hazeState != null -> Modifier
+            glassSettled && hazeState != null && !lite -> Modifier
                 .clip(sheetShape)
                 .hazeBlur(
                     input = HazeInput.Sources(hazeState),
@@ -271,7 +275,14 @@ fun BookPullout(
 
             else -> Modifier
                 .clip(sheetShape)
-                .background(palette.surface.copy(alpha = if (dark) 0.93f else 0.96f))
+                .drawWithContent {
+                    drawLiquidGlassSheen(
+                        tint = palette.surface.copy(alpha = if (dark) 0.90f else 0.94f),
+                        dark = dark,
+                        strength = 0.9f
+                    )
+                    drawContent()
+                }
                 .border(0.5.dp, glassBorder, sheetShape)
         }
 

@@ -117,13 +117,14 @@ half4 main(float2 fragCoord) {
 /**
  * Reusable AGSL rim/bevel shader wrapper for Compose surfaces and `Popup` cards.
  * Keeps a per-instance [RuntimeShader] + [Paint] without allocating per frame.
+ *
+ * `RuntimeShader` chỉ tồn tại từ API 33, nên phần shader được tách hẳn sang
+ * [RimShaderImpl] và chỉ khởi tạo khi máy hỗ trợ - máy cũ không bao giờ nạp
+ * lớp chứa kiểu API mới.
  */
 class LiquidGlassRimPainter internal constructor() {
-    private val shader = RuntimeShader(LIQUID_GLASS_RIM_AGSL)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        isDither = true
-        this.shader = this@LiquidGlassRimPainter.shader
-    }
+    private val impl: RimShaderImpl? =
+        if (Build.VERSION.SDK_INT >= 33) RimShaderImpl() else null
 
     fun draw(
         scope: DrawScope,
@@ -133,6 +134,34 @@ class LiquidGlassRimPainter internal constructor() {
         pulse: Float = 0f,
         chromatic: Float = 0.72f,
         contrastRim: Float = 1f
+    ) {
+        impl?.draw(
+            scope = scope,
+            cornerRadiusPx = cornerRadiusPx,
+            rimWidthPx = rimWidthPx,
+            dark = dark,
+            pulse = pulse,
+            chromatic = chromatic,
+            contrastRim = contrastRim
+        )
+    }
+}
+
+private class RimShaderImpl {
+    private val shader = RuntimeShader(LIQUID_GLASS_RIM_AGSL)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        isDither = true
+        this.shader = this@RimShaderImpl.shader
+    }
+
+    fun draw(
+        scope: DrawScope,
+        cornerRadiusPx: Float,
+        rimWidthPx: Float,
+        dark: Boolean,
+        pulse: Float,
+        chromatic: Float,
+        contrastRim: Float
     ) {
         val w = scope.size.width
         val h = scope.size.height

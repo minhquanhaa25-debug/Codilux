@@ -28,6 +28,10 @@ https://github.com/minhquanhaa25-debug/Codilux/releases
 
 Tải `Codilux-Windows-1.8.0-beta.zip` ở bản phát hành [windows-v1.8.0-beta](https://github.com/minhquanhaa25-debug/Codilux/releases/tag/windows-v1.8.0-beta), giải nén và chạy `Codilux.exe`. Bản portable (không cần cài đặt, runtime gói sẵn) và chưa ký số nên SmartScreen có thể cảnh báo khi mở lần đầu.
 
+### Codilux Lite (thiết bị yếu)
+
+`Codilux-Lite-1.3.apk` dành cho máy cũ/yếu (Android 7+, hỗ trợ cả 32-bit như Galaxy J7 Prime): giữ nguyên toàn bộ tính năng và giao diện, tự động thay lớp kính blur/shader nặng bằng mặt phẳng gradient nhẹ, giảm animation và bật chế độ nạp tiết kiệm. Bản Lite đánh số riêng, hiện là 1.3.
+
 ## Build
 
 ./gradlew :app:assembleRelease
@@ -46,6 +50,7 @@ File APK nằm tại app/build/outputs/apk/release/app-release.apk.
 - v1.8.3.2
 - Windows 1.8.0 beta: bản Windows đầu tiên (64-bit, portable, 08/12/2026)
 - v1.9.0-beta: bản Android mới nhất (09/12/2026)
+- Codilux Lite 1.3: ấn bản chính thức cho thiết bị yếu (09/12/2026)
 
 ### 1.9.0 beta có gì mới
 

@@ -18,6 +18,7 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -53,6 +54,7 @@ import com.example.bookreader.BookReaderApp
 import com.example.bookreader.R
 import com.example.bookreader.data.AnnotationEntity
 import com.example.bookreader.data.ReadingProgressStore
+import com.example.bookreader.ui.DeviceProfile
 import com.example.bookreader.ui.components.MeoMucActions
 import com.example.bookreader.ui.components.MeoMucCompanion
 import com.example.bookreader.ui.theme.BookReaderTheme
@@ -136,6 +138,11 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
     private var curlUnderBitmap by mutableStateOf<ImageBitmap?>(null)
     private var curlToken = 0
     private var curlAnimJob: Job? = null
+
+    /** Lật trang kiểu Lite: trượt chính trang thật, không chụp bitmap. */
+    private var liteTurnActive = false
+    private var liteTurnDirection = 0
+    private var liteTurnJob: Job? = null
 
     /** Mốc thời gian bắt đầu phiên đọc hiện tại để ghi nhận mục tiêu đọc hàng ngày. */
     private var sessionStartMs: Long = 0L
@@ -539,6 +546,12 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
         layout.canCurl = { _ ->
             !verticalScrollEnabled && activeSelection.value == null && !curlAnimating
         }
+        // Máy yếu/thiếu AGSL: lật trang bằng cách trượt chính WebView - không
+        // chụp bitmap, không vẽ overlay mỗi frame, không phải lùi trang khi huỷ.
+        if (DeviceProfile.lite(requireContext())) {
+            wireLitePageTurn(layout, navigator)
+            return
+        }
         layout.onCurlStart = { direction, startX, startY ->
             if (verticalScrollEnabled || activeSelection.value != null || curlAnimating) {
                 false
@@ -772,6 +785,122 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Lật trang cực nhẹ cho máy yếu: trượt chính view nội dung Readium theo
+     * ngón tay - chỉ là phép biến đổi layer của GPU, không chụp bitmap,
+     * không vẽ lại Compose mỗi frame. Thả tay:
+     * - đủ đà/quãng đường: trượt trang cũ ra hẳn, đổi trang, trượt trang mới vào;
+     * - chưa đủ: trượt về chỗ cũ. Vì chưa đổi trang nên huỷ là miễn phí
+     *   (bản đầy đủ phải điều hướng lùi và chờ WebView vẽ lại).
+     */
+    private fun wireLitePageTurn(layout: AppleBooksCardSlideLayout, navigator: EpubNavigatorFragment) {
+        val container = navigatorContainerView ?: return
+        val scope = viewLifecycleOwner.lifecycleScope
+        fun widthPx() = container.width.toFloat().coerceAtLeast(1f)
+
+        suspend fun slide(target: Float, durationMs: Int) {
+            val start = container.translationX
+            if (abs(start - target) < 1f) {
+                container.translationX = target
+                return
+            }
+            Animatable(0f).animateTo(
+                1f,
+                tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
+            ) {
+                container.translationX = start + (target - start) * value
+            }
+        }
+
+        // Trượt ra -> đổi trang -> trượt vào, trong một coroutine duy nhất
+        // để không phải huỷ chính mình giữa hai chặng.
+        fun turnOut(direction: Int, durationMs: Int) {
+            liteTurnDirection = direction
+            liteTurnJob?.cancel()
+            liteTurnJob = scope.launch(AndroidUiDispatcher.Main) {
+                curlAnimating = true
+                try {
+                    val w = widthPx()
+                    val sign = if (direction < 0) -1f else 1f
+                    slide(sign * w, durationMs)
+                    if (direction < 0) {
+                        navigator.goForward(animated = false)
+                    } else {
+                        navigator.goBackward(animated = false)
+                    }
+                    pageTurnSound?.play(volume = 0.42f, rate = 1.06f)
+                    // Trang mới vào từ phía đối diện, che đúng lúc WebView vẽ lại.
+                    container.translationX = -sign * w * 0.45f
+                    slide(0f, 165)
+                } finally {
+                    container.translationX = 0f
+                    curlAnimating = false
+                }
+            }
+        }
+
+        layout.onCurlStart = { direction, startX, startY ->
+            if (verticalScrollEnabled || activeSelection.value != null || curlAnimating) {
+                false
+            } else {
+                tts?.cancelWarmUp()
+                liteTurnJob?.cancel()
+                curlStartPos = Offset(startX, startY)
+                liteTurnDirection = direction
+                liteTurnActive = true
+                container.translationX = 0f
+                pageTurnSound?.play(volume = 0.50f, rate = 0.97f)
+                true
+            }
+        }
+        layout.onCurlMove = { dragX, _ ->
+            if (liteTurnActive && !curlAnimating) {
+                val w = widthPx()
+                val dx = dragX - curlStartPos.x
+                container.translationX =
+                    if (liteTurnDirection < 0) dx.coerceIn(-w, 0f) else dx.coerceIn(0f, w)
+            }
+        }
+        layout.onCurlEnd = { velocityX ->
+            if (liteTurnActive) {
+                liteTurnActive = false
+                val w = widthPx()
+                val travel = (abs(container.translationX) / w).coerceIn(0f, 1f)
+                val directionalVelocity = if (liteTurnDirection < 0) -velocityX else velocityX
+                val commit = when {
+                    directionalVelocity > 760f -> true
+                    directionalVelocity < -760f -> false
+                    else -> travel > 0.22f
+                }
+                if (commit) {
+                    turnOut(liteTurnDirection, 130)
+                } else {
+                    liteTurnJob?.cancel()
+                    liteTurnJob = scope.launch(AndroidUiDispatcher.Main) {
+                        slide(0f, 150)
+                        container.translationX = 0f
+                    }
+                }
+            }
+        }
+        layout.onCurlCancel = {
+            if (liteTurnActive) {
+                liteTurnActive = false
+                liteTurnJob?.cancel()
+                liteTurnJob = scope.launch(AndroidUiDispatcher.Main) {
+                    slide(0f, 140)
+                    container.translationX = 0f
+                }
+            }
+        }
+        layout.onEdgeTapTurn = { direction ->
+            if (!verticalScrollEnabled && activeSelection.value == null && !curlAnimating) {
+                pageTurnSound?.play(volume = 0.46f, rate = 1.03f)
+                turnOut(direction, 150)
             }
         }
     }
@@ -1260,8 +1389,10 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
         }
         tts = controller
         // Nạp sẵn trọng số TTS ngay khi mở sách, giữ nguyên trong suốt phiên
-        // đọc để không phải nạp lại khi bấm đọc.
-        controller.warmUp()
+        // đọc để không phải nạp lại khi bấm đọc. Trên máy Lite (RAM ít /
+        // GPU yếu) thì bỏ qua: hàng trăm MB model nạp đúng lúc mở sách sẽ
+        // làm chậm và dễ OOM - chỉ nạp khi người dùng thực sự bấm đọc.
+        if (!DeviceProfile.lite(requireContext())) controller.warmUp()
         ttsCollector = viewLifecycleOwner.lifecycleScope.launch {
             controller.state.collect { ttsState.value = it }
         }
