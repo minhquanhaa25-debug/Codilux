@@ -13,6 +13,9 @@ class BookReaderApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // MCP server nhúng chạy nền cho trợ lý Mèo Mực; không chặn main thread
+        // và không bao giờ crash app nếu cổng bận.
+        container.mcpServer.start()
         createNotificationChannels()
     }
 

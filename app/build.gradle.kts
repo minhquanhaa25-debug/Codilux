@@ -28,8 +28,8 @@ android {
     productFlavors {
         create("full") {
             dimension = "edition"
-            versionCode = 190
-            versionName = "1.9.0-beta"
+            versionCode = 191
+            versionName = "1.9.0"
             ndk { abiFilters += "arm64-v8a" }
             buildConfigField("boolean", "LITE_EDITION", "false")
         }
@@ -140,6 +140,12 @@ dependencies {
     implementation(libs.haze)
     implementation(libs.haze.blur)
     implementation(libs.haze.glass)
+
+    // MCP server nhúng (JSON-RPC 2.0 qua HTTP nội bộ) cho trợ lý Mèo Mực.
+    implementation(libs.ktor.server.core)
+    implementation(libs.ktor.server.cio)
+    implementation(libs.ktor.server.content.negotiation)
+    implementation(libs.ktor.serialization.kotlinx.json)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    MCP server nhúng của Mèo Mực chỉ lắng nghe trên loopback (127.0.0.1:8765-8768).
+    Android 9+ chặn HTTP cleartext mặc định, nên khai báo tường minh cho phép
+    localhost. base-config giữ nguyên hành vi cũ của app (nguồn sách tự thêm
+    có thể dùng http).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

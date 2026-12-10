@@ -18,6 +18,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -71,6 +72,9 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -78,6 +82,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -209,6 +214,9 @@ private fun parseAgentCommand(input: String): AgentCommand? {
     }
 }
 
+/** Yêu cầu triệu hồi Mèo Mực từ nơi khác (double-tap giữa trang, bôi đen đoạn cần hỏi...). */
+data class MeoMucSummon(val id: Int, val draft: String? = null)
+
 /**
  * Đặt Mèo Mực sống trên toàn app (mọi tab của [content]): con mèo nhỏ tự đi
  * rong ngẫu nhiên trong khung hình, thỉnh thoảng chạy nước rút, nghỉ lấy hơi,
@@ -220,9 +228,13 @@ private fun parseAgentCommand(input: String): AgentCommand? {
  *
  * Lịch sử chat được giữ trong [MeoMucChatStore] nên đóng cửa sổ hay tắt app mở
  * lại vẫn còn. Chat dùng API AI đã cấu hình trong Cài đặt qua
- * [com.example.bookreader.ai.AiQueryIntelligence.answerChat]; chưa có API
- * (hoặc API lỗi) thì tự chuyển sang trả lời kiểu NPC của [MeoMucNpc].
+ * [com.example.bookreader.mcp.GroqMcpBridge]; chưa có API (hoặc API lỗi) thì
+ * tự chuyển sang trả lời kiểu NPC của [MeoMucNpc].
  *
+ * @param penEnabled bật chuồng pixel ở góc phải (trình đọc): ném mèo vào đó để
+ *   cất đi, khi cần hỏi mới gọi ra.
+ * @param summon yêu cầu triệu hồi từ nơi khác: mở panel và điền sẵn [MeoMucSummon.draft].
+ * @param contextProvider ngữ cảnh sách đang đọc, ghép vào system prompt mỗi lượt.
  * @param dockReserve khoảng trống dưới đáy dành cho dock tab (màn chính) hoặc
  *   thanh điều khiển trình đọc.
  * @param panelBottomPadding khoảng cách từ đáy màn tới cửa sổ chat.
@@ -234,6 +246,9 @@ fun MeoMucCompanion(
     actions: MeoMucActions = MeoMucActions(),
     dockReserve: Dp = 118.dp,
     panelBottomPadding: Dp = 92.dp,
+    penEnabled: Boolean = false,
+    summon: MeoMucSummon? = null,
+    contextProvider: (suspend () -> String?)? = null,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -242,6 +257,17 @@ fun MeoMucCompanion(
         mutableStateListOf<MeoMucTurn>().apply { addAll(chatStore.load()) }
     }
     var chatOpen by remember { mutableStateOf(false) }
+    // Mèo đang nằm trong chuồng pixel hay đang đi rong.
+    var inPen by remember { mutableStateOf(false) }
+
+    // Triệu hồi từ trình đọc (double-tap / bôi đen): gọi mèo ra khỏi chuồng và
+    // mở panel chat ngay tại chỗ.
+    LaunchedEffect(summon?.id) {
+        if (summon != null) {
+            inPen = false
+            chatOpen = true
+        }
+    }
 
     // Lưu lại mỗi khi có lượt mới (hoặc khi xoá lịch sử).
     LaunchedEffect(turns.size) {
@@ -276,6 +302,15 @@ fun MeoMucCompanion(
             var bubbleText by remember { mutableStateOf<String?>(null) }
             val spin = remember { Animatable(0f) }
 
+            // Chuồng pixel ở góc phải: mèo nằm gọn trong đó khi không cần hỏi.
+            val penPx = with(density) { 64.dp.toPx() }
+            val penLeft = (constraints.maxWidth - marginPx - penPx).coerceAtLeast(0f)
+            val penTop = topReserve + marginPx
+            val penCenterX = penLeft + penPx / 2f
+            val penCenterY = penTop + penPx / 2f
+            val penSnapX = (penCenterX - mascotPx / 2f).coerceIn(0f, maxX)
+            val penSnapY = (penCenterY - topReserve - mascotPx / 2f).coerceIn(0f, maxY)
+
             // Dáng đi: nhún/nghiêng nhẹ theo nhịp chân.
             val gait = rememberInfiniteTransition(label = "meoGait")
             val gaitPhase by gait.animateFloat(
@@ -289,12 +324,12 @@ fun MeoMucCompanion(
 
             // Đi rong: chọn ngẫu nhiên giữa đi dạo chậm, chạy nước rút và nghỉ
             // lấy hơi. Tạm dừng khi người dùng đang kéo hoặc đang chat.
-            LaunchedEffect(dragging, maxX, maxY) {
-                if (dragging) return@LaunchedEffect
+            LaunchedEffect(dragging, inPen, maxX, maxY) {
+                if (dragging || inPen) return@LaunchedEffect
                 try {
                     while (true) {
                         delay(Random.nextLong(900L, 2600L))
-                        if (chatOpen || dragging) continue
+                        if (chatOpen || dragging || inPen) continue
                         when (Random.nextInt(100)) {
                             in 0..15 -> {
                                 // Chạy nước rút vài vòng.
@@ -426,6 +461,8 @@ fun MeoMucCompanion(
                         detectDragGestures(
                             onDragStart = {
                                 dragging = true
+                                // Kéo mèo ra khỏi chuồng là nó được tự do lại.
+                                inPen = false
                                 dragDistance = 0f
                                 velocityX = 0f
                                 velocityY = 0f
@@ -442,7 +479,30 @@ fun MeoMucCompanion(
                                     dragDistance > 260f -> "Thả mình xuống đã… chóng mặt quá!"
                                     else -> null
                                 }
-                                if (speed > 900f) {
+                                // Thả gần chuồng thì mèo chui vào nằm, không nảy tiếp.
+                                val centerX = posX.value + mascotPx / 2f
+                                val centerY = posY.value + topReserve + mascotPx / 2f
+                                val droppedInPen = penEnabled &&
+                                    abs(centerX - penCenterX) < penPx &&
+                                    abs(centerY - penCenterY) < penPx
+                                if (droppedInPen) {
+                                    inPen = true
+                                    bubbleText = "Chuồng mới của mình!"
+                                    scope.launch {
+                                        launch {
+                                            posX.animateTo(
+                                                penSnapX,
+                                                spring(dampingRatio = 0.8f, stiffness = 260f)
+                                            )
+                                        }
+                                        launch {
+                                            posY.animateTo(
+                                                penSnapY,
+                                                spring(dampingRatio = 0.8f, stiffness = 260f)
+                                            )
+                                        }
+                                    }
+                                } else if (speed > 900f) {
                                     // Ném: mèo trượt theo quán tính, lò xo kéo về
                                     // biên nên nó nảy nhẹ ở mép như bị ném ra ngoài.
                                     excited = true
@@ -503,6 +563,16 @@ fun MeoMucCompanion(
                     }
             }
 
+            if (penEnabled) {
+                PixelCatPen(
+                    modifier = Modifier
+                        .offset { IntOffset(penLeft.roundToInt(), penTop.roundToInt()) }
+                        .size(64.dp),
+                    dark = dark,
+                    occupied = inPen
+                )
+            }
+
             Box(
                 Modifier
                     .offset {
@@ -557,9 +627,53 @@ fun MeoMucCompanion(
                     actions = actions,
                     panelHeight = panelHeight,
                     bottomPadding = panelBottomPadding,
+                    summon = summon,
+                    contextProvider = contextProvider,
                     onClose = { chatOpen = false }
                 )
             }
+        }
+    }
+}
+
+/** Chuồng pixel ở góc phải trình đọc: ném Mèo Mực vào đây để cất đi. */
+@Composable
+private fun PixelCatPen(modifier: Modifier, dark: Boolean, occupied: Boolean) {
+    val ink = if (dark) Color(0xFFEDE9F7) else Color(0xFF2B2440)
+    val bed = if (dark) Color(0xFF8B7BF0) else Color(0xFFB9AEEA)
+    Canvas(modifier) {
+        val cell = size.width / 8f
+        // Khung trên/dưới và hai cột bên.
+        drawRect(ink, topLeft = Offset.Zero, size = Size(size.width, cell))
+        drawRect(ink, topLeft = Offset(0f, size.height - cell), size = Size(size.width, cell))
+        drawRect(ink, topLeft = Offset(0f, 0f), size = Size(cell, size.height))
+        drawRect(ink, topLeft = Offset(size.width - cell, 0f), size = Size(cell, size.height))
+        // Song sắt dọc mảnh.
+        for (i in 2..6 step 2) {
+            drawRect(
+                ink.copy(alpha = 0.55f),
+                topLeft = Offset(cell * i, cell),
+                size = Size(cell * 0.4f, size.height - 2 * cell)
+            )
+        }
+        // Ổ rơm dưới đáy.
+        drawRect(
+            bed,
+            topLeft = Offset(cell, size.height - cell * 1.8f),
+            size = Size(size.width - 2 * cell, cell * 0.7f)
+        )
+        if (occupied) {
+            // Vài pixel "zzz" khi mèo đã vào chuồng.
+            drawRect(
+                Color(0xFFFFD54F),
+                topLeft = Offset(cell * 5.1f, cell * 1.1f),
+                size = Size(cell * 0.5f, cell * 0.5f)
+            )
+            drawRect(
+                Color(0xFFFFD54F),
+                topLeft = Offset(cell * 4.6f, cell * 1.8f),
+                size = Size(cell * 0.4f, cell * 0.4f)
+            )
         }
     }
 }
@@ -611,6 +725,8 @@ private fun MeoMucChatPanel(
     actions: MeoMucActions,
     panelHeight: Dp,
     bottomPadding: Dp,
+    summon: MeoMucSummon?,
+    contextProvider: (suspend () -> String?)?,
     onClose: () -> Unit
 ) {
     val dark = isSystemInDarkTheme()
@@ -621,7 +737,15 @@ private fun MeoMucChatPanel(
     val listState = rememberLazyListState()
     var input by remember { mutableStateOf("") }
     var typing by remember { mutableStateOf(false) }
+    // Tool MCP đang chạy (do GroqMcpBridge báo lên) để hiện "đang làm gì".
+    var activeTool by remember { mutableStateOf<String?>(null) }
     var aiReady by remember { mutableStateOf(container.aiSettings.read().enabled) }
+
+    // Câu hỏi điền sẵn khi được triệu hồi từ bôi đen / double-tap.
+    LaunchedEffect(summon?.id) {
+        val draft = summon?.draft
+        if (!draft.isNullOrBlank()) input = draft
+    }
 
     fun close() {
         focusManager.clearFocus()
@@ -662,17 +786,31 @@ private fun MeoMucChatPanel(
                             content = it.text
                         )
                     }
+                // Ngữ cảnh sách đang đọc (tên sách, mục lục, chương, đoạn hiển thị)
+                // được ghép vào system prompt để Mèo Mực trả lời đúng ngữ cảnh.
+                val contextText = runCatching { contextProvider?.invoke() }.getOrNull()
+                val systemPrompt = buildString {
+                    append(MeoMucPromptOptimizer.MEO_MUC_COMPANION_PROMPT)
+                    if (!contextText.isNullOrBlank()) {
+                        append("\n\n[Ngữ cảnh sách đang đọc]\n")
+                        append(contextText.take(4_000))
+                    }
+                }
+                // Mèo Mực chạy như agent: tool MCP thật sự mở sách, lật trang,
+                // tìm kiếm, ghi chú... thay vì chỉ trả lời bằng chữ.
                 when (
-                    val result = container.aiQueryIntelligence.answerChat(
-                        systemPrompt = MeoMucPromptOptimizer.MEO_MUC_COMPANION_PROMPT,
-                        messages = payload,
-                        maxTokens = 360
+                    val result = container.groqMcpBridge.chat(
+                        systemPrompt = systemPrompt,
+                        history = payload,
+                        maxTokens = 360,
+                        onToolExecuting = { tool -> activeTool = toolLabel(tool) }
                     )
                 ) {
                     is AiReply.Ok -> reply = result.text
                     is AiReply.NotConfigured -> aiReady = false
                     is AiReply.Error -> aiReady = false
                 }
+                activeTool = null
             }
             // Nhịp trả lời tối thiểu để mèo kịp "gõ" - cảm giác đang suy nghĩ.
             val elapsed = System.currentTimeMillis() - startedAt
@@ -765,7 +903,7 @@ private fun MeoMucChatPanel(
                     MeoMucTurnBubble(turn, palette)
                 }
             }
-            if (typing) item { MeoMucTypingIndicator(palette) }
+            if (typing) item { MeoMucTypingIndicator(palette, label = activeTool) }
         }
 
         if (turns.none { it.fromUser }) {
@@ -920,9 +1058,9 @@ private fun MeoMucTurnBubble(turn: MeoMucTurn, palette: PaperPalette) {
     }
 }
 
-/** Ba chấm nhấp nháy khi mèo đang "gõ" câu trả lời. */
+/** Ba chấm nhấp nháy khi mèo đang "gõ" câu trả lời, kèm tool MCP đang chạy. */
 @Composable
-private fun MeoMucTypingIndicator(palette: PaperPalette) {
+private fun MeoMucTypingIndicator(palette: PaperPalette, label: String? = null) {
     val transition = rememberInfiniteTransition(label = "meoTyping")
     Row(
         Modifier
@@ -951,7 +1089,33 @@ private fun MeoMucTypingIndicator(palette: PaperPalette) {
                     .background(palette.inkMuted.copy(alpha = alpha))
             )
         }
+        if (!label.isNullOrBlank()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.inkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(start = 6.dp)
+                    .widthIn(max = 220.dp)
+            )
+        }
     }
+}
+
+/** Nhãn thân thiện cho tool MCP đang chạy. */
+private fun toolLabel(toolName: String): String = when (toolName) {
+    "search_library" -> "Đang tìm trong thư viện…"
+    "search_web" -> "Đang tìm trên web…"
+    "open_book" -> "Đang mở sách…"
+    "reader_next_page" -> "Đang lật trang sau…"
+    "reader_previous_page" -> "Đang lùi trang…"
+    "reader_current_passage" -> "Đang đọc trang hiện tại…"
+    "add_note" -> "Đang lưu ghi chú…"
+    "set_font_size" -> "Đang chỉnh cỡ chữ…"
+    "set_reading_theme" -> "Đang đổi theme đọc…"
+    else -> "Đang dùng $toolName…"
 }
 
 private fun sameDay(first: Long, second: Long): Boolean =

@@ -59,10 +59,10 @@ The APK is located at app/build/outputs/apk/release/app-release.apk.
 - v1.8.3.1
 - v1.8.3.2
 - Windows 1.8.0 beta: the first Windows release (64-bit, portable, 08/12/2026)
-- v1.9.0-beta: the latest Android release (09/12/2026)
+- v1.9.0: the official Android release (10/12/2026)
 - Codilux Lite 1.3: the official low-end edition (09/12/2026)
 
-### What's new in 1.9.0 beta
+### What's new in 1.9.0
 
 - **Mèo Mực** - an ink-cat pixel companion across the main tabs and inside the reader: it roams the page, can be dragged, flung, petted and chatted with. Chat history persists between sessions.
 - **Mèo Mực as a mini agent** - understands Vietnamese commands to open the library, store, settings, go home, search a book, turn the page or close the book.

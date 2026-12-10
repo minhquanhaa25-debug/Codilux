@@ -76,6 +76,9 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
     var onCurlCancel: (() -> Unit)? = null
     var onEdgeTapTurn: ((direction: Int) -> Unit)? = null
 
+    /** Bấm nhanh 2 lần ở giữa trang: triệu hồi Mèo Mực (mở panel hỏi). */
+    var onCenterDoubleTap: (() -> Unit)? = null
+
     /** Menu hoặc bảng cài đặt đang mở: không nhận bất kỳ cử chỉ nào. */
     var locked: Boolean = false
         set(value) {
@@ -122,6 +125,11 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
 
     /** Tăng mỗi lần ACTION_DOWN để bỏ qua kết quả JS của cử chỉ cũ. */
     private var gestureToken = 0
+
+    /** Theo dõi cú chạm trước để nhận ra double-tap ở giữa trang. */
+    private var lastCenterTapAt = 0L
+    private var lastCenterTapX = 0f
+    private var lastCenterTapY = 0f
 
     private val probeRunnable: Runnable = Runnable {
         if (!pressed || moved || probeRequested) return@Runnable
@@ -194,6 +202,7 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
                     resetGesture()
                     return true
                 }
+                detectCenterDoubleTap(ev)
                 val swallow = shouldSwallowUp(ev)
                 if (swallow) {
                     swallowedUp = true
@@ -358,6 +367,31 @@ internal class AppleBooksCardSlideLayout @JvmOverloads constructor(
             -1 -> if (onEdgeTapTurn != null) onEdgeTapTurn?.invoke(1) else onPreviousPage?.invoke()
             1 -> if (onEdgeTapTurn != null) onEdgeTapTurn?.invoke(-1) else onNextPage?.invoke()
             else -> if (onToggleChrome != null) onToggleChrome?.invoke() else onTap?.invoke()
+        }
+    }
+
+    /**
+     * Nhận diện double-tap ở giữa trang độc lập với logic "nuốt" cú chạm: gọi
+     * từ ACTION_UP của [onInterceptTouchEvent] nên luôn chạy, kể cả khi
+     * WebView/Compose bên dưới tiêu thụ event.
+     */
+    private fun detectCenterDoubleTap(ev: MotionEvent) {
+        if (!pressed || moved || curling || edge != 0) return
+        val quick = SystemClock.uptimeMillis() - downAt < 420L &&
+            abs(ev.x - downX) <= touchSlop &&
+            abs(ev.y - downY) <= touchSlop
+        if (!quick) return
+        val now = SystemClock.uptimeMillis()
+        val isDouble = now - lastCenterTapAt < 320L &&
+            abs(downX - lastCenterTapX) < touchSlop * 2 &&
+            abs(downY - lastCenterTapY) < touchSlop * 2
+        if (isDouble && onCenterDoubleTap != null) {
+            lastCenterTapAt = 0L
+            onCenterDoubleTap?.invoke()
+        } else {
+            lastCenterTapAt = now
+            lastCenterTapX = downX
+            lastCenterTapY = downY
         }
     }
 

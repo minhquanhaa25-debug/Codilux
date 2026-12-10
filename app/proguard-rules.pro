@@ -21,3 +21,7 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Ktor tu dong do debugger qua java.lang.management (khong co tren Android).
+-dontwarn java.lang.management.**
+-dontwarn io.ktor.util.debug.**

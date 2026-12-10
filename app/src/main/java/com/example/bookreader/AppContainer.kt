@@ -15,6 +15,9 @@ import com.example.bookreader.data.ReadingProgressStore
 import com.example.bookreader.data.ReadingSessionDao
 import com.example.bookreader.data.ReadingSessionEntity
 import java.time.LocalDate
+import com.example.bookreader.mcp.CodiluxMcpServer
+import com.example.bookreader.mcp.GroqMcpBridge
+import com.example.bookreader.mcp.buildCodiluxToolRegistry
 import com.example.bookreader.search.SearchManager
 import com.example.bookreader.search.engine.HttpResilienceInterceptor
 import com.example.bookreader.settings.AiSettingsStore
@@ -154,5 +157,15 @@ class AppContainer(context: Context) {
 
     val aiQueryIntelligence: AiQueryIntelligence by lazy {
         AiQueryIntelligence(okHttpClient, aiSettings)
+    }
+
+    /** MCP server nhúng: công cụ cho Mèo Mực thao tác trên app. */
+    val mcpServer: CodiluxMcpServer by lazy {
+        CodiluxMcpServer(buildCodiluxToolRegistry(this))
+    }
+
+    /** Cầu nối chat Mèo Mực <-> Groq (Qwen) <-> MCP server. */
+    val groqMcpBridge: GroqMcpBridge by lazy {
+        GroqMcpBridge(mcpServer, aiSettings, okHttpClient)
     }
 }

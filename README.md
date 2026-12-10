@@ -59,10 +59,10 @@ File APK nằm tại app/build/outputs/apk/release/app-release.apk.
 - v1.8.3.1
 - v1.8.3.2
 - Windows 1.8.0 beta: bản Windows đầu tiên (64-bit, portable, 08/12/2026)
-- v1.9.0-beta: bản Android mới nhất (09/12/2026)
+- v1.9.0: bản Android chính thức (10/12/2026)
 - Codilux Lite 1.3: ấn bản chính thức cho thiết bị yếu (09/12/2026)
 
-### 1.9.0 beta có gì mới
+### 1.9.0 có gì mới
 
 - **Mèo Mực** - linh vật mèo mực pixel đồng hành ở mọi tab chính và ngay trong trình đọc: đi lang thang trong trang sách, kéo/thả, ném bay, vuốt ve, trò chuyện. Lịch sử chat được lưu lại giữa các phiên.
 - **Mèo Mực như mini agent** - nghe lệnh bằng tiếng Việt để mở thư viện, cửa hàng, cài đặt, về trang chủ, tìm sách, sang trang trước/sau hoặc đóng sách.

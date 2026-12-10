@@ -54,9 +54,12 @@ import com.example.bookreader.BookReaderApp
 import com.example.bookreader.R
 import com.example.bookreader.data.AnnotationEntity
 import com.example.bookreader.data.ReadingProgressStore
+import com.example.bookreader.mcp.McpAppBridge
+import com.example.bookreader.mcp.ReaderMcpController
 import com.example.bookreader.ui.DeviceProfile
 import com.example.bookreader.ui.components.MeoMucActions
 import com.example.bookreader.ui.components.MeoMucCompanion
+import com.example.bookreader.ui.components.MeoMucSummon
 import com.example.bookreader.ui.theme.BookReaderTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,8 +67,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
+import kotlin.coroutines.resume
 import org.json.JSONObject
 import org.json.JSONTokener
 import org.readium.r2.navigator.DecorableNavigator
@@ -83,6 +91,7 @@ import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.AbsoluteUrl
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(InternalReadiumApi::class, ExperimentalReadiumApi::class)
 class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
@@ -143,6 +152,13 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
     private var liteTurnActive = false
     private var liteTurnDirection = 0
     private var liteTurnJob: Job? = null
+
+    /** Controller trình đọc này đã đăng ký với MCP (Mèo Mực) hay chưa. */
+    private var mcpReader: ReaderMcpController? = null
+
+    /** Yêu cầu triệu hồi Mèo Mực + câu hỏi điền sẵn, đẩy xuống Compose overlay. */
+    private var meoMucAskId = 0
+    private val meoMucAsk = MutableStateFlow<MeoMucSummon?>(null)
 
     /** Mốc thời gian bắt đầu phiên đọc hiện tại để ghi nhận mục tiêu đọc hàng ngày. */
     private var sessionStartMs: Long = 0L
@@ -307,6 +323,11 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
         root.onTap = { if (chromeVisible.value) chromeVisible.value = false }
         root.onToggleChrome = { chromeVisible.value = !chromeVisible.value }
         root.onLongPressPage = { chromeVisible.value = true }
+        // Bấm nhanh 2 lần ở giữa trang: gọi Mèo Mực ra hỏi.
+        root.onCenterDoubleTap = {
+            meoMucAskId++
+            meoMucAsk.value = MeoMucSummon(meoMucAskId)
+        }
         slideLayout = root
 
         if (savedInstanceState == null) {
@@ -343,6 +364,7 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
 
             setupTts()
             wirePageCurlCallbacks(navigator)
+            registerMcpReader(navigator, publication)
 
             val decListener = object : DecorableNavigator.Listener {
                 override fun onDecorationActivated(event: DecorableNavigator.OnActivatedEvent): Boolean {
@@ -366,6 +388,7 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                     val speech by ttsState.collectAsState()
                     val selection by activeSelection.collectAsState()
                     val activeAnn by activatedAnnotation.collectAsState()
+                    val ask by meoMucAsk.collectAsState()
                     var readingBg by remember { mutableIntStateOf(android.graphics.Color.WHITE) }
                     val backdrop = rememberCanvasBackdrop {
                         val base = Color(readingBg)
@@ -462,6 +485,13 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                                     )
                                 }
                             },
+                            onAskMeoMuc = { quote ->
+                                meoMucAskId++
+                                meoMucAsk.value = MeoMucSummon(
+                                    id = meoMucAskId,
+                                    draft = "Giải thích đoạn này giúp mình: \"${quote.take(300)}\""
+                                )
+                            },
                             backdrop = backdrop,
                             hazeState = null
                         )
@@ -479,6 +509,9 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
                             },
                             dockReserve = 92.dp,
                             panelBottomPadding = 20.dp,
+                            penEnabled = true,
+                            summon = ask,
+                            contextProvider = { buildMeoMucBookContext(navigator, publication) },
                             modifier = Modifier.fillMaxSize()
                         ) {}
                     }
@@ -912,6 +945,125 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
      * hiện tại đang thu 1 → 0.95 và tối dần 0 → 0.16. Không dùng rotationX/Y
      * nên không còn cảm giác "xoay như cánh quạt".
      */
+    /**
+     * Đăng ký trình đọc hiện tại với MCP server để Mèo Mực có thể lật trang,
+     * đọc đoạn đang hiển thị và lưu highlight/ghi chú qua tool.
+     */
+    private fun registerMcpReader(navigator: EpubNavigatorFragment, publication: Publication) {
+        val appContainer = (requireContext().applicationContext as BookReaderApp).container
+        val bookTitle = publication.metadata.title.orEmpty().ifBlank { bookId }
+        val controller = object : ReaderMcpController {
+            override val bookId: String get() = this@EpubReaderFragment.bookId
+            override val bookTitle: String get() = bookTitle
+
+            override suspend fun nextPage(): Boolean = withContext(Dispatchers.Main) {
+                navigator.goForward(animated = false)
+            }
+
+            override suspend fun previousPage(): Boolean = withContext(Dispatchers.Main) {
+                navigator.goBackward(animated = false)
+            }
+
+            override suspend fun currentPassage(): String? = awaitVisiblePassage().ifBlank { null }
+
+            override suspend fun addNote(note: String, quote: String?): String? =
+                withContext(Dispatchers.Main) {
+                    val locator = runCatching { navigator.currentLocator.first() }
+                        .getOrNull() ?: return@withContext null
+                    val selection = runCatching { navigator.currentSelection() }.getOrNull()
+                    val now = System.currentTimeMillis()
+                    val quoteText = selection?.locator?.text?.highlight?.trim().orEmpty()
+                        .ifBlank { quote.orEmpty().trim() }
+                        .take(600)
+                    val entity = AnnotationEntity(
+                        id = UUID.randomUUID().toString(),
+                        bookId = bookId,
+                        type = if (selection != null) "HIGHLIGHT" else "BOOKMARK",
+                        colorHex = "#FFD54F",
+                        locatorJson = (selection?.locator ?: locator).toJSON().toString(),
+                        quoteText = quoteText,
+                        noteText = note,
+                        chapterTitle = locator.title.orEmpty(),
+                        pageIndex = locator.locations.position ?: 0,
+                        progression = locator.locations.totalProgression
+                            ?: locator.locations.progression ?: 0.0,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                    appContainer.annotationDao.upsert(entity)
+                    val kind = if (selection != null) "highlight" else "ghi chú"
+                    "Đã lưu $kind trong \"$bookTitle\"."
+                }
+
+            override suspend fun applyReadingPreferences() {
+                withContext(Dispatchers.Main) { injectReadingStyleGuard() }
+            }
+
+            override suspend fun close(): Boolean = withContext(Dispatchers.Main) {
+                requireActivity().finish()
+                true
+            }
+        }
+        mcpReader = controller
+        McpAppBridge.reader = controller
+    }
+
+    /**
+     * Ngữ cảnh trọn cuốn sách đang đọc cho Mèo Mực: thông tin sách, mục lục,
+     * chương hiện tại, tiến độ và đoạn chữ đang hiển thị.
+     */
+    private suspend fun buildMeoMucBookContext(
+        navigator: EpubNavigatorFragment,
+        publication: Publication
+    ): String {
+        val meta = publication.metadata
+        val locator = runCatching { navigator.currentLocator.first() }.getOrNull()
+        val authors = meta.authors.mapNotNull { it.name }.joinToString(", ")
+        val toc = flattenTocTitles(publication.tableOfContents, limit = 30)
+        val passage = awaitVisiblePassage()
+        return buildString {
+            append("Sách: ").append(meta.title.orEmpty())
+            if (authors.isNotBlank()) append(" - ").append(authors)
+            appendLine()
+            if (toc.isNotEmpty()) appendLine("Mục lục: ${toc.joinToString(" > ")}")
+            locator?.title?.takeIf { it.isNotBlank() }?.let { appendLine("Chương hiện tại: $it") }
+            locator?.locations?.totalProgression?.let {
+                appendLine("Tiến độ: ${(it * 100).roundToInt()}%")
+            }
+            if (passage.isNotBlank()) {
+                appendLine("Đoạn đang hiển thị:")
+                appendLine(passage.take(2_500))
+            }
+        }.trim()
+    }
+
+    private fun flattenTocTitles(
+        links: List<org.readium.r2.shared.publication.Link>,
+        limit: Int
+    ): List<String> {
+        val out = ArrayList<String>()
+        fun walk(items: List<org.readium.r2.shared.publication.Link>) {
+            for (link in items) {
+                if (out.size >= limit) return
+                link.title?.takeIf { it.isNotBlank() }?.let { out += it }
+                walk(link.children)
+            }
+        }
+        walk(links)
+        return out
+    }
+
+    /** Đợi WebView trả chữ đang hiển thị (tối đa 1.6s) - dùng chung cho MCP và context. */
+    private suspend fun awaitVisiblePassage(): String = withTimeoutOrNull(1_600L) {
+        suspendCancellableCoroutine { continuation ->
+            viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Main) {
+                readVisiblePassage { text ->
+                    if (continuation.isActive) continuation.resume(text)
+                }
+            }
+        }
+    } ?: ""
+
     private fun setupPageCurl(navigatorView: View?) {
         val host = navigatorView ?: return
         navigatorRoot = host
@@ -1251,6 +1403,8 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
     }
 
     override fun onDestroyView() {
+        if (McpAppBridge.reader === mcpReader) McpAppBridge.reader = null
+        mcpReader = null
         pageTurnSound?.release()
         pageTurnSound = null
         curlAnimJob?.cancel()

@@ -2,6 +2,8 @@ package com.example.bookreader.ui
 
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -14,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -25,6 +28,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.bookreader.AppContainer
 import com.example.bookreader.data.OnlineBookItem
+import com.example.bookreader.mcp.McpAppBridge
 import com.example.bookreader.reader.ReaderActivity
 import com.example.bookreader.ui.components.MeoMucActions
 import com.example.bookreader.ui.components.MeoMucCompanion
@@ -37,6 +41,17 @@ fun AppNavigation(container: AppContainer) {
     val context = LocalContext.current
     // Chia sẻ duy nhất một LibraryViewModel giữa Thư viện và Cài đặt.
     val libraryViewModel: LibraryViewModel = viewModel { LibraryViewModel(container) }
+
+    // MCP tool "open_book" cần mở ReaderActivity từ tiến trình server (IO thread)
+    // nên đăng ký một launcher đẩy về main thread.
+    DisposableEffect(context) {
+        McpAppBridge.openBook = { bookId ->
+            Handler(Looper.getMainLooper()).post {
+                ReaderActivity.start(context, bookId)
+            }
+        }
+        onDispose { McpAppBridge.openBook = null }
+    }
 
     val meoActions = remember(navController) {
         MeoMucActions(

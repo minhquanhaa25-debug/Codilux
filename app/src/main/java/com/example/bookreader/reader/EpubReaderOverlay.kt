@@ -119,6 +119,8 @@ fun EpubReaderOverlay(
     /** Vị trí thanh nghe sách (px, so với gốc overlay) để lớp native không nuốt chạm. */
     onTtsBarBounds: (Rect) -> Unit,
     onSelectionToolbarBounds: (Rect?) -> Unit,
+    /** Bôi đen xong bấm "Hỏi AI": gọi Mèo Mực với đoạn đã chọn (null = dùng sheet AI cũ). */
+    onAskMeoMuc: ((String) -> Unit)? = null,
     backdrop: Backdrop? = null,
     hazeState: HazeState? = null
 ) {
@@ -712,8 +714,13 @@ fun EpubReaderOverlay(
                         },
                         onAskAi = {
                             onClearSelection()
-                            aiExcerpt = quote.ifBlank { null }
-                            aiOpen = true
+                            val askMeoMuc = onAskMeoMuc
+                            if (askMeoMuc != null) {
+                                askMeoMuc(quote)
+                            } else {
+                                aiExcerpt = quote.ifBlank { null }
+                                aiOpen = true
+                            }
                         },
                         onShare = {
                             val shareBody = buildString {
