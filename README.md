@@ -4,6 +4,16 @@
 
 Ứng dụng đọc sách cho Android và Windows (beta), giao diện kính lỏng (liquid glass).
 
+## Xem trước
+
+![Demo Codilux](docs/media/demo.gif)
+
+[▶ Video demo đầy đủ (31s, có tiếng)](docs/media/demo.mp4)
+
+| Thư viện | Chi tiết sách | Đọc sách |
+| --- | --- | --- |
+| <img src="docs/media/library.jpg" width="220"> | <img src="docs/media/book-detail.jpg" width="220"> | <img src="docs/media/reader.jpg" width="220"> |
+
 ## Tính năng
 
 - Đọc EPUB, PDF, CBZ, FB2, TXT ngay trên máy

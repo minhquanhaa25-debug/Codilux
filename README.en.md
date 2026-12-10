@@ -4,6 +4,16 @@
 
 An ebook reader for Android and Windows (beta), with a liquid glass interface.
 
+## Preview
+
+![Codilux demo](docs/media/demo.gif)
+
+[▶ Full demo video (31s, with sound)](docs/media/demo.mp4)
+
+| Library | Book details | Reading |
+| --- | --- | --- |
+| <img src="docs/media/library.jpg" width="220"> | <img src="docs/media/book-detail.jpg" width="220"> | <img src="docs/media/reader.jpg" width="220"> |
+
 ## Features
 
 - Read EPUB, PDF, CBZ, FB2 and TXT right on your device
