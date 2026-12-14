@@ -221,11 +221,11 @@ struct HomeView: View {
         } label: {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
-                    SectionEyebrow(text: "Sách công cộng", palette: palette)
+                    SectionEyebrow(text: "Kho sách & diễn đàn", palette: palette)
                     Text("Khám phá kho sách miễn phí")
                         .font(EditorialFont.serif(18, weight: .medium))
                         .foregroundColor(palette.ink)
-                    Text("Hơn 70.000 đầu sách công cộng từ Gutenberg, Open Library, Internet Archive, Standard Ebooks, OpenStax, Wikisource và TVE-4U.")
+                    Text("Hơn 70.000 đầu sách từ Gutenberg, Open Library, Internet Archive, Standard Ebooks, OpenStax, Wikisource và diễn đàn TVE-4U.")
                         .font(.system(size: 11.5))
                         .foregroundColor(palette.inkMuted)
                         .lineSpacing(2)

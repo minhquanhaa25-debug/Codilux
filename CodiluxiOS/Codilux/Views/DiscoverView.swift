@@ -44,7 +44,7 @@ struct DiscoverView: View {
                 .font(EditorialFont.serif(30, weight: .medium))
                 .foregroundColor(palette.ink)
 
-            Text("Sách công cộng miễn phí · nhiều nguồn mở")
+            Text("Sách miễn phí · kho mở & diễn đàn")
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundColor(palette.inkMuted)
         }
