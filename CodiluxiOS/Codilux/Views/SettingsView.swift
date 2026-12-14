@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
@@ -10,6 +11,11 @@ struct SettingsView: View {
     @State private var showImporter = false
     @State private var isImporting = false
     @State private var alertMessage: String?
+    @State private var showRestoreImporter = false
+    @State private var isBackingUp = false
+    @State private var isRestoring = false
+    @State private var backupURL: URL?
+    @State private var showBackupShare = false
 
     private var palette: PaperPalette { PaperPalette.make(colorScheme == .dark) }
     private var settings: AppSettings { settingsStore.settings }
@@ -29,6 +35,20 @@ struct SettingsView: View {
                     readingCard
                     aiCard
                     libraryCard
+                    backupCard
+                        .fileImporter(
+                            isPresented: $showRestoreImporter,
+                            allowedContentTypes: ImportFileTypes.backups,
+                            allowsMultipleSelection: false
+                        ) { result in
+                            switch result {
+                            case .success(let urls):
+                                guard let url = urls.first else { return }
+                                restoreBackup(url)
+                            case .failure(let error):
+                                alertMessage = error.localizedDescription
+                            }
+                        }
                     aboutCard
                 }
                 .padding(.horizontal, 20)
@@ -47,6 +67,19 @@ struct SettingsView: View {
                 importBook(url)
             case .failure(let error):
                 alertMessage = error.localizedDescription
+            }
+        }
+        .sheet(
+            isPresented: $showBackupShare,
+            onDismiss: {
+                if let url = backupURL {
+                    try? FileManager.default.removeItem(at: url)
+                }
+                backupURL = nil
+            }
+        ) {
+            if let backupURL {
+                ActivityShareSheet(items: [backupURL])
             }
         }
         .alert(
@@ -268,6 +301,50 @@ struct SettingsView: View {
         }
     }
 
+    private var backupCard: some View {
+        settingsCard(title: "Sao lưu & khôi phục") {
+            Text("Xuất toàn bộ sách, bìa và tiến độ đọc thành một tệp ZIP để giữ lại khi cài lại app hoặc đổi máy.")
+                .font(.system(size: 11.5))
+                .foregroundColor(palette.inkMuted)
+                .lineSpacing(2)
+
+            InkButton(
+                title: isBackingUp ? "Đang sao lưu…" : "Sao lưu thư viện",
+                palette: palette,
+                systemImage: "square.and.arrow.up",
+                fullWidth: true
+            ) {
+                makeBackup()
+            }
+            .disabled(isBackingUp || library.books.isEmpty)
+
+            Button {
+                guard !isRestoring else { return }
+                showRestoreImporter = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.doc")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text(isRestoring ? "Đang khôi phục…" : "Khôi phục từ tệp ZIP")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundColor(palette.ink)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(Capsule().fill(palette.chip.opacity(0.7)))
+                .overlay {
+                    Capsule().strokeBorder(palette.hairline, lineWidth: 0.75)
+                }
+            }
+            .buttonStyle(PressableButtonStyle())
+            .disabled(isRestoring)
+
+            Text("Bản sao lưu dùng riêng cho Codilux iOS; không trộn với bản Android.")
+                .font(.system(size: 10.5))
+                .foregroundColor(palette.inkMuted)
+        }
+    }
+
     private var aboutCard: some View {
         settingsCard(title: "Về Codilux") {
             HStack {
@@ -332,6 +409,85 @@ struct SettingsView: View {
             }
         }
     }
+
+    private func makeBackup() {
+        guard !isBackingUp, !library.books.isEmpty else { return }
+        isBackingUp = true
+
+        let books = library.books
+        let booksURL = library.booksURL
+        let coversURL = library.coversURL
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let url = try LibraryBackupService.createBackup(
+                    books: books,
+                    booksURL: booksURL,
+                    coversURL: coversURL
+                )
+                DispatchQueue.main.async {
+                    isBackingUp = false
+                    backupURL = url
+                    showBackupShare = true
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    isBackingUp = false
+                    alertMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func restoreBackup(_ url: URL) {
+        guard !isRestoring else { return }
+        isRestoring = true
+
+        let access = url.startAccessingSecurityScopedResource()
+        let booksURL = library.booksURL
+        let coversURL = library.coversURL
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer {
+                if access { url.stopAccessingSecurityScopedResource() }
+            }
+
+            do {
+                let result = try LibraryBackupService.restoreBackup(
+                    from: url,
+                    booksURL: booksURL,
+                    coversURL: coversURL
+                )
+                DispatchQueue.main.async {
+                    library.mergeRestored(result.books)
+                    isRestoring = false
+
+                    if result.books.isEmpty {
+                        alertMessage = "Không tìm thấy sách nào để khôi phục trong tệp này."
+                    } else if result.skipped > 0 {
+                        alertMessage = "Đã khôi phục \(result.books.count) cuốn sách, bỏ qua \(result.skipped) mục không hợp lệ."
+                    } else {
+                        alertMessage = "Đã khôi phục \(result.books.count) cuốn sách vào thư viện."
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    isRestoring = false
+                    alertMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+}
+
+private struct ActivityShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 private struct SettingsSliderRow: View {

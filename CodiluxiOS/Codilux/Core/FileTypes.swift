@@ -10,4 +10,6 @@ enum ImportFileTypes {
         }
         return types
     }
+
+    static var backups: [UTType] { [.zip] }
 }

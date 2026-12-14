@@ -287,6 +287,18 @@ final class LibraryStore: ObservableObject {
         saveNow()
     }
 
+    /// Gộp sách khôi phục từ bản sao lưu. Sách trùng id thì bản sao lưu thắng.
+    func mergeRestored(_ incoming: [Book]) {
+        guard !incoming.isEmpty else { return }
+
+        var byID: [UUID: Book] = [:]
+        for book in books { byID[book.id] = book }
+        for book in incoming { byID[book.id] = book }
+
+        books = byID.values.sorted { $0.addedAt > $1.addedAt }
+        saveNow()
+    }
+
     // MARK: - Thống kê
 
     var readingBooks: [Book] {

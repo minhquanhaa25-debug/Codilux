@@ -4,12 +4,14 @@ enum OnlineSource: String, CaseIterable, Identifiable {
     case gutenberg
     case openLibrary
     case internetArchive
+    case openStax
+    case wikisource
     case standardEbooks
 
     var id: String { rawValue }
 
     static var searchSources: [OnlineSource] {
-        [.gutenberg, .openLibrary, .internetArchive]
+        [.gutenberg, .openLibrary, .internetArchive, .openStax, .wikisource]
     }
 
     var title: String {
@@ -17,6 +19,8 @@ enum OnlineSource: String, CaseIterable, Identifiable {
         case .gutenberg: return "Gutenberg"
         case .openLibrary: return "Open Library"
         case .internetArchive: return "Internet Archive"
+        case .openStax: return "OpenStax"
+        case .wikisource: return "Wikisource"
         case .standardEbooks: return "Standard Ebooks"
         }
     }
@@ -26,6 +30,8 @@ enum OnlineSource: String, CaseIterable, Identifiable {
         case .gutenberg: return "book.closed"
         case .openLibrary: return "books.vertical"
         case .internetArchive: return "building.columns"
+        case .openStax: return "graduationcap"
+        case .wikisource: return "doc.text.magnifyingglass"
         case .standardEbooks: return "text.book.closed"
         }
     }
@@ -70,6 +76,10 @@ enum OnlineCatalog {
             return try await searchOpenLibrary(text)
         case .internetArchive:
             return try await searchInternetArchive(text)
+        case .openStax:
+            return try await searchOpenStax(text)
+        case .wikisource:
+            return try await searchWikisource(text)
         case .standardEbooks:
             return try await searchOpenLibrary(text)
         }
@@ -226,6 +236,172 @@ enum OnlineCatalog {
         return books
     }
 
+    // MARK: - OpenStax
+
+    private static func searchOpenStax(_ query: String) async throws -> [OnlineBook] {
+        let tokens = searchTokens(query)
+        guard !tokens.isEmpty else { return [] }
+
+        var catalog: [OpenStaxBook] = []
+        var offset = 0
+
+        for _ in 0..<3 {
+            guard var components = URLComponents(string: "https://openstax.org/apps/cms/api/v2/pages/") else {
+                throw OnlineCatalogError.badResponse
+            }
+            components.queryItems = [
+                URLQueryItem(name: "type", value: "books.Book"),
+                URLQueryItem(name: "fields", value: "title,book_state,pdf_url,authors,book_subjects"),
+                URLQueryItem(name: "limit", value: "100"),
+                URLQueryItem(name: "offset", value: String(offset))
+            ]
+            guard let url = components.url else { throw OnlineCatalogError.badResponse }
+
+            let page: OpenStaxResponse = try await fetch(url)
+            let items = page.items ?? []
+            catalog.append(contentsOf: items)
+            if items.count < 100 { break }
+            offset += items.count
+        }
+
+        var books: [OnlineBook] = []
+        for item in catalog {
+            let title = (item.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty,
+                  let pdf = item.pdf_url?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  pdf.lowercased().hasPrefix("http") else { continue }
+
+            let state = (item.book_state ?? "").lowercased()
+            if state == "retired" || state == "deprecated" { continue }
+
+            let authors = (item.authors ?? []).compactMap { reference -> String? in
+                let name = reference.value?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return name.isEmpty ? nil : name
+            }
+            let subjects = (item.book_subjects ?? []).compactMap { subject -> String? in
+                let name = subject.subject_name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return name.isEmpty ? nil : name
+            }
+
+            let haystack = ([title] + authors + subjects).joined(separator: " ")
+            let words = normalizedWords(haystack)
+            let matches = tokens.contains { token in
+                words.contains { word in
+                    word == token || (token.count >= 5 && word.hasPrefix(token))
+                }
+            }
+            guard matches else { continue }
+
+            let subjectLine = subjects.prefix(2).joined(separator: " · ")
+            let detail = subjectLine.isEmpty ? "CC BY · OpenStax" : "\(subjectLine) · CC BY"
+            let slug = item.meta?.slug?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let id = slug.isEmpty ? title.lowercased() : slug
+
+            books.append(
+                OnlineBook(
+                    id: "openstax:\(id)",
+                    title: title,
+                    author: authors.isEmpty ? "OpenStax" : authors.joined(separator: ", "),
+                    coverURL: nil,
+                    format: "PDF",
+                    source: .openStax,
+                    language: "EN",
+                    detail: detail,
+                    downloadURL: URL(string: pdf),
+                    archiveIdentifier: nil
+                )
+            )
+        }
+
+        return books
+    }
+
+    // MARK: - Wikisource
+
+    private static func searchWikisource(_ query: String) async throws -> [OnlineBook] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        let phrase = trimmed.contains(" ") ? "intitle:\"\(trimmed)\"" : "intitle:\(trimmed)"
+        var hits = try await wikisourceHits(phrase)
+        if hits.isEmpty {
+            hits = try await wikisourceHits(trimmed)
+        }
+        guard !hits.isEmpty else { return [] }
+
+        let tokens = searchTokens(trimmed)
+        var seen = Set<String>()
+        var books: [OnlineBook] = []
+
+        for hit in hits {
+            let title = (hit.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { continue }
+
+            let snippet = (hit.snippet ?? "").replacingOccurrences(
+                of: "<[^>]+>",
+                with: " ",
+                options: .regularExpression
+            )
+            if !tokens.isEmpty {
+                let words = normalizedWords(title + " " + snippet)
+                let matches = tokens.contains { token in
+                    words.contains { word in
+                        word == token || (token.count >= 5 && word.hasPrefix(token))
+                    }
+                }
+                guard matches else { continue }
+            }
+
+            let canonical = title.replacingOccurrences(of: " ", with: "_")
+            var export = URLComponents(string: "https://ws-export.wmcloud.org/tool/book.php")
+            export?.queryItems = [
+                URLQueryItem(name: "lang", value: "vi"),
+                URLQueryItem(name: "format", value: "epub"),
+                URLQueryItem(name: "page", value: canonical)
+            ]
+            guard let downloadURL = export?.url else { continue }
+
+            let id = "ws:\(hit.pageid.map { String($0) } ?? canonical)"
+            guard seen.insert(id).inserted else { continue }
+
+            books.append(
+                OnlineBook(
+                    id: id,
+                    title: title,
+                    author: "Không rõ tác giả",
+                    coverURL: nil,
+                    format: "EPUB",
+                    source: .wikisource,
+                    language: "VI",
+                    detail: "Wikisource tiếng Việt · CC BY-SA",
+                    downloadURL: downloadURL,
+                    archiveIdentifier: nil
+                )
+            )
+        }
+
+        return Array(books.prefix(30))
+    }
+
+    private static func wikisourceHits(_ search: String) async throws -> [WikisourceHit] {
+        guard var components = URLComponents(string: "https://vi.wikisource.org/w/api.php") else {
+            throw OnlineCatalogError.badResponse
+        }
+        components.queryItems = [
+            URLQueryItem(name: "action", value: "query"),
+            URLQueryItem(name: "list", value: "search"),
+            URLQueryItem(name: "srsearch", value: search),
+            URLQueryItem(name: "srnamespace", value: "0"),
+            URLQueryItem(name: "srlimit", value: "40"),
+            URLQueryItem(name: "format", value: "json"),
+            URLQueryItem(name: "formatversion", value: "2")
+        ]
+        guard let url = components.url else { throw OnlineCatalogError.badResponse }
+
+        let response: WikisourceResponse = try await fetch(url)
+        return response.query?.search ?? []
+    }
+
     // MARK: - Internet Archive
 
     private static func searchInternetArchive(_ query: String) async throws -> [OnlineBook] {
@@ -358,6 +534,17 @@ enum OnlineCatalog {
         }
     }
 
+    private static func normalizedWords(_ text: String) -> [String] {
+        text
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+    }
+
+    private static func searchTokens(_ text: String) -> [String] {
+        normalizedWords(text).filter { $0.count >= 2 }
+    }
+
     private static func sanitizeLucene(_ text: String) -> String {
         let invalid = CharacterSet(charactersIn: "+-&|!(){}[]^\"~*?:\\/")
         let cleaned = text.components(separatedBy: invalid).joined(separator: " ")
@@ -368,6 +555,50 @@ enum OnlineCatalog {
 }
 
 // MARK: - Response models
+
+private struct OpenStaxResponse: Decodable {
+    let items: [OpenStaxBook]?
+}
+
+private struct OpenStaxBook: Decodable {
+    let title: String?
+    let book_state: String?
+    let pdf_url: String?
+    let authors: [OpenStaxAuthorRef]?
+    let book_subjects: [OpenStaxSubject]?
+    let meta: OpenStaxMeta?
+}
+
+private struct OpenStaxAuthorRef: Decodable {
+    let value: OpenStaxAuthorValue?
+}
+
+private struct OpenStaxAuthorValue: Decodable {
+    let name: String?
+}
+
+private struct OpenStaxSubject: Decodable {
+    let subject_name: String?
+}
+
+private struct OpenStaxMeta: Decodable {
+    let slug: String?
+    let html_url: String?
+}
+
+private struct WikisourceResponse: Decodable {
+    let query: WikisourceQuery?
+}
+
+private struct WikisourceQuery: Decodable {
+    let search: [WikisourceHit]?
+}
+
+private struct WikisourceHit: Decodable {
+    let title: String?
+    let pageid: Int?
+    let snippet: String?
+}
 
 private struct FlexibleStringList: Decodable {
     let values: [String]

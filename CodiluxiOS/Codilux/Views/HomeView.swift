@@ -225,7 +225,7 @@ struct HomeView: View {
                     Text("Khám phá kho sách miễn phí")
                         .font(EditorialFont.serif(18, weight: .medium))
                         .foregroundColor(palette.ink)
-                    Text("Hơn 70.000 đầu sách công cộng từ Gutenberg, Open Library và Internet Archive.")
+                    Text("Hơn 70.000 đầu sách công cộng từ Gutenberg, Open Library, Internet Archive, OpenStax và Wikisource.")
                         .font(.system(size: 11.5))
                         .foregroundColor(palette.inkMuted)
                         .lineSpacing(2)

@@ -16,7 +16,7 @@ struct DiscoverView: View {
 
     private var palette: PaperPalette { PaperPalette.make(colorScheme == .dark) }
 
-    private let suggestions = ["Kiếm hiệp", "Triết học", "Thiếu nhi", "Kinh điển", "Khoa học"]
+    private let suggestions = ["Kiếm hiệp", "Triết học", "Thiếu nhi", "Giáo trình", "Văn học Việt"]
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -134,10 +134,10 @@ struct DiscoverView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "globe.asia.australia")
                         .font(.system(size: 11))
-                    Text("Gutenberg · Open Library · Internet Archive")
+                    Text("Gutenberg · Open Library · Internet Archive · OpenStax · Wikisource")
                         .font(.system(size: 10.5))
                 }
-                Text("Một số sách chỉ có bản mượn hoặc không công khai sẽ được ẩn để bạn chỉ thấy sách tải được.")
+                Text("Một số sách chỉ có bản mượn hoặc không công khai sẽ được ẩn để bạn chỉ thấy sách tải được. Wikisource cho phép tải EPUB tiếng Việt miễn phí.")
                     .font(.system(size: 10))
                     .lineSpacing(2)
             }
