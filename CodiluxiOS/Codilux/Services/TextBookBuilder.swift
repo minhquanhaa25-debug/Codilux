@@ -66,7 +66,6 @@ enum TextBookBuilder {
         let data = try Data(contentsOf: url)
         var decoded = String(data: data, encoding: .utf8)
         if decoded == nil { decoded = String(data: data, encoding: .utf16) }
-        if decoded == nil { decoded = String(data: data, encoding: .windowsCP1258) }
         if decoded == nil { decoded = String(data: data, encoding: .isoLatin1) }
 
         guard let raw = decoded?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
