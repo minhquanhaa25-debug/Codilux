@@ -702,7 +702,7 @@ enum OnlineCatalog {
             if let scalar, let unicode = UnicodeScalar(scalar) {
                 value = (value as NSString).replacingCharacters(
                     in: match.range,
-                    with: String(Character(unicode))
+                    with: String(unicode)
                 )
             }
         }

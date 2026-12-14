@@ -196,10 +196,19 @@ enum TVE4UClient {
         if let range = cleaned.range(of: " - ", options: .backwards) {
             let title = String(cleaned[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
             let author = String(cleaned[range.upperBound...]).trimmingCharacters(in: .whitespaces)
-            if author.count >= 2,
-               author.count <= 48,
-               !author.localizedCaseInsensitiveContains("TVE"),
-               !title.isEmpty {
+            let bannedWords = ["Tập", "Quyển", "Phần", "Bản", "Full", "Trọn", "PDF", "EPUB"]
+            let looksLikeAuthor = author.count >= 2
+                && author.count <= 48
+                && author.split(separator: " ").count <= 5
+                && !author.contains("(")
+                && !author.contains(")")
+                && !author.contains(",")
+                && author.rangeOfCharacter(from: .decimalDigits) == nil
+                && !bannedWords.contains(where: { author.localizedCaseInsensitiveContains($0) })
+                && !author.localizedCaseInsensitiveContains("TVE")
+                && !title.isEmpty
+
+            if looksLikeAuthor {
                 return (title, author, format)
             }
         }
@@ -443,7 +452,7 @@ enum TVE4UClient {
             if let scalar, let unicode = UnicodeScalar(scalar) {
                 value = (value as NSString).replacingCharacters(
                     in: match.range,
-                    with: String(Character(unicode))
+                    with: String(unicode)
                 )
             }
         }

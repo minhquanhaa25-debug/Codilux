@@ -10,6 +10,14 @@ struct CodiluxApp: App {
             RootView()
                 .environmentObject(library)
                 .environmentObject(settingsStore)
+                .onOpenURL { url in
+                    guard url.isFileURL else { return }
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer {
+                        if accessed { url.stopAccessingSecurityScopedResource() }
+                    }
+                    _ = try? library.importBook(from: url)
+                }
         }
     }
 }
