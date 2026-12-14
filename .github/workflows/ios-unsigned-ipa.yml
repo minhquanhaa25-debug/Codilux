@@ -1,0 +1,65 @@
+name: iOS Unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ios-port
+    paths:
+      - "CodiluxiOS/**"
+      - ".github/workflows/ios-unsigned-ipa.yml"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: CodiluxiOS
+        run: xcodegen generate
+
+      - name: Resolve Swift packages
+        working-directory: CodiluxiOS
+        run: xcodebuild -resolvePackageDependencies -project Codilux.xcodeproj -scheme Codilux
+
+      - name: Build unsigned app
+        working-directory: CodiluxiOS
+        run: |
+          xcodebuild \
+            -project Codilux.xcodeproj \
+            -scheme Codilux \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            build
+
+      - name: Package unsigned IPA
+        working-directory: CodiluxiOS
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/Codilux.app"
+          test -d "$APP_PATH"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry Codilux-unsigned.ipa Payload
+          ls -lh Codilux-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Codilux-unsigned-ipa
+          path: CodiluxiOS/Codilux-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

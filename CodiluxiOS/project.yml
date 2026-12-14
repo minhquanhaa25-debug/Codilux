@@ -1,0 +1,53 @@
+name: Codilux
+options:
+  bundleIdPrefix: com.minhquanhaa25
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    from: 0.9.19
+
+targets:
+  Codilux:
+    type: application
+    platform: iOS
+    sources:
+      - path: Codilux
+        excludes:
+          - "Info.plist"
+          - "Codilux/Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.minhquanhaa25.codilux
+        PRODUCT_NAME: Codilux
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: Codilux/Info.plist
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ""
+        SWIFT_STRICT_CONCURRENCY: minimal
+    dependencies:
+      - package: ZIPFoundation
+        product: ZIPFoundation
+
+schemes:
+  Codilux:
+    build:
+      targets:
+        Codilux: all
+    run:
+      config: Debug
+    archive:
+      config: Release
