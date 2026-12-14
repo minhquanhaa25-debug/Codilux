@@ -1,0 +1,439 @@
+import Foundation
+
+enum OnlineSource: String, CaseIterable, Identifiable {
+    case gutenberg
+    case openLibrary
+    case internetArchive
+    case standardEbooks
+
+    var id: String { rawValue }
+
+    static var searchSources: [OnlineSource] {
+        [.gutenberg, .openLibrary, .internetArchive]
+    }
+
+    var title: String {
+        switch self {
+        case .gutenberg: return "Gutenberg"
+        case .openLibrary: return "Open Library"
+        case .internetArchive: return "Internet Archive"
+        case .standardEbooks: return "Standard Ebooks"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .gutenberg: return "book.closed"
+        case .openLibrary: return "books.vertical"
+        case .internetArchive: return "building.columns"
+        case .standardEbooks: return "text.book.closed"
+        }
+    }
+}
+
+struct OnlineBook: Identifiable {
+    let id: String
+    let title: String
+    let author: String
+    let coverURL: URL?
+    let format: String
+    let source: OnlineSource
+    let language: String
+    let detail: String?
+    let downloadURL: URL?
+    let archiveIdentifier: String?
+
+    var formatBadge: String { format.uppercased() }
+}
+
+enum OnlineCatalogError: LocalizedError {
+    case badResponse
+    case noDownload
+
+    var errorDescription: String? {
+        switch self {
+        case .badResponse: return "Không tải được dữ liệu từ nguồn sách."
+        case .noDownload: return "Sách này không có bản tải công khai."
+        }
+    }
+}
+
+enum OnlineCatalog {
+    static func search(_ query: String, source: OnlineSource) async throws -> [OnlineBook] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return [] }
+
+        switch source {
+        case .gutenberg:
+            return try await searchGutenberg(text)
+        case .openLibrary:
+            return try await searchOpenLibrary(text)
+        case .internetArchive:
+            return try await searchInternetArchive(text)
+        case .standardEbooks:
+            return try await searchOpenLibrary(text)
+        }
+    }
+
+    static func download(_ book: OnlineBook) async throws -> URL {
+        let url = try await resolveDownloadURL(for: book)
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 90
+        request.setValue("Codilux-iOS/0.1", forHTTPHeaderField: "User-Agent")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              !data.isEmpty else {
+            throw OnlineCatalogError.badResponse
+        }
+
+        let ext = book.format.uppercased().contains("PDF") ? "pdf" : "epub"
+        let temp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("codilux-online-\(UUID().uuidString).\(ext)")
+        try data.write(to: temp, options: .atomic)
+        return temp
+    }
+
+    static func resolveDownloadURL(for book: OnlineBook) async throws -> URL {
+        if let downloadURL = book.downloadURL {
+            return downloadURL
+        }
+        guard let identifier = book.archiveIdentifier, !identifier.isEmpty else {
+            throw OnlineCatalogError.noDownload
+        }
+        return try await internetArchiveFile(identifier: identifier, format: book.format)
+    }
+
+    // MARK: - Project Gutenberg
+
+    private static func searchGutenberg(_ query: String) async throws -> [OnlineBook] {
+        let items = try await GutendexClient.search(query)
+        return items.compactMap { item in
+            guard let download = GutendexClient.epubURL(for: item) else { return nil }
+            return OnlineBook(
+                id: "pg:\(item.id)",
+                title: item.title,
+                author: item.authorLine,
+                coverURL: GutendexClient.coverURL(for: item),
+                format: "EPUB",
+                source: .gutenberg,
+                language: item.languageLine,
+                detail: item.downloadCount.map { "\($0) lượt tải" },
+                downloadURL: download,
+                archiveIdentifier: nil
+            )
+        }
+    }
+
+    // MARK: - Open Library
+
+    private static func searchOpenLibrary(_ query: String) async throws -> [OnlineBook] {
+        var components = URLComponents(string: "https://openlibrary.org/search.json")
+        let expression = query.contains(" ") ? "title:\"\(query)\"" : "title:\(query)"
+        components?.queryItems = [
+            URLQueryItem(name: "q", value: expression),
+            URLQueryItem(name: "limit", value: "40"),
+            URLQueryItem(
+                name: "fields",
+                value: "key,title,author_name,cover_i,ia,id_project_gutenberg,id_standard_ebooks,language,ebook_access"
+            )
+        ]
+        guard let url = components?.url else { throw OnlineCatalogError.badResponse }
+
+        let response: OpenLibraryResponse = try await fetch(url)
+        var seen = Set<String>()
+        var books: [OnlineBook] = []
+
+        for doc in response.docs {
+            let title = (doc.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { continue }
+
+            let authors = doc.author_name?.values ?? []
+            let author = authors.isEmpty ? "Không rõ tác giả" : authors.joined(separator: ", ")
+            let language = (doc.language?.values.first ?? "").uppercased()
+            let cover = doc.cover_i.flatMap {
+                URL(string: "https://covers.openlibrary.org/b/id/\($0)-M.jpg")
+            }
+
+            if let rawID = doc.id_project_gutenberg?.values.first(where: {
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }) {
+                let gutenbergID = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
+                let download = URL(string: "https://www.gutenberg.org/ebooks/\(gutenbergID).epub3.images")
+                let fallbackCover = URL(string: "https://www.gutenberg.org/cache/epub/\(gutenbergID)/pg\(gutenbergID).cover.medium.jpg")
+                let book = OnlineBook(
+                    id: "pg:\(gutenbergID)",
+                    title: title,
+                    author: author,
+                    coverURL: cover ?? fallbackCover,
+                    format: "EPUB",
+                    source: .gutenberg,
+                    language: language,
+                    detail: "Project Gutenberg",
+                    downloadURL: download,
+                    archiveIdentifier: nil
+                )
+                if seen.insert(book.id).inserted { books.append(book) }
+                continue
+            }
+
+            if let rawSlug = doc.id_standard_ebooks?.values.first(where: {
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }) {
+                let slug = rawSlug.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                guard !slug.isEmpty else { continue }
+                let fileName = slug.replacingOccurrences(of: "/", with: "_")
+                let download = URL(string: "https://standardebooks.org/ebooks/\(slug)/downloads/\(fileName).epub?source=feed")
+                let fallbackCover = URL(string: "https://standardebooks.org/ebooks/\(slug)/downloads/cover-thumbnail.jpg")
+                let book = OnlineBook(
+                    id: "se:\(fileName)",
+                    title: title,
+                    author: author,
+                    coverURL: cover ?? fallbackCover,
+                    format: "EPUB",
+                    source: .standardEbooks,
+                    language: language.isEmpty ? "EN" : language,
+                    detail: "Standard Ebooks",
+                    downloadURL: download,
+                    archiveIdentifier: nil
+                )
+                if seen.insert(book.id).inserted { books.append(book) }
+                continue
+            }
+
+            if let archiveID = doc.ia?.values.first(where: {
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }), (doc.ebook_access ?? "").caseInsensitiveCompare("public") == .orderedSame {
+                let identifier = archiveID.trimmingCharacters(in: .whitespacesAndNewlines)
+                let book = OnlineBook(
+                    id: "ia:\(identifier)",
+                    title: title,
+                    author: author,
+                    coverURL: cover ?? URL(string: "https://archive.org/services/img/\(identifier)"),
+                    format: "EPUB",
+                    source: .internetArchive,
+                    language: language,
+                    detail: "Internet Archive",
+                    downloadURL: nil,
+                    archiveIdentifier: identifier
+                )
+                if seen.insert(book.id).inserted { books.append(book) }
+            }
+        }
+
+        return books
+    }
+
+    // MARK: - Internet Archive
+
+    private static func searchInternetArchive(_ query: String) async throws -> [OnlineBook] {
+        let safe = sanitizeLucene(query)
+        guard !safe.isEmpty else { return [] }
+
+        var components = URLComponents(string: "https://archive.org/advancedsearch.php")
+        components?.queryItems = [
+            URLQueryItem(
+                name: "q",
+                value: "(title:(\"\(safe)\") OR creator:(\"\(safe)\")) AND mediatype:texts AND (format:EPUB OR format:\"Text PDF\")"
+            ),
+            URLQueryItem(
+                name: "fl[]",
+                value: "identifier,title,creator,language,format,year,downloads,access-restricted-item,collection"
+            ),
+            URLQueryItem(name: "rows", value: "30"),
+            URLQueryItem(name: "output", value: "json")
+        ]
+        guard let url = components?.url else { throw OnlineCatalogError.badResponse }
+
+        let response: InternetArchiveResponse = try await fetch(url)
+        let docs = response.response?.docs ?? []
+        var books: [OnlineBook] = []
+
+        for doc in docs {
+            guard let rawIdentifier = doc.identifier,
+                  !rawIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                continue
+            }
+            let identifier = rawIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            let collections = (doc.collection?.values ?? []).map { $0.lowercased() }
+            let lending = collections.contains {
+                $0.contains("inlibrary") || $0.contains("printdisabled") || $0.contains("lending")
+            }
+            if doc.accessRestricted == true || lending { continue }
+
+            let formats = doc.format?.values ?? []
+            let format: String
+            if formats.contains(where: { $0.caseInsensitiveCompare("EPUB") == .orderedSame }) {
+                format = "EPUB"
+            } else if formats.contains(where: { $0.uppercased().contains("PDF") }) {
+                format = "PDF"
+            } else {
+                continue
+            }
+
+            let title = (doc.title?.values.first ?? identifier)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let authors = doc.creator?.values ?? []
+            let author = authors.isEmpty ? "Không rõ tác giả" : authors.joined(separator: ", ")
+            let language = (doc.language?.values.first ?? "").uppercased()
+            let year = doc.year?.values.first
+            let downloads = doc.downloads.map { "\($0) lượt tải" }
+            let detail = [year, downloads].compactMap { $0 }.joined(separator: " · ")
+
+            books.append(
+                OnlineBook(
+                    id: "ia:\(identifier)",
+                    title: title.isEmpty ? identifier : title,
+                    author: author,
+                    coverURL: URL(string: "https://archive.org/services/img/\(identifier)"),
+                    format: format,
+                    source: .internetArchive,
+                    language: language,
+                    detail: detail.isEmpty ? "Internet Archive" : detail,
+                    downloadURL: nil,
+                    archiveIdentifier: identifier
+                )
+            )
+        }
+
+        return books
+    }
+
+    private static func internetArchiveFile(identifier: String, format: String) async throws -> URL {
+        guard let metadataURL = URL(string: "https://archive.org/metadata/\(identifier)") else {
+            throw OnlineCatalogError.badResponse
+        }
+
+        let metadata: InternetArchiveMetadata = try await fetch(metadataURL)
+        let files = metadata.files ?? []
+        let wantsPDF = format.uppercased().contains("PDF")
+
+        let candidates = files.filter { file in
+            guard let name = file.name?.lowercased(), !name.isEmpty else { return false }
+            if wantsPDF {
+                return name.hasSuffix(".pdf")
+            }
+            return name.hasSuffix(".epub") || (file.format ?? "").lowercased().contains("epub")
+        }
+
+        let chosen = candidates.first(where: {
+            !($0.name ?? "").lowercased().contains("_advanced")
+        }) ?? candidates.first
+
+        guard let fileName = chosen?.name, !fileName.isEmpty else {
+            throw OnlineCatalogError.noDownload
+        }
+
+        guard var components = URLComponents(string: "https://archive.org/download/\(identifier)") else {
+            throw OnlineCatalogError.badResponse
+        }
+        components.path += "/" + fileName
+        guard let downloadURL = components.url else {
+            throw OnlineCatalogError.badResponse
+        }
+        return downloadURL
+    }
+
+    // MARK: - Helpers
+
+    private static func fetch<T: Decodable>(_ url: URL) async throws -> T {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        request.setValue("Codilux-iOS/0.1", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            throw OnlineCatalogError.badResponse
+        }
+
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw OnlineCatalogError.badResponse
+        }
+    }
+
+    private static func sanitizeLucene(_ text: String) -> String {
+        let invalid = CharacterSet(charactersIn: "+-&|!(){}[]^\"~*?:\\/")
+        let cleaned = text.components(separatedBy: invalid).joined(separator: " ")
+        return cleaned
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+    }
+}
+
+// MARK: - Response models
+
+private struct FlexibleStringList: Decodable {
+    let values: [String]
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let list = try? container.decode([String].self) {
+            values = list
+        } else if let single = try? container.decode(String.self) {
+            values = [single]
+        } else if let numbers = try? container.decode([Int].self) {
+            values = numbers.map(String.init)
+        } else if let number = try? container.decode(Int.self) {
+            values = [String(number)]
+        } else {
+            values = []
+        }
+    }
+}
+
+private struct OpenLibraryResponse: Decodable {
+    let docs: [OpenLibraryDoc]
+}
+
+private struct OpenLibraryDoc: Decodable {
+    let key: String?
+    let title: String?
+    let author_name: FlexibleStringList?
+    let cover_i: Int?
+    let ia: FlexibleStringList?
+    let id_project_gutenberg: FlexibleStringList?
+    let id_standard_ebooks: FlexibleStringList?
+    let language: FlexibleStringList?
+    let ebook_access: String?
+}
+
+private struct InternetArchiveResponse: Decodable {
+    let response: InternetArchiveBody?
+}
+
+private struct InternetArchiveBody: Decodable {
+    let docs: [InternetArchiveDoc]
+}
+
+private struct InternetArchiveDoc: Decodable {
+    let identifier: String?
+    let title: FlexibleStringList?
+    let creator: FlexibleStringList?
+    let format: FlexibleStringList?
+    let language: FlexibleStringList?
+    let year: FlexibleStringList?
+    let downloads: Int?
+    let collection: FlexibleStringList?
+    let accessRestricted: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case identifier, title, creator, format, language, year, downloads, collection
+        case accessRestricted = "access-restricted-item"
+    }
+}
+
+private struct InternetArchiveMetadata: Decodable {
+    let files: [InternetArchiveFile]?
+}
+
+private struct InternetArchiveFile: Decodable {
+    let name: String?
+    let format: String?
+}

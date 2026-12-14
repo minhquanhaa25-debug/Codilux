@@ -38,7 +38,7 @@ struct SettingsView: View {
         }
         .fileImporter(
             isPresented: $showImporter,
-            allowedContentTypes: [.epub, .pdf],
+            allowedContentTypes: ImportFileTypes.allowed,
             allowsMultipleSelection: false
         ) { result in
             switch result {

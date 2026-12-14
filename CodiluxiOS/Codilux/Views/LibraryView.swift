@@ -94,7 +94,7 @@ struct LibraryView: View {
                     EmptyStateView(
                         systemImage: "books.vertical",
                         title: "Chưa có cuốn nào",
-                        message: "Thêm EPUB hoặc PDF từ máy, hoặc tải sách miễn phí ở tab Khám phá.",
+                        message: "Thêm EPUB, PDF, TXT, FB2 hoặc CBZ từ máy, hoặc tải sách miễn phí ở tab Khám phá.",
                         palette: palette,
                         actionTitle: "Thêm sách",
                         action: onImport

@@ -8,7 +8,7 @@ enum LibraryImportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unsupported: return "Chỉ hỗ trợ file EPUB hoặc PDF."
+        case .unsupported: return "Chỉ hỗ trợ EPUB, PDF, TXT, FB2 hoặc CBZ."
         case .copyFailed: return "Không sao chép được file vào thư viện."
         }
     }
@@ -90,6 +90,14 @@ final class LibraryStore: ObservableObject {
         cacheRoot.appendingPathComponent(book.id.uuidString, isDirectory: true)
     }
 
+    func comicPages(for book: Book) throws -> [URL] {
+        let directory = cacheDir(for: book)
+        let pagesDirectory = directory.appendingPathComponent("Pages", isDirectory: true)
+        let existing = ComicParser.pageURLs(in: pagesDirectory)
+        if !existing.isEmpty { return existing }
+        return try ComicParser.extract(cbzURL: fileURL(for: book), to: directory)
+    }
+
     // MARK: - Nhập sách
 
     func importBook(from url: URL) throws -> Book {
@@ -99,13 +107,14 @@ final class LibraryStore: ObservableObject {
         }
 
         let ext = url.pathExtension.lowercased()
-        guard ext == "epub" || ext == "pdf" else {
+        guard ["epub", "pdf", "txt", "fb2", "cbz"].contains(ext) else {
             throw LibraryImportError.unsupported
         }
 
         let id = UUID()
         let fileName = "\(id.uuidString).\(ext)"
         let destination = booksURL.appendingPathComponent(fileName)
+        let cacheDirectory = cacheRoot.appendingPathComponent(id.uuidString, isDirectory: true)
 
         do {
             if fm.fileExists(atPath: destination.path) {
@@ -118,9 +127,10 @@ final class LibraryStore: ObservableObject {
 
         do {
             let book: Book
+            let fallbackTitle = url.deletingPathExtension().lastPathComponent
 
-            if ext == "epub" {
-                let cacheDirectory = cacheRoot.appendingPathComponent(id.uuidString, isDirectory: true)
+            switch ext {
+            case "epub":
                 let parsed = try EpubParser.extractAndParse(epubURL: destination, to: cacheDirectory)
 
                 var coverFileName: String?
@@ -140,7 +150,8 @@ final class LibraryStore: ObservableObject {
                     coverFileName: coverFileName,
                     totalPages: parsed.chapters.count
                 )
-            } else {
+
+            case "pdf":
                 let document = PDFDocument(url: destination)
                 let pageCount = document?.pageCount ?? 0
 
@@ -157,13 +168,59 @@ final class LibraryStore: ObservableObject {
 
                 book = Book(
                     id: id,
-                    title: url.deletingPathExtension().lastPathComponent,
+                    title: fallbackTitle,
                     author: "Không rõ",
                     kind: .pdf,
                     fileName: fileName,
                     coverFileName: coverFileName,
                     totalPages: pageCount
                 )
+
+            case "txt", "fb2":
+                let kind: BookKind = ext == "txt" ? .txt : .fb2
+                let info = try TextBookBuilder.build(
+                    from: destination,
+                    kind: kind,
+                    cacheDirectory: cacheDirectory,
+                    fallbackTitle: fallbackTitle
+                )
+
+                book = Book(
+                    id: id,
+                    title: info.title,
+                    author: info.author,
+                    kind: kind,
+                    fileName: fileName,
+                    coverFileName: nil,
+                    totalPages: 1
+                )
+
+            case "cbz":
+                let pages = try ComicParser.extract(cbzURL: destination, to: cacheDirectory)
+
+                var coverFileName: String?
+                if let first = pages.first,
+                   let data = try? Data(contentsOf: first),
+                   !data.isEmpty {
+                    let coverExt = first.pathExtension.lowercased()
+                    let name = "\(id.uuidString).\(coverExt.isEmpty ? "jpg" : coverExt)"
+                    if (try? data.write(to: coversURL.appendingPathComponent(name))) != nil {
+                        coverFileName = name
+                    }
+                }
+
+                book = Book(
+                    id: id,
+                    title: fallbackTitle,
+                    author: "Không rõ",
+                    kind: .cbz,
+                    fileName: fileName,
+                    coverFileName: coverFileName,
+                    totalPages: pages.count
+                )
+
+            default:
+                throw LibraryImportError.unsupported
             }
 
             books.insert(book, at: 0)
@@ -171,6 +228,7 @@ final class LibraryStore: ObservableObject {
             return book
         } catch {
             try? fm.removeItem(at: destination)
+            try? fm.removeItem(at: cacheDirectory)
             throw error
         }
     }

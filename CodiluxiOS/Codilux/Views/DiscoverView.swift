@@ -7,11 +7,12 @@ struct DiscoverView: View {
     var onOpen: (Book) -> Void
 
     @State private var query = ""
-    @State private var results: [GutendexBook] = []
+    @State private var source: OnlineSource = .gutenberg
+    @State private var results: [OnlineBook] = []
     @State private var loading = false
     @State private var hasSearched = false
     @State private var errorText: String?
-    @State private var downloadingID: Int?
+    @State private var downloadingID: String?
 
     private var palette: PaperPalette { PaperPalette.make(colorScheme == .dark) }
 
@@ -23,10 +24,11 @@ struct DiscoverView: View {
                 header
                 GlassSearchField(
                     text: $query,
-                    placeholder: "Tìm sách trên Project Gutenberg",
+                    placeholder: "Tìm sách theo tên hoặc tác giả",
                     palette: palette,
                     onSubmit: { runSearch() }
                 )
+                sourceRow
                 content
             }
             .padding(.horizontal, 20)
@@ -41,9 +43,40 @@ struct DiscoverView: View {
                 .font(EditorialFont.serif(30, weight: .medium))
                 .foregroundColor(palette.ink)
 
-            Text("Sách công cộng miễn phí · Project Gutenberg")
+            Text("Sách công cộng miễn phí · nhiều nguồn mở")
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundColor(palette.inkMuted)
+        }
+    }
+
+    private var sourceRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(OnlineSource.searchSources) { item in
+                    Button {
+                        guard source != item else { return }
+                        source = item
+                        if hasSearched,
+                           !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            runSearch(for: item)
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: item.systemImage)
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(item.title)
+                                .font(.system(size: 11.5, weight: source == item ? .semibold : .medium))
+                        }
+                        .foregroundColor(source == item ? palette.onAccent : palette.ink)
+                        .padding(.horizontal, 12)
+                        .frame(height: 32)
+                        .background(
+                            Capsule().fill(source == item ? palette.accent : palette.chip.opacity(0.68))
+                        )
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                }
+            }
         }
     }
 
@@ -58,7 +91,7 @@ struct DiscoverView: View {
                 EmptyStateView(
                     systemImage: "magnifyingglass",
                     title: "Không có kết quả",
-                    message: "Thử từ khoá khác, hoặc tìm bằng tiếng Anh để có nhiều sách hơn.",
+                    message: "Thử từ khoá khác, hoặc đổi nguồn sách ở trên. Tìm bằng tiếng Anh thường có nhiều kết quả hơn.",
                     palette: palette
                 )
             } else {
@@ -79,7 +112,7 @@ struct DiscoverView: View {
                         .font(EditorialFont.serif(19, weight: .medium))
                         .foregroundColor(palette.ink)
 
-                    Text("Gõ tên sách hoặc tác giả ở trên. Codilux sẽ tải EPUB về tủ sách, không cần tài khoản.")
+                    Text("Chọn nguồn rồi gõ tên sách hoặc tác giả. Codilux tải EPUB/PDF về tủ sách, không cần tài khoản.")
                         .font(.system(size: 12.5))
                         .foregroundColor(palette.inkMuted)
                         .lineSpacing(2)
@@ -97,11 +130,16 @@ struct DiscoverView: View {
                 }
             }
 
-            HStack(spacing: 6) {
-                Image(systemName: "globe.asia.australia")
-                    .font(.system(size: 11))
-                Text("Nguồn: gutendex.com · Hơn 70.000 đầu sách")
-                    .font(.system(size: 10.5))
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Image(systemName: "globe.asia.australia")
+                        .font(.system(size: 11))
+                    Text("Gutenberg · Open Library · Internet Archive")
+                        .font(.system(size: 10.5))
+                }
+                Text("Một số sách chỉ có bản mượn hoặc không công khai sẽ được ẩn để bạn chỉ thấy sách tải được.")
+                    .font(.system(size: 10))
+                    .lineSpacing(2)
             }
             .foregroundColor(palette.inkMuted)
         }
@@ -114,7 +152,7 @@ struct DiscoverView: View {
         VStack(spacing: 14) {
             ProgressView()
                 .tint(palette.ink)
-            Text("Đang tìm trên Project Gutenberg…")
+            Text("Đang tìm trên \(source.title)…")
                 .font(.system(size: 12.5))
                 .foregroundColor(palette.inkMuted)
         }
@@ -132,6 +170,7 @@ struct DiscoverView: View {
                 .font(.system(size: 12.5))
                 .foregroundColor(palette.ink)
                 .multilineTextAlignment(.center)
+                .lineSpacing(2)
 
             InkButton(title: "Thử lại", palette: palette, systemImage: "arrow.clockwise") {
                 runSearch()
@@ -145,7 +184,7 @@ struct DiscoverView: View {
     private var resultsList: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                SectionEyebrow(text: "\(results.count) kết quả", palette: palette)
+                SectionEyebrow(text: "\(results.count) kết quả · \(source.title)", palette: palette)
                 Spacer()
                 if downloadingID != nil {
                     HStack(spacing: 6) {
@@ -160,20 +199,22 @@ struct DiscoverView: View {
             ForEach(results) { item in
                 DiscoverBookRow(
                     book: item,
-                    coverURL: GutendexClient.coverURL(for: item),
                     palette: palette,
                     isDownloading: downloadingID == item.id
                 ) {
                     download(item)
                 }
+                .disabled(downloadingID != nil)
             }
         }
     }
 
-    private func runSearch(_ text: String? = nil) {
-        let value = (text ?? query).trimmingCharacters(in: .whitespacesAndNewlines)
+    private func runSearch(for targetSource: OnlineSource? = nil) {
+        let target = targetSource ?? source
+        let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, !loading else { return }
 
+        source = target
         query = value
         hasSearched = true
         loading = true
@@ -182,7 +223,7 @@ struct DiscoverView: View {
 
         Task { @MainActor in
             do {
-                results = try await GutendexClient.search(value)
+                results = try await OnlineCatalog.search(value, source: target)
             } catch {
                 errorText = error.localizedDescription
             }
@@ -190,19 +231,15 @@ struct DiscoverView: View {
         }
     }
 
-    private func download(_ item: GutendexBook) {
+    private func download(_ item: OnlineBook) {
         guard downloadingID == nil else { return }
-        guard let url = GutendexClient.epubURL(for: item) else {
-            errorText = "Sách này không có bản EPUB. Thử một kết quả khác nhé."
-            return
-        }
 
         downloadingID = item.id
         errorText = nil
 
         Task { @MainActor in
             do {
-                let temp = try await GutendexClient.download(url)
+                let temp = try await OnlineCatalog.download(item)
                 let imported = try library.importBook(from: temp)
                 try? FileManager.default.removeItem(at: temp)
                 downloadingID = nil
@@ -216,15 +253,14 @@ struct DiscoverView: View {
 }
 
 private struct DiscoverBookRow: View {
-    let book: GutendexBook
-    let coverURL: URL?
+    let book: OnlineBook
     let palette: PaperPalette
     let isDownloading: Bool
     let onTap: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            AsyncImage(url: coverURL) { phase in
+            AsyncImage(url: book.coverURL) { phase in
                 switch phase {
                 case .success(let image):
                     image
@@ -252,23 +288,30 @@ private struct DiscoverBookRow: View {
                     .foregroundColor(palette.ink)
                     .lineLimit(2)
 
-                Text(book.authorLine)
+                Text(book.author)
                     .font(.system(size: 11))
                     .foregroundColor(palette.inkMuted)
                     .lineLimit(1)
 
                 HStack(spacing: 6) {
-                    StatusBadge(text: "EPUB", palette: palette)
-                    Text(book.languageLine)
-                        .font(.system(size: 9.5, weight: .medium))
+                    StatusBadge(text: book.formatBadge, palette: palette)
+                    Text(book.source.title)
+                        .font(.system(size: 9.5, weight: .semibold))
                         .foregroundColor(palette.inkMuted)
-                    if let count = book.downloadCount {
-                        Text("· \(count) lượt tải")
-                            .font(.system(size: 9.5))
+                    if !book.language.isEmpty {
+                        Text("· \(book.language)")
+                            .font(.system(size: 9.5, weight: .medium))
                             .foregroundColor(palette.inkMuted)
                     }
                 }
                 .padding(.top, 2)
+
+                if let detail = book.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.system(size: 9.5))
+                        .foregroundColor(palette.inkMuted)
+                        .lineLimit(1)
+                }
             }
 
             Spacer(minLength: 0)

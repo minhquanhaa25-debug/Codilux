@@ -21,6 +21,7 @@ struct ReaderScreen: View {
     @State private var initialScroll: Double
     @State private var chapterText = ""
     @State private var pageText = ""
+    @State private var comicPages: [URL] = []
     @State private var showSettings = false
     @State private var showTOC = false
     @State private var saveWork: DispatchWorkItem?
@@ -41,7 +42,7 @@ struct ReaderScreen: View {
     private var chapterCount: Int { max(epub?.chapters.count ?? book.totalPages, 1) }
 
     private var subtitle: String {
-        if book.kind == .epub {
+        if book.kind.usesWebReader {
             if let epub, chapterIndex < epub.chapters.count {
                 return epub.chapters[chapterIndex].title
             }
@@ -62,7 +63,7 @@ struct ReaderScreen: View {
     }
 
     private var currentText: String {
-        book.kind == .epub ? chapterText : pageText
+        book.kind.usesWebReader ? chapterText : pageText
     }
 
     var body: some View {
@@ -80,9 +81,11 @@ struct ReaderScreen: View {
         }
         .preferredColorScheme(readerTheme.isDark ? .dark : .light)
         .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
             prepare()
         }
         .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
             persistProgress()
             saveWork?.cancel()
             tts.stop()
@@ -118,11 +121,13 @@ struct ReaderScreen: View {
 
             Spacer(minLength: 4)
 
-            chromeButton(tts.isSpeaking ? "speaker.wave.3.fill" : "speaker.wave.2", active: tts.isSpeaking) {
-                toggleTTS()
+            if book.kind != .cbz {
+                chromeButton(tts.isSpeaking ? "speaker.wave.3.fill" : "speaker.wave.2", active: tts.isSpeaking) {
+                    toggleTTS()
+                }
             }
 
-            if book.kind == .epub {
+            if book.kind.supportsTOC {
                 chromeButton("list.bullet") {
                     showTOC = true
                 }
@@ -166,7 +171,7 @@ struct ReaderScreen: View {
     private var content: some View {
         if let loadError {
             errorView(loadError)
-        } else if book.kind == .epub {
+        } else if book.kind.usesWebReader {
             if let epub, !epub.chapters.isEmpty {
                 let safeIndex = min(chapterIndex, epub.chapters.count - 1)
                 EpubWebView(
@@ -185,6 +190,16 @@ struct ReaderScreen: View {
                 .background(readerTheme.background)
             } else {
                 loadingView
+            }
+        } else if book.kind == .cbz {
+            if comicPages.isEmpty {
+                loadingView
+            } else {
+                CbzReaderView(pages: comicPages, pageIndex: $pageIndex) { index in
+                    progress = Double(index + 1) / Double(max(totalPages, 1))
+                    scheduleSave()
+                }
+                .background(readerTheme.background)
             }
         } else {
             PdfKitView(
@@ -234,7 +249,7 @@ struct ReaderScreen: View {
 
     @ViewBuilder
     private var bottomBar: some View {
-        if book.kind == .epub {
+        if book.kind.usesWebReader {
             HStack(spacing: 12) {
                 chapterNavButton("chevron.left", disabled: chapterIndex <= 0) {
                     goToChapter(chapterIndex - 1)
@@ -391,26 +406,26 @@ struct ReaderScreen: View {
 
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(Array((epub?.chapters ?? []).enumerated()), id: \.element.id) { index, chapter in
+                        ForEach(epub?.chapters ?? []) { chapter in
                             Button {
-                                goToChapter(index)
+                                goToChapter(chapter.id)
                                 showTOC = false
                             } label: {
                                 HStack(spacing: 12) {
-                                    Text("\(index + 1)")
+                                    Text("\(chapter.id + 1)")
                                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                                         .foregroundColor(palette.inkMuted)
                                         .frame(width: 26, alignment: .trailing)
 
                                     Text(chapter.title)
-                                        .font(.system(size: 13.5, weight: index == chapterIndex ? .semibold : .regular))
+                                        .font(.system(size: 13.5, weight: chapter.id == chapterIndex ? .semibold : .regular))
                                         .foregroundColor(palette.ink)
                                         .lineLimit(2)
                                         .multilineTextAlignment(.leading)
 
                                     Spacer(minLength: 8)
 
-                                    if index == chapterIndex {
+                                    if chapter.id == chapterIndex {
                                         Image(systemName: "bookmark.fill")
                                             .font(.system(size: 10))
                                             .foregroundColor(palette.inkMuted)
@@ -418,7 +433,7 @@ struct ReaderScreen: View {
                                 }
                                 .padding(.horizontal, 18)
                                 .padding(.vertical, 12)
-                                .background(index == chapterIndex ? palette.chip.opacity(0.5) : Color.clear)
+                                .background(chapter.id == chapterIndex ? palette.chip.opacity(0.5) : Color.clear)
                             }
                             .buttonStyle(.plain)
 
@@ -439,7 +454,8 @@ struct ReaderScreen: View {
     private func prepare() {
         library.markOpened(book.id)
 
-        if book.kind == .epub {
+        switch book.kind {
+        case .epub:
             do {
                 let parsed = try EpubParser.ensureBook(
                     epubURL: library.fileURL(for: book),
@@ -456,11 +472,55 @@ struct ReaderScreen: View {
             } catch {
                 loadError = error.localizedDescription
             }
-        } else {
+
+        case .txt, .fb2:
+            do {
+                let cacheDirectory = library.cacheDir(for: book)
+                let indexURL = cacheDirectory.appendingPathComponent("index.html")
+                if !FileManager.default.fileExists(atPath: indexURL.path) {
+                    _ = try TextBookBuilder.build(
+                        from: library.fileURL(for: book),
+                        kind: book.kind,
+                        cacheDirectory: cacheDirectory,
+                        fallbackTitle: book.title
+                    )
+                }
+                let chapter = EpubChapter(id: 0, href: "index.html", url: indexURL, title: book.title)
+                let metadata = EpubMetadata(
+                    title: book.title,
+                    author: book.author,
+                    coverData: nil,
+                    coverExtension: "jpg"
+                )
+                epub = EpubBook(
+                    rootURL: cacheDirectory,
+                    opfURL: indexURL,
+                    metadata: metadata,
+                    chapters: [chapter]
+                )
+                chapterIndex = 0
+                progress = min(1, max(0, scrollFraction))
+            } catch {
+                loadError = error.localizedDescription
+            }
+
+        case .pdf:
             if totalPages <= 0 {
                 totalPages = PDFDocument(url: library.fileURL(for: book))?.pageCount ?? 0
             }
             progress = Double(pageIndex + 1) / Double(max(totalPages, 1))
+
+        case .cbz:
+            do {
+                comicPages = try library.comicPages(for: book)
+                totalPages = comicPages.count
+                if pageIndex >= totalPages {
+                    pageIndex = 0
+                }
+                progress = Double(pageIndex + 1) / Double(max(totalPages, 1))
+            } catch {
+                loadError = error.localizedDescription
+            }
         }
     }
 
@@ -495,7 +555,7 @@ struct ReaderScreen: View {
     }
 
     private func persistProgress() {
-        if book.kind == .epub {
+        if book.kind.usesWebReader {
             library.setProgress(
                 bookID: book.id,
                 progress: progress,

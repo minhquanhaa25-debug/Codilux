@@ -3,12 +3,40 @@ import Foundation
 enum BookKind: String, Codable, CaseIterable {
     case epub
     case pdf
+    case txt
+    case fb2
+    case cbz
 
     var badge: String {
         switch self {
         case .epub: return "EPUB"
         case .pdf: return "PDF"
+        case .txt: return "TXT"
+        case .fb2: return "FB2"
+        case .cbz: return "CBZ"
         }
+    }
+
+    var label: String {
+        switch self {
+        case .epub: return "Sách EPUB"
+        case .pdf: return "Tài liệu PDF"
+        case .txt: return "Văn bản TXT"
+        case .fb2: return "Sách FB2"
+        case .cbz: return "Truyện tranh CBZ"
+        }
+    }
+
+    var usesWebReader: Bool {
+        self == .epub || self == .txt || self == .fb2
+    }
+
+    var usesPages: Bool {
+        self == .pdf || self == .cbz
+    }
+
+    var supportsTOC: Bool {
+        self == .epub
     }
 }
 

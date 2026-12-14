@@ -85,7 +85,7 @@ struct RootView: View {
         .preferredColorScheme(settingsStore.settings.themeMode.colorScheme)
         .fileImporter(
             isPresented: $showImporter,
-            allowedContentTypes: [.epub, .pdf],
+            allowedContentTypes: ImportFileTypes.allowed,
             allowsMultipleSelection: false
         ) { result in
             switch result {

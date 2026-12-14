@@ -95,7 +95,7 @@ struct HomeView: View {
                         ThinProgress(value: book.progress, palette: palette, height: 3)
 
                         HStack {
-                            Text(book.kind == .epub ? "Chương \(book.chapterIndex + 1)" : "Trang \(book.pageIndex + 1)")
+                            Text(book.kind.usesWebReader ? "Chương \(book.chapterIndex + 1)" : "Trang \(book.pageIndex + 1)")
                                 .font(.system(size: 10.5))
                                 .foregroundColor(palette.inkMuted)
 
@@ -128,7 +128,7 @@ struct HomeView: View {
                         .font(EditorialFont.serif(19, weight: .medium))
                         .foregroundColor(palette.ink)
 
-                    Text("Thêm EPUB hoặc PDF, hoặc tải sách miễn phí từ Project Gutenberg.")
+                    Text("Thêm EPUB, PDF, TXT, FB2 hoặc CBZ, hoặc tải sách miễn phí từ các nguồn mở.")
                         .font(.system(size: 12.5))
                         .foregroundColor(palette.inkMuted)
                         .lineSpacing(2)
@@ -221,11 +221,11 @@ struct HomeView: View {
         } label: {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
-                    SectionEyebrow(text: "Project Gutenberg", palette: palette)
+                    SectionEyebrow(text: "Sách công cộng", palette: palette)
                     Text("Khám phá kho sách miễn phí")
                         .font(EditorialFont.serif(18, weight: .medium))
                         .foregroundColor(palette.ink)
-                    Text("Hơn 70.000 đầu sách công cộng, tải EPUB trực tiếp.")
+                    Text("Hơn 70.000 đầu sách công cộng từ Gutenberg, Open Library và Internet Archive.")
                         .font(.system(size: 11.5))
                         .foregroundColor(palette.inkMuted)
                         .lineSpacing(2)
