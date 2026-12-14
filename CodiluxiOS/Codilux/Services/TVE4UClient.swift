@@ -20,7 +20,7 @@ enum TVE4UClient {
     }
 
     private static let browserUA =
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
+        "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Mobile Safari/537.36"
 
     private static let skipPrefixes = ["[Mua]", "Yêu cầu sách", "Mục lục"]
 
@@ -167,15 +167,10 @@ enum TVE4UClient {
             with: "",
             in: cleaned
         )
-        cleaned = replacing(
-            #"\s*-\s*(?:Bản\s*PDF|PDF|Bản\s*đẹp|Sách\s*scan|Full)\s*$"#,
-            with: "",
-            in: cleaned
-        )
 
         let upper = cleaned.uppercased()
         let format: String
-        if upper.contains("[PDF") || upper.contains("PDF SCAN") || upper.contains(".PDF") {
+        if upper.contains("[PDF") || upper.contains("PDF SCAN") || upper.contains(".PDF") || upper.contains("BẢN PDF") {
             format = "PDF"
         } else if upper.contains("[MOBI") || upper.contains("[PRC") {
             format = "MOBI"
@@ -184,6 +179,12 @@ enum TVE4UClient {
         } else {
             format = "EPUB"
         }
+
+        cleaned = replacing(
+            #"\s*-\s*(?:Bản\s*PDF|PDF|Bản\s*đẹp|Sách\s*scan|Full)\s*$"#,
+            with: "",
+            in: cleaned
+        )
 
         cleaned = replacing(
             #"\[(?:EPUB|PDF|MOBI|AZW3|PRC|Bản đẹp|Sách scan|Full)[^\]]*\]"#,
