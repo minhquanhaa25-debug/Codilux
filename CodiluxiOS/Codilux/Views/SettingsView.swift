@@ -303,7 +303,7 @@ struct SettingsView: View {
 
     private var backupCard: some View {
         settingsCard(title: "Sao lưu & khôi phục") {
-            Text("Xuất toàn bộ sách, bìa và tiến độ đọc thành một tệp ZIP để giữ lại khi cài lại app hoặc đổi máy.")
+            Text("Xuất toàn bộ sách gốc (EPUB, PDF, TXT, FB2, CBZ), ảnh bìa và tiến độ đọc thành một tệp ZIP để giữ lại khi cài lại app hoặc đổi máy.")
                 .font(.system(size: 11.5))
                 .foregroundColor(palette.inkMuted)
                 .lineSpacing(2)
@@ -339,7 +339,7 @@ struct SettingsView: View {
             .buttonStyle(PressableButtonStyle())
             .disabled(isRestoring)
 
-            Text("Bản sao lưu dùng riêng cho Codilux iOS; không trộn với bản Android.")
+            Text("Tệp ZIP chứa đúng file sách bạn đã nhập, kể cả CBZ. Bản sao lưu dùng riêng cho Codilux iOS; không trộn với bản Android.")
                 .font(.system(size: 10.5))
                 .foregroundColor(palette.inkMuted)
         }

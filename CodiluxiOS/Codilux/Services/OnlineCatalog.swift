@@ -7,11 +7,12 @@ enum OnlineSource: String, CaseIterable, Identifiable {
     case openStax
     case wikisource
     case standardEbooks
+    case tve4u
 
     var id: String { rawValue }
 
     static var searchSources: [OnlineSource] {
-        [.gutenberg, .openLibrary, .internetArchive, .openStax, .wikisource]
+        [.gutenberg, .openLibrary, .internetArchive, .standardEbooks, .openStax, .wikisource, .tve4u]
     }
 
     var title: String {
@@ -22,6 +23,7 @@ enum OnlineSource: String, CaseIterable, Identifiable {
         case .openStax: return "OpenStax"
         case .wikisource: return "Wikisource"
         case .standardEbooks: return "Standard Ebooks"
+        case .tve4u: return "TVE-4U"
         }
     }
 
@@ -33,11 +35,12 @@ enum OnlineSource: String, CaseIterable, Identifiable {
         case .openStax: return "graduationcap"
         case .wikisource: return "doc.text.magnifyingglass"
         case .standardEbooks: return "text.book.closed"
+        case .tve4u: return "person.2"
         }
     }
 }
 
-struct OnlineBook: Identifiable {
+struct OnlineBook: Identifiable, Sendable {
     let id: String
     let title: String
     let author: String
@@ -48,8 +51,40 @@ struct OnlineBook: Identifiable {
     let detail: String?
     let downloadURL: URL?
     let archiveIdentifier: String?
+    let webURL: URL?
+
+    init(
+        id: String,
+        title: String,
+        author: String,
+        coverURL: URL?,
+        format: String,
+        source: OnlineSource,
+        language: String,
+        detail: String?,
+        downloadURL: URL?,
+        archiveIdentifier: String?,
+        webURL: URL? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.author = author
+        self.coverURL = coverURL
+        self.format = format
+        self.source = source
+        self.language = language
+        self.detail = detail
+        self.downloadURL = downloadURL
+        self.archiveIdentifier = archiveIdentifier
+        self.webURL = webURL
+    }
 
     var formatBadge: String { format.uppercased() }
+
+    /// Sách chỉ có thể mở trên trang nguồn (ví dụ chủ đề TVE-4U cần đăng nhập để tải).
+    var needsExternalOpen: Bool {
+        downloadURL == nil && archiveIdentifier == nil && webURL != nil
+    }
 }
 
 enum OnlineCatalogError: LocalizedError {
@@ -81,7 +116,9 @@ enum OnlineCatalog {
         case .wikisource:
             return try await searchWikisource(text)
         case .standardEbooks:
-            return try await searchOpenLibrary(text)
+            return try await searchStandardEbooks(text)
+        case .tve4u:
+            return try await TVE4UClient.search(text)
         }
     }
 
@@ -402,6 +439,58 @@ enum OnlineCatalog {
         return response.query?.search ?? []
     }
 
+    // MARK: - Standard Ebooks
+
+    private static func searchStandardEbooks(_ query: String) async throws -> [OnlineBook] {
+        var components = URLComponents(string: "https://standardebooks.org/ebooks")
+        components?.queryItems = [URLQueryItem(name: "query", value: query)]
+        guard let url = components?.url else { throw OnlineCatalogError.badResponse }
+
+        let html = try await fetchHTML(url)
+        let chunks = html.components(separatedBy: "<li typeof=\"schema:Book\"")
+        var seen = Set<String>()
+        var books: [OnlineBook] = []
+
+        for chunk in chunks.dropFirst() {
+            guard let slug = firstCapture(#"about="/ebooks/([^"]+)""#, in: chunk) else { continue }
+            guard let rawTitle = firstCapture(#"<span property="schema:name">(.*?)</span>"#, in: chunk) else { continue }
+
+            let title = decodeHTMLEntities(stripTags(rawTitle))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { continue }
+
+            let author = firstCapture(#"<p class="author".*?<span property="schema:name">(.*?)</span>"#, in: chunk)
+                .map { decodeHTMLEntities(stripTags($0)).trimmingCharacters(in: .whitespacesAndNewlines) }
+            let fileName = slug.replacingOccurrences(of: "/", with: "_")
+
+            guard seen.insert(fileName).inserted else { continue }
+            guard let download = URL(string: "https://standardebooks.org/ebooks/\(slug)/downloads/\(fileName).epub?source=feed") else {
+                continue
+            }
+
+            let cover: URL? = firstCapture(#"<img src="(/images/covers/[^"]+)""#, in: chunk)
+                .flatMap { URL(string: "https://standardebooks.org\($0)") }
+
+            books.append(
+                OnlineBook(
+                    id: "se:\(fileName)",
+                    title: title,
+                    author: author?.isEmpty == false ? author! : "Standard Ebooks",
+                    coverURL: cover,
+                    format: "EPUB",
+                    source: .standardEbooks,
+                    language: "EN",
+                    detail: "Standard Ebooks · EPUB chuẩn",
+                    downloadURL: download,
+                    archiveIdentifier: nil
+                )
+            )
+            if books.count >= 24 { break }
+        }
+
+        return books
+    }
+
     // MARK: - Internet Archive
 
     private static func searchInternetArchive(_ query: String) async throws -> [OnlineBook] {
@@ -532,6 +621,93 @@ enum OnlineCatalog {
         } catch {
             throw OnlineCatalogError.badResponse
         }
+    }
+
+    private static func fetchHTML(_ url: URL) async throws -> String {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1",
+            forHTTPHeaderField: "User-Agent"
+        )
+        request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            throw OnlineCatalogError.badResponse
+        }
+        return String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+    }
+
+    private static func firstCapture(_ pattern: String, in text: String) -> String? {
+        guard let regex = try? NSRegularExpression(
+            pattern: pattern,
+            options: [.caseInsensitive, .dotMatchesLineSeparators]
+        ) else { return nil }
+
+        let ns = text as NSString
+        guard let match = regex.firstMatch(
+            in: text,
+            range: NSRange(location: 0, length: ns.length)
+        ), match.numberOfRanges > 1 else { return nil }
+
+        let range = match.range(at: 1)
+        guard range.location != NSNotFound else { return nil }
+        return ns.substring(with: range)
+    }
+
+    private static func stripTags(_ text: String) -> String {
+        text.replacingOccurrences(
+            of: "<[^>]+>",
+            with: " ",
+            options: .regularExpression
+        )
+    }
+
+    private static func decodeHTMLEntities(_ text: String) -> String {
+        var value = text
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&#x27;", with: "'")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+
+        guard let regex = try? NSRegularExpression(pattern: "&#(?:x([0-9a-fA-F]+)|([0-9]+));") else {
+            return value
+        }
+
+        let matches = regex.matches(
+            in: value,
+            range: NSRange(location: 0, length: (value as NSString).length)
+        ).reversed()
+
+        for match in matches {
+            let ns = value as NSString
+            let hexRange = match.range(at: 1)
+            let decRange = match.range(at: 2)
+            let scalar: UInt32?
+
+            if hexRange.location != NSNotFound {
+                scalar = UInt32(ns.substring(with: hexRange), radix: 16)
+            } else if decRange.location != NSNotFound {
+                scalar = UInt32(ns.substring(with: decRange))
+            } else {
+                scalar = nil
+            }
+
+            if let scalar, let unicode = UnicodeScalar(scalar) {
+                value = (value as NSString).replacingCharacters(
+                    in: match.range,
+                    with: String(Character(unicode))
+                )
+            }
+        }
+
+        return value
     }
 
     private static func normalizedWords(_ text: String) -> [String] {

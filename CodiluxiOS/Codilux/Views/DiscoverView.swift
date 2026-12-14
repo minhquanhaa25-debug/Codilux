@@ -3,6 +3,7 @@ import SwiftUI
 struct DiscoverView: View {
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openURL) private var openURL
 
     var onOpen: (Book) -> Void
 
@@ -134,10 +135,10 @@ struct DiscoverView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "globe.asia.australia")
                         .font(.system(size: 11))
-                    Text("Gutenberg · Open Library · Internet Archive · OpenStax · Wikisource")
+                    Text("Gutenberg · Open Library · Internet Archive · Standard Ebooks · OpenStax · Wikisource · TVE-4U")
                         .font(.system(size: 10.5))
                 }
-                Text("Một số sách chỉ có bản mượn hoặc không công khai sẽ được ẩn để bạn chỉ thấy sách tải được. Wikisource cho phép tải EPUB tiếng Việt miễn phí.")
+                Text("Sách công cộng tải trực tiếp từ các kho mở. TVE-4U là diễn đàn sách tiếng Việt: kết quả sẽ mở trang chủ đề để bạn đăng nhập và tải, sau đó nhập lại vào Codilux.")
                     .font(.system(size: 10))
                     .lineSpacing(2)
             }
@@ -234,6 +235,11 @@ struct DiscoverView: View {
     private func download(_ item: OnlineBook) {
         guard downloadingID == nil else { return }
 
+        if item.needsExternalOpen, let web = item.webURL {
+            openURL(web)
+            return
+        }
+
         downloadingID = item.id
         errorText = nil
 
@@ -246,7 +252,11 @@ struct DiscoverView: View {
                 onOpen(imported)
             } catch {
                 downloadingID = nil
-                errorText = error.localizedDescription
+                if let web = item.webURL {
+                    openURL(web)
+                } else {
+                    errorText = error.localizedDescription
+                }
             }
         }
     }
@@ -326,7 +336,7 @@ private struct DiscoverBookRow: View {
                         .scaleEffect(0.62)
                         .tint(palette.ink)
                 } else {
-                    Image(systemName: "arrow.down")
+                    Image(systemName: book.needsExternalOpen ? "safari" : "arrow.down")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(palette.ink)
                 }

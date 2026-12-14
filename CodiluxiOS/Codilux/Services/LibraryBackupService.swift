@@ -63,7 +63,7 @@ enum LibraryBackupService {
             if fm.fileExists(atPath: file.path) {
                 try archive.addEntry(
                     with: "Books/\(book.fileName)",
-                    relativeTo: booksURL,
+                    relativeTo: booksURL.deletingLastPathComponent(),
                     compressionMethod: .deflate
                 )
             }
@@ -73,7 +73,7 @@ enum LibraryBackupService {
                 if fm.fileExists(atPath: cover.path) {
                     try archive.addEntry(
                         with: "Covers/\(coverName)",
-                        relativeTo: coversURL,
+                        relativeTo: coversURL.deletingLastPathComponent(),
                         compressionMethod: .deflate
                     )
                 }
