@@ -1,8 +1,8 @@
 # Codilux
 
-**English** | [Tiếng Việt](README.md)
+**English** | [Tiếng Việt](README.md) | [Official Website](https://minhquanhaa25-debug.github.io/Codilux/) · [Releases](https://github.com/minhquanhaa25-debug/Codilux/releases) · [Apache-2.0 License](LICENSE)
 
-An ebook reader for Android and Windows (beta), with a liquid glass interface.
+An open-source ebook reader for Android, iOS (beta) and Windows (beta), with a liquid glass interface.
 
 ## Preview
 
@@ -25,9 +25,9 @@ An ebook reader for Android and Windows (beta), with a liquid glass interface.
 
 ## Requirements
 
-- Android 14 or later (minSdk 34)
+- Android 14 or later (or Android 7+ with Codilux Lite)
+- iOS 16 or later: [iOS 1.0 beta](https://github.com/minhquanhaa25-debug/Codilux/releases/tag/ios-v1.0-beta) (`.ipa` and Simulator `.zip` in Releases)
 - Windows 10/11 (64-bit): beta 1.8.0, a portable zip in Releases
-- iOS: coming soon
 
 ## Download
 
@@ -61,6 +61,12 @@ The APK is located at app/build/outputs/apk/release/app-release.apk.
 - Windows 1.8.0 beta: the first Windows release (64-bit, portable, 08/12/2026)
 - v1.9.0: the official Android release (10/12/2026)
 - Codilux Lite 1.3: the official low-end edition (09/12/2026)
+- v1.9.5: new Editorial Ink icon, Liquid Glass, TTS & library sync refinements (17/12/2026)
+- iOS 1.0 beta: SwiftUI port for iPhone with Simulator build (17/12/2026)
+
+## License
+
+Released under the **Apache License 2.0** — see [LICENSE](LICENSE) and third-party attributions in [NOTICE](NOTICE).
 
 ### What's new in 1.9.0
 

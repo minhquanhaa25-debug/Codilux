@@ -1,8 +1,8 @@
 # Codilux
 
-**Tiếng Việt** | [English](README.en.md)
+**Tiếng Việt** | [English](README.en.md) | [Trang chủ chính thức](https://minhquanhaa25-debug.github.io/Codilux/) · [Tải bản mới nhất (Releases)](https://github.com/minhquanhaa25-debug/Codilux/releases) · [Giấy phép Apache-2.0](LICENSE)
 
-Ứng dụng đọc sách cho Android và Windows (beta), giao diện kính lỏng (liquid glass).
+Ứng dụng đọc sách mã nguồn mở cho Android, iOS (beta) và Windows (beta), giao diện kính lỏng (liquid glass).
 
 ## Xem trước
 
@@ -25,9 +25,9 @@
 
 ## Yêu cầu
 
-- Android 14 trở lên (minSdk 34)
+- Android 14 trở lên (hoặc Android 7+ với bản Lite)
+- iOS 16 trở lên: bản [iOS 1.0 beta](https://github.com/minhquanhaa25-debug/Codilux/releases/tag/ios-v1.0-beta) (có file `.ipa` và Simulator `.zip`)
 - Windows 10/11 (64-bit): bản beta 1.8.0, file zip portable ở mục Releases
-- iOS: sắp ra mắt
 
 ## Tải app
 
@@ -61,6 +61,12 @@ File APK nằm tại app/build/outputs/apk/release/app-release.apk.
 - Windows 1.8.0 beta: bản Windows đầu tiên (64-bit, portable, 08/12/2026)
 - v1.9.0: bản Android chính thức (10/12/2026)
 - Codilux Lite 1.3: ấn bản chính thức cho thiết bị yếu (09/12/2026)
+- v1.9.5: icon Editorial Ink mới, tinh chỉnh Liquid Glass, TTS & đồng bộ thư viện (17/12/2026)
+- iOS 1.0 beta: bản port SwiftUI cho iPhone kèm Simulator build (17/12/2026)
+
+## Giấy phép
+
+Phát hành theo giấy phép **Apache License 2.0** — xem [LICENSE](LICENSE) và ghi nhận thư viện bên thứ ba trong [NOTICE](NOTICE).
 
 ### 1.9.0 có gì mới
 
