@@ -1,44 +1,49 @@
-/* Codilux Editorial Design System — modeled faithfully on SimpMusic.org */
-:root {
-  --bg: #ffffff;
-  --tx: #111827;
-  --tx2: #4b5565;
-  --mu: #6b7487;
-  --ln: rgba(17, 24, 39, 0.08);
-  --ln2: rgba(17, 24, 39, 0.14);
-  --sf: #f6f1ea;
-  --sf2: #ede4d8;
-  --sf-rose: #f8eff2;
-  --ok: #1f7a4d;
-  --card: #ffffff;
-  --nav-bg: rgba(255, 255, 255, 0.82);
-  --nav-pill: rgba(17, 24, 39, 0.05);
-  --code-bg: #11131a;
-  --code-tx: #e5e7eb;
-  --accent: #b5472a;
+/* Codilux Editorial Design System — Black, Soft Black, Orange & White Palette */
+:root,
+[data-theme="dark"] {
+  --bg: #09090b;
+  --tx: #ffffff;
+  --tx2: #b4b4bd;
+  --mu: #7c7c88;
+  --ln: rgba(255, 255, 255, 0.08);
+  --ln2: rgba(255, 255, 255, 0.15);
+  --sf: #141417;
+  --sf2: #1c1c21;
+  --sf-rose: #191311;
+  --accent: #f97316;
+  --accent-hover: #fb8532;
+  --accent-soft: rgba(249, 115, 22, 0.15);
+  --ok: #f97316;
+  --card: #111114;
+  --nav-bg: rgba(16, 16, 20, 0.80);
+  --nav-pill: rgba(255, 255, 255, 0.08);
+  --code-bg: #0c0c0f;
+  --code-tx: #f3f4f6;
   --radius-band: 28px;
   --radius-card: 20px;
   --font-sans: 'Inter', 'Be Vietnam Pro', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-[data-theme="dark"] {
-  --bg: #0b0c10;
-  --tx: #f3f4f6;
-  --tx2: #a1a8b8;
-  --mu: #7c8496;
-  --ln: rgba(255, 255, 255, 0.09);
-  --ln2: rgba(255, 255, 255, 0.16);
-  --sf: #14161d;
-  --sf2: #1c1f29;
-  --sf-rose: #1d151a;
-  --ok: #34d399;
-  --card: #12141b;
-  --nav-bg: rgba(17, 19, 26, 0.80);
-  --nav-pill: rgba(255, 255, 255, 0.07);
-  --code-bg: #08090d;
-  --code-tx: #e5e7eb;
-  --accent: #df7254;
+[data-theme="light"] {
+  --bg: #ffffff;
+  --tx: #09090b;
+  --tx2: #4b5563;
+  --mu: #71717a;
+  --ln: rgba(9, 9, 11, 0.08);
+  --ln2: rgba(9, 9, 11, 0.15);
+  --sf: #f4f4f5;
+  --sf2: #e4e4e7;
+  --sf-rose: #fff4ed;
+  --accent: #ea580c;
+  --accent-hover: #f97316;
+  --accent-soft: rgba(234, 88, 12, 0.12);
+  --ok: #ea580c;
+  --card: #ffffff;
+  --nav-bg: rgba(255, 255, 255, 0.84);
+  --nav-pill: rgba(9, 9, 11, 0.05);
+  --code-bg: #111114;
+  --code-tx: #f3f4f6;
 }
 
 *, *::before, *::after {
@@ -188,9 +193,9 @@ p code, li code, td code {
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 500;
-  background: var(--sf);
-  border: 1px solid var(--ln2);
-  color: var(--tx);
+  background: var(--accent-soft);
+  border: 1px solid rgba(249, 115, 22, 0.3);
+  color: var(--accent);
 }
 
 .sm-annc a {
@@ -324,19 +329,19 @@ p code, li code, td code {
   height: 38px;
   padding: 0 16px;
   border-radius: 999px;
-  background: var(--tx);
-  color: var(--bg);
+  background: var(--accent);
+  color: #ffffff;
   font-size: 13.5px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   white-space: nowrap;
-  transition: opacity 0.15s ease;
+  transition: background-color 0.15s ease, transform 0.15s ease;
 }
 
 .sm-nav-cta:hover {
-  opacity: 0.88;
+  background: var(--accent-hover);
 }
 
 .sm-menu-btn {
@@ -377,6 +382,7 @@ p code, li code, td code {
   position: relative;
   border-radius: var(--radius-band);
   overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   color: #ffffff;
   isolation: isolate;
 }
@@ -397,48 +403,48 @@ p code, li code, td code {
   z-index: 1;
 }
 
-/* Codilux curated showcase mesh gradients */
+/* Unified Black, Soft Black, Orange & White Showcase Meshes */
 .sm-mesh-hero {
-  background-color: #23110e;
+  background-color: #111012;
   background-image:
-    radial-gradient(68% 85% at 88% 14%, rgba(200, 90, 50, 0.56), transparent 70%),
-    radial-gradient(55% 70% at 14% 88%, rgba(124, 45, 18, 0.55), transparent 70%),
-    radial-gradient(45% 55% at 52% 45%, rgba(82, 27, 20, 0.42), transparent 75%);
+    radial-gradient(68% 85% at 88% 14%, rgba(249, 115, 22, 0.42), transparent 70%),
+    radial-gradient(55% 70% at 14% 88%, rgba(194, 65, 12, 0.34), transparent 70%),
+    radial-gradient(45% 55% at 52% 45%, rgba(255, 255, 255, 0.04), transparent 75%);
 }
 
 .sm-mesh-plum {
-  background-color: #3a1122;
+  background-color: #140f0d;
   background-image:
-    radial-gradient(75% 85% at 86% 12%, rgba(181, 71, 42, 0.48), transparent 70%),
-    radial-gradient(65% 75% at 12% 92%, rgba(107, 29, 61, 0.65), transparent 70%);
+    radial-gradient(75% 85% at 86% 12%, rgba(234, 88, 12, 0.44), transparent 70%),
+    radial-gradient(65% 75% at 12% 92%, rgba(154, 52, 18, 0.34), transparent 70%);
 }
 
 .sm-mesh-emerald {
-  background-color: #073528;
+  background-color: #151518;
   background-image:
-    radial-gradient(70% 80% at 85% 15%, rgba(19, 122, 91, 0.55), transparent 70%),
-    radial-gradient(60% 70% at 10% 90%, rgba(10, 77, 60, 0.6), transparent 70%);
+    radial-gradient(70% 80% at 85% 15%, rgba(249, 115, 22, 0.20), transparent 70%),
+    radial-gradient(60% 70% at 10% 90%, rgba(255, 255, 255, 0.04), transparent 70%);
 }
 
 .sm-mesh-sienna {
-  background-color: #4c1c08;
+  background-color: #19120e;
   background-image:
-    radial-gradient(75% 85% at 85% 15%, rgba(180, 83, 9, 0.5), transparent 70%),
-    radial-gradient(60% 70% at 15% 85%, rgba(124, 45, 18, 0.6), transparent 70%);
+    radial-gradient(75% 85% at 85% 15%, rgba(234, 88, 12, 0.34), transparent 70%),
+    radial-gradient(60% 70% at 15% 85%, rgba(124, 45, 18, 0.28), transparent 70%);
 }
 
 .sm-mesh-cobalt {
-  background-color: #0d1e4f;
+  background-color: #141418;
   background-image:
-    radial-gradient(75% 85% at 85% 15%, rgba(37, 76, 168, 0.56), transparent 70%),
-    radial-gradient(60% 70% at 12% 88%, rgba(23, 44, 107, 0.65), transparent 70%);
+    radial-gradient(75% 85% at 85% 15%, rgba(255, 255, 255, 0.07), transparent 70%),
+    radial-gradient(60% 70% at 12% 88%, rgba(249, 115, 22, 0.14), transparent 70%);
 }
 
 .sm-mesh-indigo {
-  background-color: #14111f;
+  background-color: #131317;
   background-image:
-    radial-gradient(70% 85% at 82% 16%, rgba(49, 38, 92, 0.68), transparent 72%),
-    radial-gradient(60% 70% at 15% 88%, rgba(31, 27, 51, 0.72), transparent 72%);
+    radial-gradient(70% 85% at 82% 16%, rgba(249, 115, 22, 0.22), transparent 72%),
+    radial-gradient(60% 70% at 15% 88%, rgba(255, 255, 255, 0.04), transparent 72%);
 }
 
 /* Pills & Buttons */
@@ -459,8 +465,8 @@ p code, li code, td code {
 .sm-eyebrow-pill {
   padding: 2px 9px;
   border-radius: 999px;
-  background: #ffffff;
-  color: #111827;
+  background: var(--accent);
+  color: #ffffff;
   font-size: 11.5px;
   font-weight: 600;
 }
@@ -493,7 +499,7 @@ p code, li code, td code {
 
 .sm-btn-white {
   background: #ffffff;
-  color: #111827;
+  color: #09090b;
 }
 
 .sm-btn-white:hover {
@@ -511,12 +517,12 @@ p code, li code, td code {
 }
 
 .sm-btn-dark {
-  background: var(--tx);
-  color: var(--bg);
+  background: var(--accent);
+  color: #ffffff;
 }
 
 .sm-btn-dark:hover {
-  opacity: 0.88;
+  background: var(--accent-hover);
 }
 
 .sm-btn-outline {
@@ -824,7 +830,7 @@ p code, li code, td code {
 .sm-idx-num {
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--mu);
+  color: var(--accent);
   flex-shrink: 0;
   width: 22px;
 }
@@ -934,7 +940,7 @@ p code, li code, td code {
 }
 
 .sm-pk-card.is-primary {
-  border: 2px solid var(--tx);
+  border: 2px solid var(--accent);
 }
 
 .sm-pk-meta {
@@ -957,8 +963,8 @@ p code, li code, td code {
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 500;
-  background: rgba(31, 122, 77, 0.12);
-  color: var(--ok);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .sm-pk-title {
@@ -1031,9 +1037,14 @@ p code, li code, td code {
 }
 
 .sm-tab[aria-selected="true"] {
-  background: var(--card);
-  color: var(--tx);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  background: #ffffff;
+  color: #09090b;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+[data-theme="light"] .sm-tab[aria-selected="true"] {
+  background: #09090b;
+  color: #ffffff;
 }
 
 .sm-tabpanel[hidden] {
@@ -1058,14 +1069,15 @@ p code, li code, td code {
   width: 32px;
   height: 32px;
   border-radius: 999px;
-  border: 1px solid var(--ln2);
+  border: 1px solid rgba(249, 115, 22, 0.4);
+  background: var(--accent-soft);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 500;
-  color: var(--tx);
+  color: var(--accent);
   margin-bottom: 14px;
 }
 

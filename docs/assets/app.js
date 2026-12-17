@@ -1,5 +1,5 @@
 (() => {
-  const THEME_KEY = 'codilux-theme';
+  const THEME_KEY = 'codilux-theme-v2';
   const root = document.documentElement;
   const themeBtn = document.getElementById('theme-toggle');
   const metaTheme = document.querySelector('meta[name="theme-color"]');
@@ -14,11 +14,11 @@
       themeBtn.setAttribute('aria-label', theme === 'dark' ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối');
     }
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'dark' ? '#0b0c10' : '#ffffff');
+      metaTheme.setAttribute('content', theme === 'dark' ? '#09090b' : '#ffffff');
     }
   }
 
-  let initialTheme = 'light';
+  let initialTheme = 'dark';
   try {
     const saved = localStorage.getItem(THEME_KEY);
     if (saved === 'dark' || saved === 'light') initialTheme = saved;
