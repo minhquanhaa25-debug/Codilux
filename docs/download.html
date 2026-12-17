@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tải Codilux — Android v1.9.5, Lite 1.3, iOS 1.0 beta &amp; Windows beta</title>
-<meta name="description" content="Trang tải chính thức Codilux: Android APK v1.9.5 (Full), Codilux Lite 1.3 (Android 7+), iOS 1.0 beta (IPA &amp; Simulator Appetize.io), Windows 1.8.0 beta và lịch sử cập nhật trực tiếp từ GitHub Releases.">
+<title>Tải Codilux — Android v1.9.5, Lite 1.3, iOS 1.0 beta &amp; So sánh 1.9.5 vs 1.9.0</title>
+<meta name="description" content="Trang tải chính thức Codilux: Android APK v1.9.5 (Full), Codilux Lite 1.3 (Android 7+), iOS 1.0 beta (IPA &amp; Simulator Appetize.io), Windows 1.8.0 beta và chi tiết khác biệt v1.9.5 so với v1.9.0.">
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="https://minhquanhaa25-debug.github.io/Codilux/download.html">
 <link rel="alternate" hreflang="vi" href="https://minhquanhaa25-debug.github.io/Codilux/download.html">
@@ -12,7 +12,7 @@
 <link rel="alternate" type="application/rss+xml" title="Codilux Releases RSS" href="rss.xml">
 <link rel="icon" type="image/png" href="assets/icon-192.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Tải Codilux — Android, iOS &amp; Windows">
+<meta property="og:title" content="Tải Codilux — Android v1.9.5, iOS 1.0 beta &amp; Windows">
 <meta property="og:description" content="Tải APK Android v1.9.5, Lite 1.3, iOS 1.0 beta (IPA + Simulator) và Windows 1.8.0 beta miễn phí từ GitHub Releases.">
 <meta property="og:url" content="https://minhquanhaa25-debug.github.io/Codilux/download.html">
 <meta property="og:image" content="https://minhquanhaa25-debug.github.io/Codilux/og.png">
@@ -32,6 +32,7 @@
 </script>
 </head>
 <body>
+<div class="grain-overlay" aria-hidden="true"></div>
 <header class="nav-wrap">
   <nav class="nav" aria-label="Điều hướng chính">
     <a class="brand" href="index.html">
@@ -69,7 +70,7 @@
     <p>Mọi bản dựng đều phân phối công khai qua GitHub Releases. Chỉ tải file từ liên kết chính thức bên dưới.</p>
   </section>
 
-  <section class="section wrap">
+  <section class="section wrap reveal">
     <div class="dl-grid">
       <article class="glass-card dl-card">
         <div>
@@ -132,8 +133,30 @@
     </div>
   </section>
 
+  <!-- V1.9.5 VS V1.9.0 BREAKDOWN -->
+  <section class="section-sm wrap reveal" id="diff-195">
+    <div class="section-head" style="text-align:left;max-width:none;margin-bottom:22px">
+      <span class="kicker">Chi tiết nâng cấp</span>
+      <h2>Bản 1.9.5 khác bản 1.9.0 ở những điểm nào?</h2>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Phân hệ / File</th><th>Hành vi cũ (v1.9.0)</th><th>Cải tiến trên v1.9.5</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Lưu tiến độ &amp; Giờ đọc</strong><br><code>AppContainer</code>, <code>EpubReaderFragment</code>, <code>PdfReaderActivity</code>, <code>MangaReaderActivity</code></td><td>Dùng <code>System.currentTimeMillis()</code> và tạo scope tạm dễ bị hủy khi đóng màn hình hoặc mất dữ liệu khi mở song song.</td><td>Chuyển sang <code>SystemClock.elapsedRealtime()</code> + <code>ioScope</code> sống cùng tiến trình + <code>database.withTransaction</code> nguyên tử; thêm <code>writeLock</code> cho <code>ReaderPreferencesStore</code>.</td></tr>
+          <tr><td><strong>Quản lý file &amp; Xóa sách</strong><br><code>BookDownloadManager</code>, <code>ReadingProgressStore</code>, <code>LibraryViewModel</code></td><td>Đặt ID theo tên file (2 file khác nội dung trùng tên dễ đè nhau); xóa sách vẫn còn sót tiến độ/ghi chú cũ.</td><td>Băm SHA-256 nội dung (<code>sha256File</code>) + <code>ATOMIC_MOVE</code>; xóa sạch <code>annotationDao</code>, <code>collectionDao</code>, <code>readingMetaDao</code> và <code>progressStore.remove</code>.</td></tr>
+          <tr><td><strong>Sao lưu ZIP</strong><br><code>LibraryBackup</code></td><td>Nén ra file tạm trong <code>cacheDir</code> rồi mới copy sang <code>Download</code> (tốn gấp đôi dung lượng trống).</td><td>Nén trực tiếp vào <code>OutputStream</code> đích trong <code>Download</code>, giải phóng bộ nhớ cho thư viện lớn.</td></tr>
+          <tr><td><strong>TTS Offline &amp; AI</strong><br><code>TtsModelManager</code>, <code>VieNeuV3TurboEngine</code>, <code>AiSettingsStore</code></td><td>Tải file model đứt giữa chừng có thể bị coi là hợp lệ; lỗi nạp 1 file ONNX làm rò rỉ các session trước; lỗi cắt chỉ số path khi nâng <code>http→https</code>.</td><td>Kiểm tra <code>written == expected</code>, xóa <code>.part</code> nếu thiếu; đóng toàn bộ <code>OrtSession</code> nếu nạp lỗi; nâng <code>https://</code> trước khi tính path.</td></tr>
+          <tr><td><strong>Tìm kiếm &amp; Giao diện</strong><br><code>SearchManager</code>, <code>Bookshelf</code>, <code>PaperGlassComponents</code>, Launcher Icon</td><td>Nguồn <code>AniListProvider</code> chưa nối vào danh sách mặc định; chip thư viện dùng <code>Offscreen DstIn</code> gây giật khi cuộn.</td><td>Nối đủ 14 nguồn (gồm <strong>AniList</strong>), dùng gradient 2 lớp + vẽ mờ mép nhẹ không offscreen bitmap, và cập nhật <strong>Icon Editorial Ink</strong>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <!-- LIVE CHANGELOG FEED -->
-  <section class="section-sm wrap">
+  <section class="section-sm wrap reveal">
     <div class="section-head" style="text-align:left;max-width:none;margin-bottom:24px">
       <span class="kicker">Đồng bộ trực tiếp GitHub Releases</span>
       <h2>Lịch sử phát hành</h2>
@@ -141,7 +164,7 @@
     <div class="timeline" id="live-releases-list">
       <article class="glass-card">
         <div class="release-row">
-          <div><span class="dl-ver">v1.9.5 · Chính thức</span><h3>Codilux 1.9.5</h3><p>Icon Editorial Ink mới, tinh chỉnh Liquid Glass, TTS &amp; đồng bộ thư viện.</p></div>
+          <div><span class="dl-ver">v1.9.5 · Chính thức</span><h3>Codilux 1.9.5</h3><p>Icon Editorial Ink mới, lưu tiến độ nguyên tử, SHA-256 chống đè sách, backup trực tiếp, TTS &amp; Liquid Glass mượt hơn.</p></div>
           <span class="tag">2026-12-17</span>
         </div>
       </article>

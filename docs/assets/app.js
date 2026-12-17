@@ -30,6 +30,31 @@
     drawer?.classList.toggle('open');
   });
 
+  // Mouse-following Specular Spotlight on Liquid Glass Cards
+  document.querySelectorAll('.glass-card').forEach((card) => {
+    card.addEventListener('pointermove', (e) => {
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+      card.style.setProperty('--my', `${e.clientY - rect.top}px`);
+    });
+  });
+
+  // Scroll Reveal Observer
+  const reveals = document.querySelectorAll('.reveal');
+  if ('IntersectionObserver' in window && reveals.length > 0) {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.08 });
+    reveals.forEach((el) => io.observe(el));
+  } else {
+    reveals.forEach((el) => el.classList.add('in'));
+  }
+
   // Interactive Phone Screen Switcher (Hero)
   const phoneStage = document.getElementById('phone-screen');
   const screenButtons = document.querySelectorAll('[data-screen-src]');
@@ -46,6 +71,83 @@
       } else {
         phoneStage.innerHTML = `<img src="${src}" alt="${alt}">`;
       }
+    });
+  });
+
+  // Interactive 6-Theme Reader Studio
+  const bookPage = document.getElementById('studio-book-page');
+  const bookText = document.getElementById('studio-book-text');
+  const bookThemeLabel = document.getElementById('studio-theme-name');
+  const fontRange = document.getElementById('studio-font-size');
+  const fontVal = document.getElementById('studio-font-val');
+  const fontFamilyBtns = document.querySelectorAll('[data-book-font]');
+  const swatches = document.querySelectorAll('[data-book-bg]');
+
+  swatches.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!bookPage) return;
+      swatches.forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      bookPage.style.background = btn.getAttribute('data-book-bg');
+      bookPage.style.color = btn.getAttribute('data-book-ink');
+      if (bookThemeLabel) bookThemeLabel.textContent = btn.getAttribute('data-book-label');
+    });
+  });
+
+  fontFamilyBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!bookText) return;
+      fontFamilyBtns.forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      bookText.style.fontFamily = btn.getAttribute('data-book-font');
+    });
+  });
+
+  fontRange?.addEventListener('input', () => {
+    if (!bookText) return;
+    const sz = `${fontRange.value}px`;
+    bookText.style.fontSize = sz;
+    if (fontVal) fontVal.textContent = sz;
+  });
+
+  // Interactive 14-Source Federated Discovery Simulator
+  const simInput = document.getElementById('sim-query');
+  const simGrid = document.getElementById('sim-results');
+  const simChips = document.querySelectorAll('[data-sim-preset]');
+  const catalog = [
+    { title: 'Số Đỏ', author: 'Vũ Trọng Phụng', source: 'Wikisource VI · VietnameseWorkIndex', access: 'PUBLIC_DOMAIN · CC BY-SA', format: 'EPUB (WSExport)', tags: 'so do vu trong phung van hoc viet nam' },
+    { title: 'Truyện Kiều', author: 'Nguyễn Du', source: 'Wikisource VI · VietnameseWorkIndex', access: 'PUBLIC_DOMAIN · CC BY-SA', format: 'EPUB (WSExport)', tags: 'truyen kieu nguyen du tho nom viet nam' },
+    { title: 'Les Misérables', author: 'Victor Hugo', source: 'Standard Ebooks · Gutendex', access: 'PUBLIC_DOMAIN · Miễn phí', format: 'EPUB (Clustered 3 editions)', tags: 'les miserables victor hugo phap co dien' },
+    { title: 'Calculus Volume 1', author: 'Gilbert Strang et al.', source: 'OpenStax · Open Textbook Library', access: 'OPEN_ACCESS · CC BY 4.0', format: 'PDF / EPUB', tags: 'calculus toan dai hoc giao trinh openstax' },
+    { title: 'Introduction to Algorithms / AI', author: 'MIT / NCBI Open', source: 'Open Textbook Library · NCBI', access: 'OPEN_ACCESS', format: 'PDF / Web Reader', tags: 'algorithms ai khoa hoc may tinh giao trinh' },
+    { title: 'Dế Mèn Phiêu Lưu Ký (Tra cứu)', author: 'Tô Hoài / Thư mục mở', source: 'OpenLibrary · Internet Archive', access: 'BORROW_REQUIRED / Metadata', format: 'Link kiểm duyệt nguồn', tags: 'de men phieu luu ky to hoai thieu nhi' },
+    { title: 'Frieren: Beyond Journey’s End', author: 'Kanehito Yamada', source: 'AniList (Link-Only)', access: 'EXTERNAL_LINK · Không host chương', format: 'Manga Metadata', tags: 'frieren manga anilist light novel' }
+  ];
+
+  const fold = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+  const renderSim = (q) => {
+    if (!simGrid) return;
+    const norm = fold(q.trim());
+    const matches = norm
+      ? catalog.filter((item) => fold(`${item.title} ${item.author} ${item.source} ${item.tags}`).includes(norm))
+      : catalog.slice(0, 3);
+    const list = matches.length ? matches.slice(0, 6) : catalog.slice(0, 3);
+    simGrid.innerHTML = list.map((it) => `
+      <article class="sim-card">
+        <span class="sim-badge">${it.access}</span>
+        <h4 style="margin:0 0 4px;font-size:1rem">${it.title}</h4>
+        <p style="margin:0 0 8px;font-size:0.84rem;color:var(--ink-soft)">${it.author}</p>
+        <div style="font-size:0.77rem;color:var(--ink-muted)">${it.source} · <code>${it.format}</code></div>
+      </article>
+    `).join('');
+  };
+  if (simGrid) renderSim('');
+  simInput?.addEventListener('input', () => renderSim(simInput.value));
+  simChips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+      if (!simInput) return;
+      simInput.value = chip.getAttribute('data-sim-preset') || '';
+      renderSim(simInput.value);
     });
   });
 
@@ -123,7 +225,7 @@
           const mb = (a.size / (1024 * 1024)).toFixed(1);
           return `<a class="btn btn-glass btn-sm" href="${a.browser_download_url}" rel="noopener">${a.name} (${mb} MB)</a>`;
         }).join('');
-        const bodyLine = (r.body || '').split('\n').filter(Boolean).slice(0, 2).join(' · ').replace(/[*`#]/g, '');
+        const bodyLine = (r.body || '').split('\n').filter(Boolean).slice(0, 3).join(' · ').replace(/[*`#]/g, '');
         return `
           <article class="glass-card">
             <div class="release-row">
