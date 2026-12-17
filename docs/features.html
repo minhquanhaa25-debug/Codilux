@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tính năng &amp; Kiến trúc — Codilux (14 Nguồn sách, Readium, MCP, TTS Offline)</title>
+<meta name="description" content="Chi tiết kiến trúc Codilux: bảng 14 nguồn tìm kiếm sách mở, engine Readium 3.4.0 &amp; PDF 3D page curl, 9 công cụ MCP Server, 4 engine TTS offline và bảng so sánh Android Full / Lite / iOS / Windows.">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://minhquanhaa25-debug.github.io/Codilux/features.html">
+<link rel="alternate" hreflang="vi" href="https://minhquanhaa25-debug.github.io/Codilux/features.html">
+<link rel="alternate" hreflang="x-default" href="https://minhquanhaa25-debug.github.io/Codilux/features.html">
+<link rel="alternate" type="application/rss+xml" title="Codilux Releases RSS" href="rss.xml">
+<link rel="icon" type="image/png" href="assets/icon-192.png">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Tính năng &amp; Kiến trúc — Codilux">
+<meta property="og:description" content="14 nguồn tìm kiếm hợp nhất, Readium 3.4.0, PDF 3D page curl, 9 công cụ MCP và TTS tiếng Việt offline.">
+<meta property="og:url" content="https://minhquanhaa25-debug.github.io/Codilux/features.html">
+<meta property="og:image" content="https://minhquanhaa25-debug.github.io/Codilux/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&family=Newsreader:ital,opsz,wght@1,6..72,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "Trang chủ", "item": "https://minhquanhaa25-debug.github.io/Codilux/" },
+    { "@type": "ListItem", "position": 2, "name": "Tính năng", "item": "https://minhquanhaa25-debug.github.io/Codilux/features.html" }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="nav-wrap">
+  <nav class="nav" aria-label="Điều hướng chính">
+    <a class="brand" href="index.html">
+      <img src="assets/icon-192.png" alt="Codilux icon">
+      <span>Codilux</span><span class="brand-badge">v1.9.5</span>
+    </a>
+    <div class="nav-links">
+      <a href="index.html">Trang chủ</a>
+      <a class="active" href="features.html">Tính năng</a>
+      <a href="download.html">Tải xuống</a>
+      <a href="docs.html">Hướng dẫn</a>
+      <a href="about.html">Giới thiệu</a>
+    </div>
+    <div class="nav-actions">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="Đổi giao diện"></button>
+      <a class="btn btn-primary btn-sm nav-cta-desktop" href="download.html">Tải miễn phí</a>
+      <button class="icon-btn menu-btn" id="menu-toggle" type="button" aria-label="Mở menu">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+  </nav>
+  <div class="mobile-drawer" id="mobile-drawer">
+    <a href="index.html">Trang chủ</a>
+    <a class="active" href="features.html">Tính năng chi tiết</a>
+    <a href="download.html">Tải xuống</a>
+    <a href="docs.html">Hướng dẫn sử dụng</a>
+    <a href="about.html">Giới thiệu &amp; Giấy phép</a>
+  </div>
+</header>
+
+<main>
+  <section class="page-hero wrap">
+    <span class="kicker">Kiến trúc chuyên sâu</span>
+    <h1>Bên trong bộ máy <em>Codilux</em></h1>
+    <p>Tìm hiểu cách Codilux điều phối 14 nguồn sách mở, kết hợp Readium 3.4.0, chạy TTS tiếng Việt offline và mở cổng MCP Server ngay trên điện thoại.</p>
+  </section>
+
+  <!-- 14 PROVIDERS -->
+  <section class="section wrap" id="search-engine">
+    <div class="section-head" style="text-align:left;max-width:none;margin-bottom:28px">
+      <span class="kicker">Universal Discovery Engine</span>
+      <h2>14 nguồn sách mặc định &amp; Hạ tầng điều phối tìm kiếm</h2>
+      <p>Mọi truy vấn đi qua bộ chuẩn hóa tiếng Việt không dấu + kiểm tra ISBN (<code>QueryNormalizer</code>), giới hạn 3 req/s/host (<code>HostRateLimiter</code>), cầu dao chống lỗi (<code>HostCircuitBreaker</code> nghỉ tối đa 120s), gom nhóm tác phẩm/ấn bản (<code>WorkClusterer</code>) và cache 2 tầng (LRU + Room TTL 7 ngày).</p>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>#</th><th>Nguồn sách (<code>SearchManager</code>)</th><th>Thế mạnh nội dung</th><th>Chính sách truy cập &amp; Ghi nguồn</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1</td><td><strong>OpenLibrary</strong></td><td>Kho sách quốc tế khổng lồ, metadata ISBN chuẩn</td><td>Chỉ đánh dấu Public khi <code>ebook_access == "public"</code> có file nguồn</td></tr>
+          <tr><td>2</td><td><strong>Gutendex (Project Gutenberg)</strong></td><td>70.000+ kinh điển văn học thế giới EPUB/TXT</td><td><code>PUBLIC_DOMAIN</code> — tải trực tiếp miễn phí</td></tr>
+          <tr><td>3</td><td><strong>Standard Ebooks</strong></td><td>EPUB biên tập &amp;排版 thủ công siêu đẹp</td><td><code>PUBLIC_DOMAIN</code> — chất lượng trình bày cao nhất</td></tr>
+          <tr><td>4</td><td><strong>Internet Archive</strong></td><td>Sách scan học thuật, lịch sử, sách hiếm</td><td>Tự kiểm cờ <code>access-restricted-item</code> (Open / Borrow)</td></tr>
+          <tr><td>5</td><td><strong>Wikisource Tiếng Việt</strong></td><td>Văn học Việt Nam cổ &amp; cận đại (WSExport EPUB)</td><td><code>CC BY-SA</code> — kết nối <code>VietnameseWorkIndex</code> (101 tác phẩm)</td></tr>
+          <tr><td>6</td><td><strong>Wikisource Tiếng Anh</strong></td><td>Tài liệu lịch sử, tác phẩm cổ điển tiếng Anh</td><td><code>CC BY-SA</code> — xuất EPUB trực tiếp</td></tr>
+          <tr><td>7</td><td><strong>OpenStax</strong></td><td>Giáo trình đại học chuẩn peer-review</td><td><code>OPEN_ACCESS</code> (CC BY)</td></tr>
+          <tr><td>8</td><td><strong>TVE-4U</strong></td><td>Diễn đàn &amp; kho sách tiếng Việt phổ biến</td><td>Tôn trọng nguồn cộng đồng / liên kết tham chiếu</td></tr>
+          <tr><td>9</td><td><strong>Anna's Archive</strong></td><td>Meta-index đối chiếu đa kho tài liệu</td><td>Liên kết tra cứu nguồn bên ngoài</td></tr>
+          <tr><td>10</td><td><strong>Wikibooks (EN)</strong></td><td>Sách giáo khoa &amp; hướng dẫn mở tiếng Anh</td><td><code>CC BY-SA</code></td></tr>
+          <tr><td>11</td><td><strong>Wikibooks (VI)</strong></td><td>Tài liệu học tập mở tiếng Việt</td><td><code>CC BY-SA</code></td></tr>
+          <tr><td>12</td><td><strong>NCBI Bookshelf</strong></td><td>Tài liệu y sinh, khoa học sự sống chuẩn quốc gia</td><td><code>OPEN_ACCESS</code></td></tr>
+          <tr><td>13</td><td><strong>Open Textbook Library</strong></td><td>Hơn 1.000 giáo trình đại học mở</td><td><code>OPEN_ACCESS</code></td></tr>
+          <tr><td>14</td><td><strong>AniList</strong></td><td>Tra cứu thông tin Manga / Light Novel (link-only)</td><td><code>EXTERNAL_LINK</code> — không host/tải lậu chương truyện</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="margin-top:14px;color:var(--ink-muted);font-size:0.88rem">Ngoài 14 nguồn mặc định trên, bạn có thể bật thêm nguồn <strong>Google Books</strong> (khi tự nhập API key cá nhân) hoặc tự khai báo kho sách mở riêng qua <code>CustomOpenSourceProvider</code>.</p>
+  </section>
+
+  <!-- TTS & MCP -->
+  <section class="section-sm wrap" id="mcp-tts">
+    <div class="guide-grid">
+      <div class="glass-card">
+        <span class="kicker" style="margin-bottom:12px">Ktor CIO · JSON-RPC 2.0</span>
+        <h3>9 công cụ trong MCP Server nhúng</h3>
+        <p style="margin-bottom:14px"><code>CodiluxMcpServer</code> cho phép Mèo Mực hoặc AI Agent ngoài điều khiển trực tiếp trình đọc:</p>
+        <ul class="dl-list">
+          <li><code>search_library</code> — tìm sách trong tủ cá nhân</li>
+          <li><code>search_web</code> — tìm sách trên 14 nguồn mở</li>
+          <li><code>open_book</code> — mở nhanh một cuốn sách theo ID/tên</li>
+          <li><code>reader_next_page</code> / <code>reader_previous_page</code> — lật trang</li>
+          <li><code>reader_current_passage</code> — trích đoạn văn đang đọc để AI giải thích</li>
+          <li><code>add_note</code> — lưu ghi chú tại trang hiện tại</li>
+          <li><code>set_font_size</code> / <code>set_reading_theme</code> — chỉnh cỡ chữ &amp; nền đọc</li>
+        </ul>
+      </div>
+
+      <div class="glass-card">
+        <span class="kicker" style="margin-bottom:12px">100% Offline Audio</span>
+        <h3>4 Engine Đọc Thành Tiếng (TTS)</h3>
+        <p style="margin-bottom:14px"><code>TtsController</code> tự nạp sẵn trọng số ngay khi mở sách và chuyển đổi ngữ âm tiếng Việt bằng <code>ViG2pPhonemizer</code>:</p>
+        <ul class="dl-list">
+          <li><strong>VieNeu v3 Turbo:</strong> mô hình giọng đọc tiếng Việt tối ưu tốc độ cao trên CPU/NPU di động.</li>
+          <li><strong>Kokoro-82M:</strong> chất giọng tự nhiên, ngắt nghỉ câu/dấu phẩy mượt mà.</li>
+          <li><strong>Piper &amp; Sherpa-ONNX:</strong> đa ngôn ngữ Anh – Việt nhẹ, tương thích cả máy tầm trung và thấp.</li>
+          <li><strong>iOS 1.0 beta:</strong> dùng bộ tổng hợp giọng hệ thống iOS <code>vi-VN</code>.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- EDITION MATRIX -->
+  <section class="section wrap" id="matrix">
+    <div class="section-head">
+      <span class="kicker">Bảng so sánh ấn bản</span>
+      <h2>Full · Lite · iOS · Windows khác nhau thế nào?</h2>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Thành phần</th><th>Android Full (v1.9.5)</th><th>Android Lite (1.3)</th><th>iOS (1.0 beta)</th><th>Windows (1.8.0 beta)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Yêu cầu hệ thống</strong></td><td>Android 14+ (arm64)</td><td>Android 7+ (32/64-bit)</td><td>iOS 16.0+ (SwiftUI)</td><td>Windows 10/11 64-bit</td></tr>
+          <tr><td><strong>Định dạng hỗ trợ</strong></td><td>EPUB, PDF, CBZ, FB2, TXT</td><td>EPUB, PDF, CBZ, FB2, TXT</td><td>EPUB, PDF, CBZ, FB2, TXT</td><td>EPUB, PDF, CBZ, FB2, TXT</td></tr>
+          <tr><td><strong>Giao diện</strong></td><td>Liquid Glass AGSL 120Hz</td><td>Gradient nhẹ 60fps</td><td>SwiftUI Aurora Paper</td><td>Desktop Portable</td></tr>
+          <tr><td><strong>TTS Offline &amp; MCP</strong></td><td>VieNeu v3, Kokoro, Piper, MCP</td><td>Đầy đủ TTS &amp; MCP</td><td>iOS TTS vi-VN · AI API</td><td>Tùy cấu hình cục bộ</td></tr>
+          <tr><td><strong>Sao lưu thư viện</strong></td><td>Chuẩn Backup ZIP ≤ 1,5 GB</td><td>Chuẩn Backup ZIP</td><td>Chuẩn Backup ZIP</td><td>Chuẩn Backup ZIP</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-bottom" style="border-top:none;padding-top:0">
+      <span>© 2026 Codilux · <a href="index.html">Trang chủ</a> · <a href="download.html">Tải xuống</a> · <a href="docs.html">Hướng dẫn</a></span>
+      <span>Apache-2.0 Open Source</span>
+    </div>
+  </div>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hướng dẫn sử dụng &amp; Tự biên dịch — Codilux</title>
+<meta name="description" content="Hướng dẫn cài đặt Codilux Android APK, cài iOS 1.0 beta qua Sideloadly / Appetize.io, thiết lập AI BYOK &amp; MCP Server, TTS tiếng Việt offline, sao lưu ZIP và build từ mã nguồn.">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://minhquanhaa25-debug.github.io/Codilux/docs.html">
+<link rel="alternate" hreflang="vi" href="https://minhquanhaa25-debug.github.io/Codilux/docs.html">
+<link rel="alternate" hreflang="x-default" href="https://minhquanhaa25-debug.github.io/Codilux/docs.html">
+<link rel="alternate" type="application/rss+xml" title="Codilux Releases RSS" href="rss.xml">
+<link rel="icon" type="image/png" href="assets/icon-192.png">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Hướng dẫn sử dụng — Codilux">
+<meta property="og:description" content="Cài đặt Android/iOS, cấu hình AI BYOK, MCP Server, TTS offline, sao lưu ZIP và tự biên dịch Gradle/XcodeGen.">
+<meta property="og:url" content="https://minhquanhaa25-debug.github.io/Codilux/docs.html">
+<meta property="og:image" content="https://minhquanhaa25-debug.github.io/Codilux/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&family=Newsreader:ital,opsz,wght@1,6..72,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "Trang chủ", "item": "https://minhquanhaa25-debug.github.io/Codilux/" },
+    { "@type": "ListItem", "position": 2, "name": "Hướng dẫn", "item": "https://minhquanhaa25-debug.github.io/Codilux/docs.html" }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="nav-wrap">
+  <nav class="nav" aria-label="Điều hướng chính">
+    <a class="brand" href="index.html">
+      <img src="assets/icon-192.png" alt="Codilux icon">
+      <span>Codilux</span><span class="brand-badge">v1.9.5</span>
+    </a>
+    <div class="nav-links">
+      <a href="index.html">Trang chủ</a>
+      <a href="features.html">Tính năng</a>
+      <a href="download.html">Tải xuống</a>
+      <a class="active" href="docs.html">Hướng dẫn</a>
+      <a href="about.html">Giới thiệu</a>
+    </div>
+    <div class="nav-actions">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="Đổi giao diện"></button>
+      <a class="btn btn-primary btn-sm nav-cta-desktop" href="download.html">Tải miễn phí</a>
+      <button class="icon-btn menu-btn" id="menu-toggle" type="button" aria-label="Mở menu">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+  </nav>
+  <div class="mobile-drawer" id="mobile-drawer">
+    <a href="index.html">Trang chủ</a>
+    <a href="features.html">Tính năng chi tiết</a>
+    <a href="download.html">Tải xuống</a>
+    <a class="active" href="docs.html">Hướng dẫn sử dụng</a>
+    <a href="about.html">Giới thiệu &amp; Giấy phép</a>
+  </div>
+</header>
+
+<main>
+  <section class="page-hero wrap">
+    <span class="kicker">Tài liệu hướng dẫn</span>
+    <h1>Cài đặt, cấu hình &amp; <em>tự biên dịch</em></h1>
+    <p>Mọi hướng dẫn cần thiết để cài đặt trên Android, iOS, cấu hình AI BYOK, MCP Server, sao lưu thư viện và build từ mã nguồn.</p>
+  </section>
+
+  <section class="section wrap">
+    <div class="guide-grid">
+      <article class="glass-card">
+        <h3>1. Cài &amp; nâng cấp Android (ADB không dây / trực tiếp)</h3>
+        <p>Tải <code>Codilux-1.9.5.apk</code> (hoặc <code>Codilux-Lite-1.3.apk</code> cho máy yếu) rồi cài trực tiếp, hoặc dùng ADB không dây để cập nhật giữ nguyên dữ liệu:</p>
+        <div class="code-block">
+          <button class="copy-btn" type="button">Copy</button>
+          <pre>adb pair &lt;IP&gt;:&lt;PORT_PAIR&gt; &lt;MA_6_SO&gt;
+adb connect &lt;IP&gt;:&lt;PORT_CONNECT&gt;
+adb install -r Codilux-1.9.5.apk</pre>
+        </div>
+        <p style="font-size:0.86rem;color:var(--ink-muted)">Lưu ý: không đổi <code>applicationId</code> (<code>com.example.bookreader</code>) khi tự build để không mất dữ liệu cũ.</p>
+      </article>
+
+      <article class="glass-card">
+        <h3>2. Cài iOS 1.0 beta hoặc chạy thử không cần iPhone</h3>
+        <p><strong>Trên iPhone sạch (có kích hoạt Apple hợp lệ):</strong> mở Sideloadly trên Windows, kéo file <code>Codilux-iOS-1.0-beta-unsigned.ipa</code>, giữ tick <em>Use automatic bundle ID</em> &amp; <em>Auto-refresh</em>, bấm Start (bật thêm Developer Mode trong Privacy &amp; Security).</p>
+        <p style="margin-top:10px"><strong>Chạy giả lập ngay trên trình duyệt PC:</strong> tải <code>Codilux-iOS-1.0-beta-simulator.zip</code> và upload lên <a href="https://appetize.io/upload" target="_blank" rel="noopener" style="color:var(--accent-bright);text-decoration:underline">Appetize.io</a> (chọn nền tảng iOS) để test ngay.</p>
+      </article>
+
+      <article class="glass-card">
+        <h3>3. Thiết lập AI tại máy &amp; BYOK + MCP</h3>
+        <p>Trong <strong>Cài đặt → AI</strong>, bạn có thể dùng bộ phân tích từ khóa tại máy (LiteRT-LM / GenreCatalog offline) hoặc nhập Base URL + API Key (OpenAI-compatible / Groq) theo chuẩn BYOK.</p>
+        <p style="margin-top:10px">Khi bật <strong>MCP Server</strong> tích hợp (Ktor CIO JSON-RPC 2.0), trợ lý AI có thể gọi 9 công cụ đọc sách trực tiếp như trích đoạn đang đọc, chuyển trang, thêm ghi chú và tìm sách.</p>
+      </article>
+
+      <article class="glass-card">
+        <h3>4. Sao lưu &amp; Chuyển thư viện giữa các máy</h3>
+        <p>Vào <strong>Cài đặt → Sao lưu thư viện</strong> để xuất 1 file <code>.zip</code> chứa đầy đủ <code>manifest.json</code>, <code>books.db</code>, <code>progress.json</code>, thư mục <code>Books/*</code> và <code>Covers/*</code>.</p>
+        <ul class="dl-list">
+          <li>Giới hạn giải nén an toàn: ≤ 1,5 GB và ≤ 400 file mỗi lần nhập.</li>
+          <li>Sách trùng ID khi khôi phục sẽ được cập nhật sạch sẽ.</li>
+          <li>Tương thích ngược giữa Android Full, Lite và iOS.</li>
+        </ul>
+      </article>
+    </div>
+
+    <div class="glass-card" style="margin-top:20px">
+      <h3>5. Tự biên dịch Android từ mã nguồn (JDK 21 · Gradle 9.3.1)</h3>
+      <p>Clone repo chính thức và chạy lệnh Gradle theo từng flavor <code>full</code> hoặc <code>lite</code>:</p>
+      <div class="code-block">
+        <button class="copy-btn" type="button">Copy</button>
+        <pre>git clone https://github.com/minhquanhaa25-debug/Codilux.git
+cd Codilux
+./gradlew :app:assembleFullRelease
+./gradlew :app:assembleLiteRelease
+./gradlew :app:testDebugUnitTest --continue</pre>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-bottom" style="border-top:none;padding-top:0">
+      <span>© 2026 Codilux · <a href="index.html">Trang chủ</a> · <a href="features.html">Tính năng</a> · <a href="about.html">Giới thiệu</a></span>
+      <span>Apache-2.0 Open Source</span>
+    </div>
+  </div>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

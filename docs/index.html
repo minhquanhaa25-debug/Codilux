@@ -1,36 +1,39 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Codilux — App đọc sách miễn phí (EPUB, PDF, CBZ) cho Android &amp; iOS</title>
-<meta name="description" content="Codilux là app đọc sách mã nguồn mở cho Android 14+, iOS 16+ (beta) và Windows (beta): EPUB, PDF, CBZ, FB2, TXT, 11+ nguồn sách mở, Liquid Glass, lật trang 3D, AI BYOK. Tải APK miễn phí trên GitHub.">
-<meta name="keywords" content="Codilux, Codilux app, Codilux reader, app đọc sách, đọc sách Android, đọc sách iOS, EPUB, PDF, CBZ, FB2, TXT, mã nguồn mở, Readium, Kotlin, Jetpack Compose, Liquid Glass, 3D Page Curl, AI BYOK, thư viện sách, app Việt">
+<title>Codilux — Ứng dụng đọc sách Liquid Glass mã nguồn mở cho Android, iOS &amp; Windows</title>
+<meta name="description" content="Codilux là ứng dụng đọc sách mã nguồn mở (Apache-2.0): Readium EPUB/PDF 3D/CBZ/FB2/TXT, 14 nguồn sách mở, giao diện Liquid Glass 120Hz, trợ lý Mèo Mực AI + MCP Server, TTS tiếng Việt offline cho Android, iOS 1.0 beta và Windows.">
+<meta name="keywords" content="Codilux, Codilux Reader, Codilux App, app đọc sách, đọc sách Android, đọc sách iOS, EPUB, PDF, CBZ, FB2, TXT, Readium, Liquid Glass, TTS tiếng Việt, Mèo Mực, MCP, mã nguồn mở">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="author" content="minhquanhaa25-debug">
-<meta name="theme-color" content="#f7f2e9">
+<meta name="theme-color" content="#0b0c10">
 <link rel="canonical" href="https://minhquanhaa25-debug.github.io/Codilux/">
 <link rel="alternate" hreflang="vi" href="https://minhquanhaa25-debug.github.io/Codilux/">
 <link rel="alternate" hreflang="x-default" href="https://minhquanhaa25-debug.github.io/Codilux/">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23f7f2e9'/%3E%3Cpath d='M20 14h24a3 3 0 0 1 3 3v21L35 50H20a3 3 0 0 1-3-3V17a3 3 0 0 1 3-3z' fill='%231a1715'/%3E%3Crect x='23' y='30' width='12' height='4' rx='2' fill='%23f7f2e9'/%3E%3Cpath d='M35 50V41a3 3 0 0 1 3-3h9z' fill='%23d8653b'/%3E%3C/svg%3E">
+<link rel="alternate" type="application/rss+xml" title="Codilux Releases RSS" href="rss.xml">
+<link rel="icon" type="image/png" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
 
-<!-- Open Graph -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Codilux">
 <meta property="og:locale" content="vi_VN">
-<meta property="og:title" content="Codilux — App đọc sách mã nguồn mở (Android 14+)">
-<meta property="og:description" content="EPUB, PDF, CBZ, FB2, TXT · 11 nguồn sách mở · Liquid Glass · lật trang 3D · AI BYOK, Windows beta. Miễn phí, không quảng cáo, không tài khoản.">
+<meta property="og:title" content="Codilux — Ứng dụng đọc sách Liquid Glass mã nguồn mở">
+<meta property="og:description" content="5 định dạng (EPUB, PDF, CBZ, FB2, TXT) · 14 nguồn sách mở · Liquid Glass 120Hz · Mèo Mực AI &amp; 9 công cụ MCP · TTS offline. Miễn phí, không quảng cáo.">
 <meta property="og:url" content="https://minhquanhaa25-debug.github.io/Codilux/">
 <meta property="og:image" content="https://minhquanhaa25-debug.github.io/Codilux/og.png">
-<meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Codilux — Đọc mọi thứ. Miễn phí.">
-<!-- Twitter -->
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Codilux — App đọc sách mã nguồn mở (Android 14+)">
-<meta name="twitter:description" content="EPUB, PDF, CBZ, FB2, TXT · 11 nguồn sách mở · Liquid Glass · lật trang 3D · AI BYOK.">
+<meta name="twitter:title" content="Codilux — Ứng dụng đọc sách Liquid Glass mã nguồn mở">
+<meta name="twitter:description" content="Đọc EPUB, PDF 3D, CBZ, FB2, TXT · 14 nguồn sách mở · TTS tiếng Việt offline · AI BYOK · Android v1.9.5 &amp; iOS 1.0 beta.">
 <meta name="twitter:image" content="https://minhquanhaa25-debug.github.io/Codilux/og.png">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&family=Newsreader:ital,opsz,wght@1,6..72,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
 
 <script type="application/ld+json">
 {
@@ -51,7 +54,7 @@
       "alternateName": "Codilux Reader",
       "applicationCategory": "ReferenceApplication",
       "applicationSubCategory": "Ebook Reader",
-      "operatingSystem": "Android 14+, iOS 16+ (beta), Windows 10/11 (64-bit, beta)",
+      "operatingSystem": "Android 14+, Android 7+ (Lite), iOS 16+ (beta), Windows 10/11 (64-bit, beta)",
       "softwareVersion": "1.9.5",
       "datePublished": "2026-12-08",
       "dateModified": "2026-12-17",
@@ -59,452 +62,442 @@
       "inLanguage": ["vi", "en"],
       "isAccessibleForFree": true,
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
-      "screenshot": [
-        "https://minhquanhaa25-debug.github.io/Codilux/media/library.jpg",
-        "https://minhquanhaa25-debug.github.io/Codilux/media/reader.jpg",
-        "https://minhquanhaa25-debug.github.io/Codilux/media/book-detail.jpg"
-      ],
-      "downloadUrl": "https://github.com/minhquanhaa25-debug/Codilux/releases",
-      "installUrl": "https://github.com/minhquanhaa25-debug/Codilux/releases",
+      "downloadUrl": "https://minhquanhaa25-debug.github.io/Codilux/download.html",
       "codeRepository": "https://github.com/minhquanhaa25-debug/Codilux",
       "url": "https://minhquanhaa25-debug.github.io/Codilux/",
-      "description": "Codilux là app đọc sách mã nguồn mở cho Android 14+, hỗ trợ EPUB, PDF, CBZ, FB2, TXT, 11 nguồn sách mở, giao diện Liquid Glass, lật trang 3D và AI BYOK.",
-      "featureList": [
-        "Đọc EPUB, PDF, CBZ, FB2, TXT",
-        "11 nguồn sách mở",
-        "Giao diện Liquid Glass, 120Hz",
-        "Lật trang 3D như sách giấy",
-        "Readium SDK",
-        "AI đọc cùng theo khoá riêng (BYOK)",
-        "TTS offline",
-        "Bản Windows beta 1.8.0 cho Windows 10/11 64-bit",
-        "Không tài khoản, không quảng cáo, không theo dõi"
+      "screenshot": [
+        "https://minhquanhaa25-debug.github.io/Codilux/media/library.jpg",
+        "https://minhquanhaa25-debug.github.io/Codilux/media/book-detail.jpg",
+        "https://minhquanhaa25-debug.github.io/Codilux/media/reader.jpg"
       ],
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "VND",
-        "availability": "https://schema.org/InStock"
-      },
-      "author": {
-        "@type": "Organization",
-        "name": "minhquanhaa25-debug",
-        "url": "https://github.com/minhquanhaa25-debug"
-      },
-      "sameAs": [
-        "https://github.com/minhquanhaa25-debug/Codilux"
-      ]
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "VND" },
+      "author": { "@type": "Person", "name": "minhquanhaa25-debug", "url": "https://github.com/minhquanhaa25-debug" }
     },
     {
       "@type": "FAQPage",
-      "@id": "https://minhquanhaa25-debug.github.io/Codilux/#faq",
       "mainEntity": [
         {
           "@type": "Question",
-          "name": "Codilux có thực sự miễn phí không?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Có. Codilux miễn phí, không quảng cáo, không mua trong ứng dụng và không cần tài khoản. Bạn tải APK từ GitHub Releases và dùng trực tiếp."
-          }
+          "name": "Codilux có thực sự miễn phí và không quảng cáo không?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Có. Codilux là phần mềm mã nguồn mở theo giấy phép Apache-2.0, hoàn toàn miễn phí, không quảng cáo, không theo dõi và không yêu cầu tài khoản." }
         },
         {
           "@type": "Question",
-          "name": "Codilux hỗ trợ những định dạng sách nào?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Codilux đọc trực tiếp EPUB, PDF, CBZ, FB2 và TXT, không cần chuyển đổi."
-          }
+          "name": "Codilux hỗ trợ những định dạng và nền tảng nào?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Codilux đọc trực tiếp EPUB, PDF, CBZ, FB2 và TXT trên Android 14+ (bản Full v1.9.5), Android 7+ 32-bit/64-bit (bản Lite 1.3), iOS 16+ (bản 1.0 beta) và Windows 10/11 (beta 1.8.0)." }
         },
         {
           "@type": "Question",
-          "name": "11 nguồn sách mở là gì?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Codilux tổng hợp 11 nguồn sách mở như Gutenberg, Internet Archive, Open Library, OpenStax, Standard Ebooks và Wikisource. Bạn tìm và tải sách ngay trong app."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "AI BYOK là gì?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "BYOK là Bring Your Own Key: bạn dùng khoá API của riêng mình cho tính năng AI đọc cùng. Codilux không bán gói AI và không cần tài khoản để dùng app."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Đọc sách có cần mạng không?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Không. Sách đã tải nằm trên máy, không mạng vẫn đọc được; TTS cũng chạy offline. Chỉ phần AI gọi nhà cung cấp qua khoá riêng mới cần mạng."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Codilux có bản Windows và iOS không?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Có. Codilux có bản Windows beta 1.8.0 cho Windows 10/11 64-bit (file zip portable) và bản iOS 1.0 beta (SwiftUI, file IPA/Simulator trên GitHub Releases). Android 14+ vẫn là bản chính thức mới nhất v1.9.5."
-          }
+          "name": "14 nguồn sách mở và TTS offline hoạt động thế nào?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Codilux hợp nhất 14 nguồn tìm kiếm mở (OpenLibrary, Gutendex, Standard Ebooks, Internet Archive, Wikisource VI/EN, OpenStax, TVE-4U, Wikibooks, NCBI, Open Textbook Library, AniList...) cùng công cụ đọc giọng tiếng Việt offline VieNeu v3 Turbo, Kokoro-82M, Piper và Sherpa-ONNX." }
         }
       ]
     }
   ]
 }
 </script>
-
-<style>
-  :root{
-    --paper:#f7f2e9;
-    --paper-2:#efe6d6;
-    --ink:#1d1915;
-    --muted:#5f5548;
-    --copper:#a94f2c;
-    --copper-2:#c46a41;
-    --cream:#fff8ee;
-    --card:#fffdf8;
-    --line:rgba(29,25,21,.13);
-    --shadow:0 20px 50px rgba(64,42,24,.10);
-  }
-  *{box-sizing:border-box}
-  html{scroll-behavior:smooth;scroll-padding-top:86px}
-  body{
-    margin:0;background:var(--paper);color:var(--ink);
-    font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-    font-size:17px;line-height:1.65;-webkit-font-smoothing:antialiased;
-    overflow-x:hidden;
-  }
-  body::before{
-    content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
-    background:
-      radial-gradient(900px 620px at 8% -8%, #fffaf1 0%, transparent 60%),
-      linear-gradient(118deg, transparent 0 58%, rgba(169,79,44,.055) 58% 74%, transparent 74%),
-      linear-gradient(64deg, transparent 0 12%, rgba(29,25,21,.035) 12% 30%, transparent 30%),
-      radial-gradient(700px 500px at 96% 18%, rgba(196,106,65,.07), transparent 70%);
-  }
-  h1,h2,h3{font-family:"Iowan Old Style","Palatino Linotype","Book Antiqua",Georgia,serif;font-weight:600;line-height:1.12;letter-spacing:-.01em;margin:0}
-  p{margin:0}
-  a{color:inherit}
-  img,svg{display:block}
-  .wrap{width:min(1120px,calc(100% - 40px));margin-inline:auto}
-  .skip{position:absolute;left:-9999px;top:0;background:var(--ink);color:var(--cream);padding:10px 16px;border-radius:0 0 10px 0;z-index:100}
-  .skip:focus{left:0}
-  :focus-visible{outline:3px solid var(--copper-2);outline-offset:3px;border-radius:6px}
-
-  header{position:sticky;top:0;z-index:50;background:rgba(247,242,233,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
-  .bar{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:12px 0}
-  .brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-family:"Iowan Old Style",Georgia,serif;font-size:22px;letter-spacing:-.01em}
-  .brand svg{width:34px;height:34px;border-radius:9px;box-shadow:0 4px 12px rgba(169,79,44,.28)}
-  nav{display:flex;align-items:center;gap:22px;font-size:15px;color:var(--muted)}
-  nav a{text-decoration:none;padding:4px 0;border-bottom:1px solid transparent}
-  nav a:hover{color:var(--ink);border-color:var(--copper)}
-  .nav-cta{color:var(--cream);background:var(--ink);padding:9px 16px;border-radius:10px;font-weight:600;text-decoration:none;border:0}
-  .nav-cta:hover{background:#000}
-
-  .hero{padding:clamp(44px,7vw,86px) 0 clamp(36px,6vw,64px)}
-  .hero-grid{display:grid;grid-template-columns:1.18fr .82fr;gap:clamp(28px,5vw,64px);align-items:center}
-  .kicker{font-size:12.5px;font-weight:700;letter-spacing:.19em;text-transform:uppercase;color:var(--copper);margin-bottom:18px}
-  h1{font-size:clamp(46px,7.4vw,82px);line-height:.98}
-  h1 em{font-style:italic;color:var(--copper)}
-  .lead{margin-top:22px;font-size:clamp(17px,1.6vw,19.5px);color:var(--muted);max-width:57ch}
-  .actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
-  .btn{display:inline-flex;align-items:center;gap:9px;padding:14px 22px;border-radius:12px;font-weight:650;text-decoration:none;border:1px solid transparent;transition:transform .15s ease,background .15s ease,border-color .15s ease}
-  .btn:hover{transform:translateY(-1px)}
-  .btn-primary{background:var(--copper);color:var(--cream);box-shadow:0 12px 26px rgba(169,79,44,.24)}
-  .btn-primary:hover{background:#934224}
-  .btn-ghost{background:rgba(255,253,248,.55);border-color:var(--line);color:var(--ink)}
-  .btn-ghost:hover{border-color:rgba(169,79,44,.5);background:var(--card)}
-  .btn svg{width:18px;height:18px}
-  .meta{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:22px;font-size:14px;color:var(--muted)}
-  .meta span{display:inline-flex;align-items:center;gap:7px}
-  .meta span::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--copper);opacity:.65}
-  .meta span:first-child::before{display:none}
-
-  .stats{background:linear-gradient(160deg,rgba(255,253,248,.9),rgba(255,250,241,.62));border:1px solid var(--line);border-radius:24px;padding:24px;box-shadow:var(--shadow);backdrop-filter:blur(8px)}
-  .stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border-radius:16px;overflow:hidden;border:1px solid var(--line)}
-  .stat{background:var(--card);padding:20px 18px}
-  .stat b{display:block;font-family:"Iowan Old Style",Georgia,serif;font-size:34px;line-height:1;color:var(--copper);letter-spacing:-.02em}
-  .stat span{display:block;margin-top:6px;font-size:13px;color:var(--muted)}
-  .stats-foot{display:flex;justify-content:space-between;gap:10px;margin-top:16px;font-size:13px;color:var(--muted)}
-
-  .section{padding:clamp(40px,6vw,68px) 0;border-top:1px solid var(--line)}
-  .section-head{max-width:64ch;margin-bottom:28px}
-  h2{font-size:clamp(30px,4.2vw,44px)}
-  .section-head p{margin-top:12px;color:var(--muted)}
-  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px;box-shadow:0 10px 26px rgba(64,42,24,.05)}
-  .card .ic{width:42px;height:42px;border-radius:12px;background:rgba(169,79,44,.10);display:grid;place-items:center;margin-bottom:16px}
-  .card .ic svg{width:22px;height:22px;stroke:var(--copper);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-  .card h3{font-size:20px;margin-bottom:8px}
-  .card p{font-size:15.5px;color:var(--muted)}
-
-  .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:20px;background:var(--card);box-shadow:0 10px 26px rgba(64,42,24,.05)}
-  table{width:100%;border-collapse:collapse;min-width:640px;font-size:15.5px}
-  caption{text-align:left;padding:18px 20px 0;color:var(--muted);font-size:14px;caption-side:top}
-  th,td{padding:14px 16px;border-bottom:1px solid var(--line);text-align:center}
-  thead th{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700;background:rgba(239,230,214,.5)}
-  thead th:first-child,td:first-child,th:first-child{text-align:left}
-  tbody tr:last-child td{border-bottom:0}
-  .col-app{background:rgba(169,79,44,.055);font-weight:650}
-  .yes{color:#3f7d55;font-weight:800}
-  .no{color:#b23b2e;font-weight:800}
-  .mid{color:#9a6b22;font-weight:800}
-  .table-note{padding:12px 20px 18px;color:var(--muted);font-size:13.5px;border-top:1px solid var(--line)}
-
-  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;counter-reset:s}
-  .step{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px;position:relative}
-  .step::before{counter-increment:s;content:counter(s);display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--copper);color:var(--cream);font-weight:800;font-size:15px;margin-bottom:14px}
-  .step h3{font-size:18px;margin-bottom:6px}
-  .step p{font-size:15px;color:var(--muted)}
-
-  .faq{display:grid;gap:0;border-top:1px solid var(--line)}
-  details{border-bottom:1px solid var(--line);padding:18px 0}
-  summary{cursor:pointer;font-weight:650;font-size:17.5px;list-style:none;display:flex;justify-content:space-between;gap:16px;align-items:center}
-  summary::-webkit-details-marker{display:none}
-  summary::after{content:"+";font-size:26px;line-height:1;color:var(--copper);font-weight:400;flex:none}
-  details[open] summary::after{content:"–"}
-  details p{margin-top:10px;color:var(--muted);max-width:80ch}
-
-  .final{background:linear-gradient(150deg,#201a15,#2a211a);color:#f4ead9;border-radius:26px;padding:clamp(28px,5vw,46px);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;box-shadow:0 24px 60px rgba(29,25,21,.28)}
-  .final h2{color:#fff8ee;font-size:clamp(26px,4vw,38px)}
-  .final p{margin-top:8px;color:#cdbfa9;font-size:15.5px}
-  .final .btn-primary{background:var(--copper-2)}
-  .final .btn-primary:hover{background:#d07a4f}
-
-  footer{padding:36px 0 56px;color:var(--muted);font-size:14px}
-  .foot{display:flex;flex-wrap:wrap;gap:14px 26px;justify-content:space-between;align-items:center}
-  .foot a{text-decoration:none;border-bottom:1px solid rgba(29,25,21,.25)}
-  .foot a:hover{color:var(--ink);border-color:var(--copper)}
-
-  @media (max-width:860px){
-    .hero-grid{grid-template-columns:1fr}
-    .stats{order:-1}
-    .steps{grid-template-columns:1fr}
-    nav a:not(.nav-cta){display:none}
-    .final{flex-direction:column;align-items:flex-start}
-  }
-  @media (prefers-reduced-motion:reduce){
-    html{scroll-behavior:auto}
-    .btn{transition:none}
-  }
-</style>
 </head>
 <body>
-<a class="skip" href="#main">Bỏ qua điều hướng</a>
-
-<header>
-  <div class="wrap bar">
-    <a class="brand" href="/Codilux/" aria-label="Codilux — trang chủ">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#a94f2c"/><path d="M19 19h21a7 7 0 0 1 7 7v22H26a7 7 0 0 1-7-7z" fill="#1d1915"/><path d="M27 27h13M27 33h13M27 39h9" stroke="#fff8ee" stroke-width="2.6" stroke-linecap="round"/></svg>
-      Codilux
+<header class="nav-wrap">
+  <nav class="nav" aria-label="Điều hướng chính">
+    <a class="brand" href="index.html">
+      <img src="assets/icon-192.png" alt="Codilux icon">
+      <span>Codilux</span>
+      <span class="brand-badge">v1.9.5</span>
     </a>
-    <nav aria-label="Điều hướng chính">
-      <a href="#tinh-nang">Tính năng</a>
-      <a href="#so-sanh">So sánh</a>
-      <a href="#cai-dat">Cài đặt</a>
-      <a href="#faq">FAQ</a>
-      <a class="nav-cta" href="https://github.com/minhquanhaa25-debug/Codilux/releases" rel="noopener">Tải APK</a>
-    </nav>
+    <div class="nav-links">
+      <a class="active" href="index.html">Trang chủ</a>
+      <a href="features.html">Tính năng</a>
+      <a href="download.html">Tải xuống</a>
+      <a href="docs.html">Hướng dẫn</a>
+      <a href="about.html">Giới thiệu</a>
+    </div>
+    <div class="nav-actions">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="Đổi giao diện"></button>
+      <a class="icon-btn" href="https://github.com/minhquanhaa25-debug/Codilux" target="_blank" rel="noopener" aria-label="GitHub Codilux">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.36-3.88-1.36-.53-1.34-1.3-1.7-1.3-1.7-1.06-.72.08-.7.08-.7 1.17.08 1.79 1.2 1.79 1.2 1.04 1.78 2.73 1.27 3.4.97.1-.75.41-1.27.74-1.56-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.4-5.25 5.69.42.36.8 1.08.8 2.18v3.23c0 .31.2.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z"/></svg>
+      </a>
+      <a class="btn btn-primary btn-sm nav-cta-desktop" href="download.html">Tải miễn phí</a>
+      <button class="icon-btn menu-btn" id="menu-toggle" type="button" aria-label="Mở menu">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+  </nav>
+  <div class="mobile-drawer" id="mobile-drawer">
+    <a class="active" href="index.html">Trang chủ</a>
+    <a href="features.html">Tính năng chi tiết</a>
+    <a href="download.html">Tải xuống (Android · iOS · Windows)</a>
+    <a href="docs.html">Hướng dẫn sử dụng &amp; Cài đặt</a>
+    <a href="about.html">Giới thiệu · Apache-2.0 · Quyền riêng tư</a>
   </div>
 </header>
 
-<main id="main">
-  <section class="hero wrap" aria-labelledby="hero-title">
+<main>
+  <!-- HERO -->
+  <section class="hero wrap">
     <div class="hero-grid">
       <div>
-        <p class="kicker">Mã nguồn mở · Android 14+</p>
-        <h1 id="hero-title">Đọc mọi thứ.<br><em>Miễn phí.</em></h1>
-        <p class="lead">Codilux là app đọc sách mã nguồn mở cho Android. Một thư viện trong túi: <strong>11 nguồn sách mở</strong>, 5 định dạng phổ biến, giao diện Liquid Glass và AI đọc cùng — không quảng cáo, không tài khoản. Có cả bản beta cho Windows 10/11 (64-bit).</p>
+        <span class="kicker"><span class="kicker-dot"></span> Android v1.9.5 · iOS 1.0 beta · Apache-2.0</span>
+        <h1 class="hero-title">Một ứng dụng đọc sách mã nguồn mở, <em>đủ tinh tế</em> cho mọi trang giấy.</h1>
+        <p class="lead">Codilux kết hợp trình đọc <strong>Readium SDK &amp; lật trang 3D</strong>, công cụ tìm kiếm hợp nhất <strong>14 kho sách mở</strong>, giao diện <strong>Liquid Glass 120Hz</strong>, trợ lý pixel <strong>Mèo Mực AI</strong> và giọng đọc <strong>TTS tiếng Việt offline</strong> — hoàn toàn miễn phí, không quảng cáo, không tài khoản.</p>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/minhquanhaa25-debug/Codilux/releases" rel="noopener">
-            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-            Tải APK v1.9.5
+          <a class="btn btn-primary" href="https://github.com/minhquanhaa25-debug/Codilux/releases/download/v1.9.5/Codilux-1.9.5.apk" rel="noopener">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg>
+            Tải Android v1.9.5
           </a>
-          <a class="btn btn-ghost" href="https://github.com/minhquanhaa25-debug/Codilux/releases/tag/ios-v1.0-beta" rel="noopener">
-            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-            iOS 1.0 beta
-          </a>
-          <a class="btn btn-ghost" href="https://github.com/minhquanhaa25-debug/Codilux" rel="noopener">
-            <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.36-3.88-1.36-.53-1.34-1.3-1.7-1.3-1.7-1.06-.72.08-.7.08-.7 1.17.08 1.79 1.2 1.79 1.2 1.04 1.78 2.73 1.27 3.4.97.1-.75.41-1.27.74-1.56-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.4-5.25 5.69.42.36.8 1.08.8 2.18v3.23c0 .31.2.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z"/></svg>
-            Mã nguồn trên GitHub
-          </a>
-          <a class="btn btn-ghost" href="https://github.com/minhquanhaa25-debug/Codilux/releases/tag/windows-v1.8.0-beta" rel="noopener">
-            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-            Windows 1.8.0 beta
-          </a>
+          <a class="btn btn-glass" href="download.html">Mọi nền tảng (Lite · iOS · Windows)</a>
+          <a class="btn btn-glass" href="features.html">Khám phá kiến trúc</a>
         </div>
-        <div class="meta" aria-label="Thông tin bản phát hành">
-          <span>Kotlin · Jetpack Compose</span>
-          <span>Readium SDK</span>
-          <span>94,5 MB</span>
-          <span>Cập nhật 17/12/2026</span>
-          <span>iOS 1.0 beta · Windows beta 1.8.0</span>
+        <div class="hero-meta">
+          <span class="pill-stat"><strong>14</strong> nguồn sách mở</span>
+          <span class="pill-stat"><strong>5</strong> định dạng EPUB · PDF · CBZ · FB2 · TXT</span>
+          <span class="pill-stat"><strong>9</strong> công cụ MCP</span>
+          <span class="pill-stat"><strong id="gh-stars">Mã nguồn mở</strong></span>
         </div>
       </div>
 
-      <aside class="stats" aria-label="Codilux trong một cái nhìn">
-        <div class="stats-grid">
-          <div class="stat"><b>11</b><span>nguồn sách mở</span></div>
-          <div class="stat"><b>5</b><span>định dạng sách</span></div>
-          <div class="stat"><b>0đ</b><span>miễn phí, mãi mãi</span></div>
-          <div class="stat"><b>0</b><span>quảng cáo, tài khoản</span></div>
+      <div class="device-stage">
+        <div class="phone-frame">
+          <div class="phone-screen" id="phone-screen">
+            <img src="media/library.jpg" alt="Màn hình thư viện sách Codilux Liquid Glass">
+          </div>
         </div>
-        <div class="stats-foot"><span>v1.9.5</span><span>Android 14+ · iOS 1.0 beta</span></div>
-      </aside>
-    </div>
-  </section>
-
-  <section class="section wrap" id="tinh-nang" aria-labelledby="features-title">
-    <div class="section-head">
-      <p class="kicker">Tính năng</p>
-      <h2 id="features-title">Một app, đủ mọi thứ.</h2>
-      <p>Từ lúc tìm sách đến lúc lật trang cuối cùng — không cần thêm app nào khác.</p>
-    </div>
-    <div class="cards">
-      <article class="card">
-        <div class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M4 5.5V22"/><path d="M8.5 7.5h7M8.5 11h5"/></svg></div>
-        <h3>11 nguồn sách mở</h3>
-        <p>Gutenberg, Internet Archive, Open Library, OpenStax, Standard Ebooks, Wikisource và nhiều kho mở khác. Sách Việt lẫn sách ngoại, tìm và tải ngay trong app.</p>
-      </article>
-      <article class="card">
-        <div class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h8l4 4v16H6z"/><path d="M14 2v5h5"/><path d="M9 12h6M9 16h6"/></svg></div>
-        <h3>EPUB · PDF · CBZ · FB2 · TXT</h3>
-        <p>Đọc trực tiếp, không cần chuyển đổi. PDF nhiều cột, truyện tranh CBZ và sách chữ đều mở mượt.</p>
-      </article>
-      <article class="card">
-        <div class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M7 15c2.2-6 7.8-6 10 0"/><path d="M12 7v1"/></svg></div>
-        <h3>Liquid Glass</h3>
-        <p>Giao diện kính trong, chuyển động 120Hz, tối ưu cho đọc lâu. Sáng/tối và 6 màu nền tuỳ bạn.</p>
-      </article>
-      <article class="card">
-        <div class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h9a7 7 0 0 1 7 7v9H11a7 7 0 0 1-7-7z"/><path d="M8 8c2.6 0 4 1.6 4 4M8 12c1.3 0 2 .7 2 2"/></svg></div>
-        <h3>Lật trang 3D</h3>
-        <p>Cảm giác như sách giấy: cong trang theo tay kéo, nhớ đúng trang đang đọc, mở lên là đọc tiếp.</p>
-      </article>
-      <article class="card">
-        <div class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.5 16.5 19.4 19l2.5.9-2.5.9-.9 2.5-.9-2.5-2.5-.9 2.5-.9z"/></svg></div>
-        <h3>AI đọc cùng (BYOK)</h3>
-        <p>Hỏi nghĩa, tóm tắt, giải thích đoạn khó bằng khoá API của riêng bạn. Không gói thuê bao, không tài khoản.</p>
-      </article>
-      <article class="card">
-        <div class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6v6c0 4.6 3.2 7.9 7.5 9 4.3-1.1 7.5-4.4 7.5-9V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg></div>
-        <h3>Riêng tư, offline</h3>
-        <p>Không tài khoản, không quảng cáo, không theo dõi. Sách nằm trên máy — không mạng vẫn đọc, TTS vẫn chạy.</p>
-      </article>
-    </div>
-  </section>
-
-  <section class="section wrap" id="so-sanh" aria-labelledby="compare-title">
-    <div class="section-head">
-      <p class="kicker">Đặt lên bàn cân</p>
-      <h2 id="compare-title">So với phần còn lại.</h2>
-      <p>Bốn kiểu app đọc sách. Một lựa chọn không phải thoả hiệp.</p>
-    </div>
-    <div class="table-wrap" role="region" aria-label="Bảng so sánh Codilux với các kiểu app đọc sách" tabindex="0">
-      <table>
-        <caption>So sánh theo kiểu app: đóng, trả phí và mã nguồn mở.</caption>
-        <thead>
-          <tr>
-            <th scope="col">Tiêu chí</th>
-            <th scope="col" class="col-app">Codilux</th>
-            <th scope="col">App đóng</th>
-            <th scope="col">App trả phí</th>
-            <th scope="col">App mã mở</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr><th scope="row">Miễn phí</th><td class="col-app yes" aria-label="Có">✓</td><td class="no" aria-label="Không, phải mua sách">Mua sách</td><td class="mid" aria-label="Bản free có quảng cáo">Bản free</td><td class="yes" aria-label="Có">✓</td></tr>
-          <tr><th scope="row">Không quảng cáo</th><td class="col-app yes" aria-label="Có">✓</td><td class="yes" aria-label="Có">✓</td><td class="no" aria-label="Không">✕</td><td class="yes" aria-label="Có">✓</td></tr>
-          <tr><th scope="row">Không tài khoản</th><td class="col-app yes" aria-label="Có">✓</td><td class="no" aria-label="Không">✕</td><td class="mid" aria-label="Tuỳ chọn">Tuỳ chọn</td><td class="yes" aria-label="Có">✓</td></tr>
-          <tr><th scope="row">Mã nguồn mở</th><td class="col-app yes" aria-label="Có">✓</td><td class="no" aria-label="Không">✕</td><td class="no" aria-label="Không">✕</td><td class="yes" aria-label="Có">✓</td></tr>
-          <tr><th scope="row">11 nguồn sách mở</th><td class="col-app yes" aria-label="Có">✓</td><td class="no" aria-label="Không">✕</td><td class="no" aria-label="Không">✕</td><td class="mid" aria-label="Tuỳ app">Tuỳ app</td></tr>
-          <tr><th scope="row">AI bằng khoá riêng</th><td class="col-app yes" aria-label="Có">✓</td><td class="no" aria-label="Không">✕</td><td class="no" aria-label="Không">✕</td><td class="mid" aria-label="Tuỳ app">Tuỳ app</td></tr>
-        </tbody>
-      </table>
-      <p class="table-note">Ví dụ: Apple Books &amp; Google Play Books (đóng) · Moon+ Reader Pro (trả phí) · Librera &amp; KOReader (mã mở). Đặc điểm mang tính đại diện, có thể khác theo từng app.</p>
-    </div>
-  </section>
-
-  <section class="section wrap" id="cai-dat" aria-labelledby="install-title">
-    <div class="section-head">
-      <p class="kicker">Cài đặt</p>
-      <h2 id="install-title">Từ GitHub về máy, 3 bước.</h2>
-      <p>APK tải trực tiếp, không qua store. Cài một lần, dùng miễn phí.</p>
-    </div>
-    <div class="steps">
-      <div class="step">
-        <h3>Tải APK mới nhất</h3>
-        <p>Mở <a href="https://github.com/minhquanhaa25-debug/Codilux/releases" rel="noopener">GitHub Releases</a> và tải file <code>.apk</code> của bản v1.8.3.2 (75,7 MB).</p>
-      </div>
-      <div class="step">
-        <h3>Cho phép cài đặt</h3>
-        <p>Nếu Android hỏi, bật “Cài từ nguồn không xác định” cho trình duyệt hoặc trình quản lý file.</p>
-      </div>
-      <div class="step">
-        <h3>Mở và đọc</h3>
-        <p>Không đăng ký, không email. Chọn sách từ thư viện hoặc thêm file EPUB/PDF của bạn.</p>
-      </div>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <h3>Hoặc trên Windows 10/11 (64-bit) — bản beta 1.8.0</h3>
-      <p>Tải file zip từ GitHub Releases, giải nén và chạy <code>Codilux.exe</code>. Đây là bản portable (runtime gói sẵn, không cần cài đặt) và chưa ký số nên SmartScreen có thể cảnh báo ở lần mở đầu. Android 14+ vẫn là bản chính thức mới nhất (v1.8.3.2).</p>
-      <div class="actions" style="margin-top:16px">
-        <a class="btn btn-primary" href="https://github.com/minhquanhaa25-debug/Codilux/releases/tag/windows-v1.8.0-beta" rel="noopener">Tải bản Windows beta</a>
+        <div class="screen-tabs" role="tablist" aria-label="Xem trước màn hình Codilux">
+          <button class="tab-btn active" type="button" data-screen-type="img" data-screen-src="media/library.jpg" data-screen-alt="Thư viện Codilux">Thư viện</button>
+          <button class="tab-btn" type="button" data-screen-type="img" data-screen-src="media/book-detail.jpg" data-screen-alt="Chi tiết sách Codilux">Chi tiết sách</button>
+          <button class="tab-btn" type="button" data-screen-type="img" data-screen-src="media/reader.jpg" data-screen-alt="Trình đọc Codilux">Trình đọc</button>
+          <button class="tab-btn" type="button" data-screen-type="video" data-screen-src="media/demo.mp4">Video 31s</button>
+        </div>
       </div>
     </div>
   </section>
 
-  <section class="section wrap" id="faq" aria-labelledby="faq-title">
+  <!-- 6 PILLARS BENTO -->
+  <section class="section wrap" id="pillars">
     <div class="section-head">
-      <p class="kicker">Hỏi đáp</p>
-      <h2 id="faq-title">Câu hỏi thường gặp.</h2>
+      <span class="kicker">6 trụ cột cốt lõi</span>
+      <h2>Mọi thứ một app đọc sách cần có — và những phần app khác bỏ quên</h2>
+      <p>Được thiết kế từ 40.000+ dòng Kotlin/Compose và SwiftUI, tối ưu cho cả flagship 120Hz lẫn máy đời cũ.</p>
     </div>
-    <div class="faq">
-      <details>
-        <summary>Codilux có thực sự miễn phí không?</summary>
-        <p>Có. Codilux miễn phí, không quảng cáo, không mua trong ứng dụng và không cần tài khoản. Bạn tải APK từ GitHub Releases và dùng trực tiếp.</p>
+
+    <div class="bento-grid">
+      <article class="glass-card bento-span-2">
+        <div class="card-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        </div>
+        <h3>Trình đọc Readium 3.4.0 &amp; Lật trang 3D như sách giấy</h3>
+        <p>Đọc trực tiếp <strong>EPUB, PDF, CBZ, FB2 và TXT</strong> ngay trên máy. Tích hợp hiệu ứng lật trang kiểu Apple Books cho EPUB, biến dạng lưới 3D <code>drawBitmapMesh</code> cho PDF, bóng gáy sách, tiếng lật giấy tự nhiên, 6 chủ đề nền đọc và tìm kiếm toàn văn FTS5.</p>
+        <div class="tag-row">
+          <span class="tag">Readium 3.4.0</span><span class="tag">PDF Page Curl 3D</span><span class="tag">6 Theme đọc</span><span class="tag">Room FTS5</span>
+        </div>
+      </article>
+
+      <article class="glass-card">
+        <div class="card-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        </div>
+        <h3>14 Nguồn sách mở hợp nhất</h3>
+        <p>Tìm một lần trên 14 kho (OpenLibrary, Gutendex, Standard Ebooks, Internet Archive, Wikisource VI/EN, OpenStax, TVE-4U, Wikibooks, NCBI, OTL, AniList...), gộp ấn bản thông minh, bỏ dấu tiếng Việt, kèm 101 tác phẩm văn học Việt (<code>VietnameseWorkIndex</code>).</p>
+        <div class="tag-row"><span class="tag">Cache 2 tầng</span><span class="tag">Nhãn bản quyền rõ ràng</span></div>
+      </article>
+
+      <article class="glass-card">
+        <div class="card-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 12h8"/></svg>
+        </div>
+        <h3>Liquid Glass 120Hz &amp; Ấn bản Lite 1.3</h3>
+        <p>Bản <strong>Full</strong> sử dụng <code>Haze</code>, <code>Backdrop</code> và AGSL shader cho kính trong khúc xạ 120Hz cùng dock điều hướng nổi kiểu SimpMusic. Bản <strong>Lite 1.3</strong> thay blur nặng bằng gradient nhẹ cho máy Android 7+ 32-bit mà giữ 100% tính năng.</p>
+        <div class="tag-row"><span class="tag">AGSL Shader</span><span class="tag">Android 7+ Lite</span></div>
+      </article>
+
+      <article class="glass-card">
+        <div class="card-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a4 4 0 0 1 4 4v2h2a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3h2V6a4 4 0 0 1 4-4z"/></svg>
+        </div>
+        <h3>Mèo Mực AI &amp; MCP Server nhúng</h3>
+        <p>Linh vật pixel <strong>Mèo Mực</strong> đi dạo ngay trên trang sách, nghe lệnh tiếng Việt để tìm sách, lật trang, ghi chú. Tích hợp <strong>MCP Server JSON-RPC 2.0</strong> (Ktor CIO) với 9 công cụ đọc sách, chạy model tại máy (LiteRT-LM) hoặc API BYOK.</p>
+        <div class="tag-row"><span class="tag">LiteRT-LM 0.19.1</span><span class="tag">9 MCP Tools</span></div>
+      </article>
+
+      <article class="glass-card">
+        <div class="card-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+        </div>
+        <h3>TTS tiếng Việt hoàn toàn Offline</h3>
+        <p>Đọc sách thành tiếng không cần mạng nhờ 4 engine tại chỗ: <strong>VieNeu v3 Turbo</strong>, <strong>Kokoro-82M</strong>, <strong>Piper</strong> và <strong>Sherpa-ONNX</strong> kèm bộ chuyển ngữ âm tiếng Việt (<code>ViG2pPhonemizer</code>), tự ngắt nghỉ theo dấu câu.</p>
+        <div class="tag-row"><span class="tag">VieNeu v3 Turbo</span><span class="tag">Kokoro-82M</span></div>
+      </article>
+
+      <article class="glass-card bento-span-2">
+        <div class="card-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </div>
+        <h3>Hệ sinh thái đa nền tảng &amp; Sao lưu 1 file ZIP duy nhất</h3>
+        <p>Dùng chung định dạng sao lưu <code>.zip</code> chứa database, tiến độ đọc, bìa sách và file gốc để chuyển sách mượt giữa <strong>Android (Full &amp; Lite)</strong>, <strong>iOS 1.0 beta (SwiftUI)</strong>, <strong>Windows 1.8.0 beta</strong> và server mini <strong>CodiluxKit</strong> trên máy phụ.</p>
+        <div class="tag-row"><span class="tag">Android v1.9.5</span><span class="tag">iOS 1.0 beta</span><span class="tag">Windows 1.8.0 beta</span><span class="tag">Backup ZIP</span></div>
+      </article>
+    </div>
+  </section>
+
+  <!-- SEE IT BEFORE YOU INSTALL -->
+  <section class="section wrap" id="preview">
+    <div class="section-head">
+      <span class="kicker">Trải nghiệm thực tế</span>
+      <h2>Xem tận mắt trước khi cài đặt</h2>
+      <p>Ảnh chụp và video quay trực tiếp trên máy thật, không dựng mockup ảo.</p>
+    </div>
+    <div class="preview-grid">
+      <figure class="preview-card" style="margin:0">
+        <img src="media/library.jpg" alt="Trang chủ và thư viện sách Codilux" loading="lazy">
+        <strong>Trang chủ &amp; Tủ sách</strong>
+        <span>Đang đọc, mục tiêu hằng ngày và lưới bìa sách kiểu Apple Books</span>
+      </figure>
+      <figure class="preview-card" style="margin:0">
+        <img src="media/book-detail.jpg" alt="Tấm chi tiết sách kính lỏng Codilux" loading="lazy">
+        <strong>Chi tiết sách kính lỏng</strong>
+        <span>Thông tin tác phẩm, nguồn tải, trạng thái bản quyền &amp; mục lục</span>
+      </figure>
+      <figure class="preview-card" style="margin:0">
+        <img src="media/reader.jpg" alt="Trình đọc sách EPUB/PDF với Liquid Glass" loading="lazy">
+        <strong>Trình đọc &amp; Thanh kính</strong>
+        <span>Lật trang 3D, tùy biến font chữ (Literata, Lora, Inter) &amp; TTS</span>
+      </figure>
+      <figure class="preview-card" style="margin:0">
+        <video src="media/demo.mp4" poster="media/demo.gif" controls muted playsinline preload="metadata"></video>
+        <strong>Video Demo (31 giây)</strong>
+        <span>Thao tác vuốt, gọi Mèo Mực và đọc sách trực tiếp trên 120Hz</span>
+      </figure>
+    </div>
+  </section>
+
+  <!-- FEATURE CHECKLIST WITH FILTER -->
+  <section class="section wrap" id="checklist">
+    <div class="section-head">
+      <span class="kicker">36+ tính năng trong 1 app miễn phí</span>
+      <h2>Tất cả đều nằm sẵn trong một bản cài duy nhất</h2>
+      <p>Lọc theo từng phân hệ để xem chi tiết những gì Codilux hỗ trợ ngay lập tức.</p>
+    </div>
+
+    <div class="filter-bar">
+      <button class="tab-btn active" type="button" data-filter="all">Tất cả (18 mục tiêu biểu)</button>
+      <button class="tab-btn" type="button" data-filter="reader">Trình đọc</button>
+      <button class="tab-btn" type="button" data-filter="search">14 Nguồn sách</button>
+      <button class="tab-btn" type="button" data-filter="ai">AI &amp; TTS</button>
+      <button class="tab-btn" type="button" data-filter="eco">Hệ sinh thái</button>
+    </div>
+
+    <div class="checklist-grid">
+      <div class="check-item" data-cat="reader"><span class="check-dot">✓</span><div><h4>EPUB trên Readium 3.4.0</h4><p>Chuẩn công nghiệp, hỗ trợ CSS, mục lục, ghi chú và bookmark.</p></div></div>
+      <div class="check-item" data-cat="reader"><span class="check-dot">✓</span><div><h4>PDF lật trang 3D drawBitmapMesh</h4><p>Hiệu ứng cong trang giấy thật, không giật khựng trên màn 120Hz.</p></div></div>
+      <div class="check-item" data-cat="reader"><span class="check-dot">✓</span><div><h4>Manga / Comic CBZ Viewer</h4><p>Đọc truyện tranh CBZ mượt mà với <code>MangaReaderActivity</code> riêng.</p></div></div>
+      <div class="check-item" data-cat="reader"><span class="check-dot">✓</span><div><h4>Chuyển đổi FB2 &amp; TXT tự động</h4><p><code>BookConverter</code> tự xử lý phân chương, mã hóa UTF-8 và bìa.</p></div></div>
+      <div class="check-item" data-cat="reader"><span class="check-dot">✓</span><div><h4>6 Chủ đề &amp; 5 Bộ font đọc</h4><p>Tích hợp Inter, Literata, Lora, Merriweather, JetBrains Mono.</p></div></div>
+      <div class="check-item" data-cat="reader"><span class="check-dot">✓</span><div><h4>Tìm kiếm toàn văn FTS5</h4><p>Quét và lập chỉ mục nội dung sách cục bộ bằng SQLite Room FTS5.</p></div></div>
+
+      <div class="check-item" data-cat="search"><span class="check-dot">✓</span><div><h4>14 Nguồn mở song song</h4><p>OpenLibrary, Gutendex, Standard Ebooks, IA, Wikisource, OpenStax, TVE-4U...</p></div></div>
+      <div class="check-item" data-cat="search"><span class="check-dot">✓</span><div><h4>Chỉ mục văn học Việt (101 tác phẩm)</h4><p><code>VietnameseWorkIndex</code> hỗ trợ tìm không dấu và alias 2 chiều.</p></div></div>
+      <div class="check-item" data-cat="search"><span class="check-dot">✓</span><div><h4>Gộp Work/Edition thông minh</h4><p><code>WorkClusterer</code> gom các bản dịch/ấn bản trùng lặp vào 1 thẻ sách.</p></div></div>
+      <div class="check-item" data-cat="search"><span class="check-dot">✓</span><div><h4>Rate-Limit &amp; Circuit Breaker</h4><p>Giới hạn 3 req/s/host, tự đọc <code>Retry-After</code> tránh sập nguồn.</p></div></div>
+      <div class="check-item" data-cat="search"><span class="check-dot">✓</span><div><h4>Cache 2 tầng (LRU + Room 7 ngày)</h4><p>Truy vấn lặp trả kết quả tức thì, giảm tải mạng di động.</p></div></div>
+      <div class="check-item" data-cat="search"><span class="check-dot">✓</span><div><h4>Minh bạch bản quyền &amp; No-DRM</h4><p>Phân loại rõ Public Domain / Open Access / Borrow / Link ngoài.</p></div></div>
+
+      <div class="check-item" data-cat="ai"><span class="check-dot">✓</span><div><h4>TTS tiếng Việt VieNeu v3 Turbo</h4><p>Chạy offline trên chip điện thoại, phát âm tiếng Việt tự nhiên.</p></div></div>
+      <div class="check-item" data-cat="ai"><span class="check-dot">✓</span><div><h4>Kokoro-82M &amp; Piper ONNX</h4><p>Đọc đa ngôn ngữ Anh/Việt với <code>ViG2pPhonemizer</code> tích hợp.</p></div></div>
+      <div class="check-item" data-cat="ai"><span class="check-dot">✓</span><div><h4>AI tại máy &amp; BYOK OpenAI-compatible</h4><p>LiteRT-LM viết lại truy vấn, trích từ khóa, hoặc nối endpoint riêng.</p></div></div>
+      <div class="check-item" data-cat="ai"><span class="check-dot">✓</span><div><h4>Mèo Mực Mini-Agent + MCP Server</h4><p>9 công cụ MCP JSON-RPC 2.0 qua Ktor CIO và Groq MCP Bridge.</p></div></div>
+
+      <div class="check-item" data-cat="eco"><span class="check-dot">✓</span><div><h4>iOS 1.0 beta &amp; Windows 1.8.0 beta</h4><p>Bản SwiftUI native cho iPhone (kèm Simulator) và bản portable Windows.</p></div></div>
+      <div class="check-item" data-cat="eco"><span class="check-dot">✓</span><div><h4>Sao lưu ZIP &amp; Mục tiêu đọc</h4><p>Gói trọn sách, bìa và tiến độ vào 1 file ZIP để chuyển máy an toàn.</p></div></div>
+    </div>
+  </section>
+
+  <!-- BENCHMARK METRICS -->
+  <section class="section-sm wrap" id="benchmarks">
+    <div class="section-head">
+      <span class="kicker">Đo kiểm thực tế trên thiết bị</span>
+      <h2>Tốc độ được chứng minh bằng số liệu</h2>
+      <p>Kết quả benchmark 50 truy vấn thực tế trên thiết bị đích và kiểm thử tự động E2E 4 tầng.</p>
+    </div>
+    <div class="stats-band">
+      <div class="stat-box"><b>528 ms</b><span>P50 kết quả đầu tiên</span></div>
+      <div class="stat-box"><b>50 / 50</b><span>Truy vấn có sách trả về</span></div>
+      <div class="stat-box"><b>0 / 50</b><span>Zero-result khi tìm kiếm</span></div>
+      <div class="stat-box"><b>120 Hz</b><span>Liquid Glass AGSL Shader</span></div>
+      <div class="stat-box"><b>0 đ</b><span>Quảng cáo · Tài khoản · Thu phí</span></div>
+    </div>
+  </section>
+
+  <!-- DOWNLOAD PLATFORM HUB -->
+  <section class="section wrap" id="download">
+    <div class="section-head">
+      <span class="kicker">Đa nền tảng · Phát hành mở</span>
+      <h2>Chọn đúng phiên bản cho thiết bị của bạn</h2>
+      <p>Mọi file cài đặt đều phát hành trực tiếp trên GitHub Releases với chữ ký minh bạch.</p>
+    </div>
+    <div class="dl-grid">
+      <article class="glass-card dl-card">
+        <div>
+          <span class="dl-ver">v1.9.5 · Chính thức</span>
+          <h3>Android Full</h3>
+          <p>Đầy đủ Liquid Glass 120Hz, Readium, TTS offline và MCP Server.</p>
+          <ul class="dl-list">
+            <li>Android 14+ (arm64-v8a)</li>
+            <li>Dung lượng: ~94,5 MB</li>
+            <li>Icon Editorial Ink mới</li>
+          </ul>
+        </div>
+        <a class="btn btn-primary" href="https://github.com/minhquanhaa25-debug/Codilux/releases/download/v1.9.5/Codilux-1.9.5.apk" rel="noopener">Tải APK v1.9.5</a>
+      </article>
+
+      <article class="glass-card dl-card">
+        <div>
+          <span class="dl-ver">Lite 1.3 · Máy cấu hình yếu</span>
+          <h3>Android Lite</h3>
+          <p>Giữ nguyên tính năng, thay blur nặng bằng gradient nhẹ cho máy cũ.</p>
+          <ul class="dl-list">
+            <li>Android 7+ (32-bit &amp; 64-bit)</li>
+            <li>Dung lượng: ~105,1 MB</li>
+            <li>Tối ưu cho Galaxy J7 Prime</li>
+          </ul>
+        </div>
+        <a class="btn btn-glass" href="https://github.com/minhquanhaa25-debug/Codilux/releases/tag/lite-v1.3" rel="noopener">Tải Lite 1.3</a>
+      </article>
+
+      <article class="glass-card dl-card">
+        <div>
+          <span class="dl-ver">1.0 beta · SwiftUI</span>
+          <h3>iPhone (iOS 16+)</h3>
+          <p>App native SwiftUI hỗ trợ EPUB, PDF, CBZ, FB2, TXT và 7 kho sách mở.</p>
+          <ul class="dl-list">
+            <li>IPA có sẵn ad-hoc codesign</li>
+            <li>Cài bằng Sideloadly / ESign</li>
+            <li>Có bản Simulator cho Appetize</li>
+          </ul>
+        </div>
+        <a class="btn btn-glass" href="https://github.com/minhquanhaa25-debug/Codilux/releases/tag/ios-v1.0-beta" rel="noopener">Tải iOS 1.0 beta</a>
+      </article>
+
+      <article class="glass-card dl-card">
+        <div>
+          <span class="dl-ver">1.8.0 beta · Portable</span>
+          <h3>Windows 10/11</h3>
+          <p>Giải nén chạy ngay <code>Codilux.exe</code> không cần cài đặt phức tạp.</p>
+          <ul class="dl-list">
+            <li>Windows 64-bit (~189,5 MB)</li>
+            <li>Kèm runtime đóng gói sẵn</li>
+            <li>Đồng bộ dữ liệu qua backup ZIP</li>
+          </ul>
+        </div>
+        <a class="btn btn-glass" href="https://github.com/minhquanhaa25-debug/Codilux/releases/tag/windows-v1.8.0-beta" rel="noopener">Tải Windows beta</a>
+      </article>
+    </div>
+  </section>
+
+  <!-- TECH STACK -->
+  <section class="section-sm wrap">
+    <div class="section-head">
+      <span class="kicker">Kiến trúc hiện đại</span>
+      <h2>Được xây dựng trên nền tảng công nghệ mở hàng đầu</h2>
+    </div>
+    <div class="hero-meta" style="justify-content:center">
+      <span class="pill-stat"><strong>Kotlin 2.4</strong> &amp; Jetpack Compose</span>
+      <span class="pill-stat"><strong>Readium 3.4</strong> Toolkit</span>
+      <span class="pill-stat"><strong>SwiftUI</strong> iOS Native</span>
+      <span class="pill-stat"><strong>Ktor CIO</strong> MCP JSON-RPC 2.0</span>
+      <span class="pill-stat"><strong>LiteRT-LM</strong> On-Device AI</span>
+      <span class="pill-stat"><strong>Sherpa-ONNX</strong> &amp; VieNeu v3</span>
+      <span class="pill-stat"><strong>Room FTS5</strong> SQLite</span>
+      <span class="pill-stat"><strong>Haze &amp; Backdrop</strong> Liquid Glass</span>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section class="section wrap" id="faq">
+    <div class="section-head">
+      <span class="kicker">Giải đáp nhanh</span>
+      <h2>Câu hỏi thường gặp</h2>
+    </div>
+    <div class="faq-list">
+      <details class="faq-item" open>
+        <summary>Codilux có miễn phí vĩnh viễn và an toàn quyền riêng tư không?</summary>
+        <p>Có. Toàn bộ mã nguồn công khai trên GitHub theo giấy phép <strong>Apache License 2.0</strong>. Ứng dụng không có quảng cáo, không có gói mua trong app, không thu thập telemetry và không bắt đăng nhập tài khoản.</p>
       </details>
-      <details>
-        <summary>Codilux hỗ trợ những định dạng sách nào?</summary>
-        <p>Codilux đọc trực tiếp EPUB, PDF, CBZ, FB2 và TXT, không cần chuyển đổi.</p>
+      <details class="faq-item">
+        <summary>Làm sao cập nhật lên v1.9.5 mà không mất sách và tiến độ đang đọc?</summary>
+        <p>Trên Android, mọi bản phát hành chính thức đều ký cùng keystore để bạn tải APK mới cài đè trực tiếp lên bản cũ, giữ nguyên toàn bộ tủ sách, tiến độ và ghi chú. Ngoài ra bạn có thể xuất thêm 1 file backup <code>.zip</code> trong phần Cài đặt bất cứ lúc nào.</p>
       </details>
-      <details>
-        <summary>11 nguồn sách mở là gì?</summary>
-        <p>Codilux tổng hợp 11 nguồn sách mở như Gutenberg, Internet Archive, Open Library, OpenStax, Standard Ebooks và Wikisource. Bạn tìm và tải sách ngay trong app.</p>
+      <details class="faq-item">
+        <summary>Codilux khác gì giữa bản Full v1.9.5 và bản Lite 1.3?</summary>
+        <p>Cả hai bản dùng chung lõi đọc sách, tìm kiếm 14 nguồn và TTS. Bản <strong>Full</strong> bật hiệu ứng kính lỏng AGSL blur 120Hz (tối ưu Android 14+ 64-bit), còn bản <strong>Lite 1.3</strong> đóng gói thêm thư viện 32-bit (<code>armeabi-v7a</code>) và thay blur nặng bằng gradient nhẹ cho máy cũ như Galaxy J7 Prime.</p>
       </details>
-      <details>
-        <summary>AI BYOK là gì?</summary>
-        <p>BYOK là Bring Your Own Key: bạn dùng khoá API của riêng mình cho tính năng AI đọc cùng. Codilux không bán gói AI và không cần tài khoản để dùng app.</p>
+      <details class="faq-item">
+        <summary>Tôi không có máy Mac làm sao cài hoặc test thử bản iOS 1.0 beta?</summary>
+        <p>Với iPhone sạch (kích hoạt chính chủ), bạn dùng <strong>Sideloadly</strong> trên Windows cài file <code>Codilux-iOS-1.0-beta-unsigned.ipa</code> và bật Wi-Fi Sync để tự gia hạn mỗi 7 ngày. Nếu chưa có iPhone phù hợp, tải file <code>Codilux-iOS-1.0-beta-simulator.zip</code> đưa lên <strong>Appetize.io</strong> để chạy giả lập iOS ngay trên trình duyệt PC.</p>
       </details>
-      <details>
-        <summary>Đọc sách có cần mạng không?</summary>
-        <p>Không. Sách đã tải nằm trên máy, không mạng vẫn đọc được; TTS cũng chạy offline. Chỉ phần AI gọi nhà cung cấp qua khoá riêng mới cần mạng.</p>
+      <details class="faq-item">
+        <summary>Đọc sách và nghe TTS tiếng Việt có cần kết nối internet không?</summary>
+        <p>Không. Sách tải về nằm hoàn toàn trên bộ nhớ máy; cả 4 engine TTS (VieNeu v3 Turbo, Kokoro-82M, Piper, Sherpa-ONNX) đều chạy offline 100%. Chỉ khi bạn tìm sách trên 14 kho trực tuyến hoặc gọi API AI BYOK bên ngoài mới cần mạng.</p>
       </details>
-      <details>
-        <summary>Codilux có bản Windows và iOS không?</summary>
-        <p>Có. Codilux có bản Windows beta 1.8.0 cho Windows 10/11 64-bit (file zip portable) và bản <a href="https://github.com/minhquanhaa25-debug/Codilux/releases/tag/ios-v1.0-beta" rel="noopener">iOS 1.0 beta</a> (SwiftUI, có file IPA và bản Simulator). Android 14+ vẫn là bản chính thức mới nhất v1.9.5.</p>
+      <details class="faq-item">
+        <summary>Codilux xử lý vấn đề bản quyền sách trên 14 nguồn tìm kiếm ra sao?</summary>
+        <p>Codilux không lưu trữ trái phép truyện hay sách có bản quyền và không vượt DRM. Mọi kết quả tìm kiếm đều kiểm tra và gắn nhãn truy cập minh bạch (<code>PUBLIC_DOMAIN</code>, <code>OPEN_ACCESS</code>, <code>BORROW_REQUIRED</code>, <code>EXTERNAL_LINK</code>...); các đầu mục như AniList chỉ liên kết tới nguồn ngoài chứ không host chương truyện.</p>
       </details>
     </div>
   </section>
 
-  <section class="wrap" aria-labelledby="cta-title">
-    <div class="final">
+  <!-- FINAL CTA -->
+  <section class="section-sm wrap">
+    <div class="cta-banner">
       <div>
-        <h2 id="cta-title">Đừng để điện thoại thiếu một cuốn sách.</h2>
-        <p>v1.9.5 · 94,5 MB · Android 14+ · iOS 1.0 beta · mã nguồn mở trên GitHub.</p>
+        <h2>Nâng cấp trải nghiệm đọc sách ngay hôm nay.</h2>
+        <p>Mã nguồn mở Apache-2.0 · Không quảng cáo · Sẵn sàng cho Android, iOS &amp; Windows.</p>
       </div>
-      <a class="btn btn-primary" href="https://github.com/minhquanhaa25-debug/Codilux/releases" rel="noopener">Tải Codilux miễn phí</a>
-      <a class="btn btn-ghost" href="https://github.com/minhquanhaa25-debug/Codilux/releases/tag/ios-v1.0-beta" rel="noopener">iOS 1.0 beta</a>
-      <a class="btn btn-ghost" href="https://github.com/minhquanhaa25-debug/Codilux/releases/tag/windows-v1.8.0-beta" rel="noopener">Windows 1.8.0 beta</a>
+      <div class="actions" style="margin:0">
+        <a class="btn btn-primary" href="download.html">Đi tới trang Tải xuống</a>
+        <a class="btn btn-glass" href="docs.html">Đọc hướng dẫn cài đặt</a>
+      </div>
     </div>
   </section>
 </main>
 
 <footer>
-  <div class="wrap foot">
-    <p>© 2026 Codilux · mã nguồn mở trên <a href="https://github.com/minhquanhaa25-debug/Codilux" rel="noopener">GitHub</a></p>
-    <p><a href="https://github.com/minhquanhaa25-debug/Codilux/releases" rel="noopener">Releases</a> · <a href="sitemap.xml">Sitemap</a> · <a href="#main">Lên đầu trang</a></p>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-col">
+        <a class="brand" href="index.html" style="margin-bottom:10px">
+          <img src="assets/icon-192.png" alt="Codilux">
+          <span>Codilux</span>
+        </a>
+        <p style="font-size:0.88rem;color:var(--ink-muted);margin:8px 0 0">Ứng dụng đọc sách mã nguồn mở (Apache-2.0) xây dựng bằng Kotlin, Jetpack Compose, Readium &amp; SwiftUI.</p>
+      </div>
+      <div class="foot-col">
+        <h4>Khám phá</h4>
+        <a href="index.html">Trang chủ</a>
+        <a href="features.html">Tính năng &amp; 14 Nguồn sách</a>
+        <a href="download.html">Tải xuống &amp; Lịch sử phiên bản</a>
+        <a href="docs.html">Hướng dẫn sử dụng</a>
+      </div>
+      <div class="foot-col">
+        <h4>Dự án</h4>
+        <a href="about.html">Giới thiệu &amp; Lộ trình</a>
+        <a href="about.html#license">Giấy phép Apache-2.0</a>
+        <a href="about.html#privacy">Chính sách quyền riêng tư</a>
+        <a href="rss.xml">RSS Feed phát hành</a>
+      </div>
+      <div class="foot-col">
+        <h4>Liên kết</h4>
+        <a href="https://github.com/minhquanhaa25-debug/Codilux" target="_blank" rel="noopener">GitHub Repository</a>
+        <a href="https://github.com/minhquanhaa25-debug/Codilux/releases" target="_blank" rel="noopener">GitHub Releases</a>
+        <a href="https://github.com/minhquanhaa25-debug/Codilux/issues" target="_blank" rel="noopener">Báo lỗi / Đề xuất</a>
+        <a href="sitemap.xml">Sitemap XML</a>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>© 2026 Codilux · minhquanhaa25-debug · Phát hành theo giấy phép Apache-2.0</span>
+      <span>Android v1.9.5 · Lite 1.3 · iOS 1.0 beta · Windows 1.8.0 beta</span>
+    </div>
   </div>
 </footer>
+<script src="assets/app.js"></script>
 </body>
 </html>

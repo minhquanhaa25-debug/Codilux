@@ -1,0 +1,70 @@
+name: Pages Auto-Index
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 2 * * 1"
+  push:
+    branches:
+      - main
+    paths:
+      - "docs/**"
+
+jobs:
+  auto-index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Wait for GitHub Pages deploy & verify live URLs
+        run: |
+          BASE="https://minhquanhaa25-debug.github.io/Codilux"
+          KEY_URL="${BASE}/c0d1lux9a7b4e2f8c6d1a3e5b7f90246.txt"
+          for i in $(seq 1 12); do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" "$KEY_URL" || true)
+            if [ "$CODE" = "200" ]; then
+              echo "Key URL live (200 OK) on attempt $i"
+              break
+            fi
+            echo "Waiting for Pages CDN ($CODE)..."
+            sleep 10
+          done
+          for p in "" "features.html" "download.html" "docs.html" "about.html" "sitemap.xml" "rss.xml"; do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${BASE}/${p}")
+            echo "GET ${BASE}/${p} -> HTTP ${STATUS}"
+            test "$STATUS" = "200"
+          done
+
+      - name: Submit URLs to IndexNow (Bing, DuckDuckGo, Yandex, Naver, Seznam)
+        run: |
+          PAYLOAD='{
+            "host": "minhquanhaa25-debug.github.io",
+            "key": "c0d1lux9a7b4e2f8c6d1a3e5b7f90246",
+            "keyLocation": "https://minhquanhaa25-debug.github.io/Codilux/c0d1lux9a7b4e2f8c6d1a3e5b7f90246.txt",
+            "urlList": [
+              "https://minhquanhaa25-debug.github.io/Codilux/",
+              "https://minhquanhaa25-debug.github.io/Codilux/features.html",
+              "https://minhquanhaa25-debug.github.io/Codilux/download.html",
+              "https://minhquanhaa25-debug.github.io/Codilux/docs.html",
+              "https://minhquanhaa25-debug.github.io/Codilux/about.html"
+            ]
+          }'
+          HTTP_CODE=$(curl -s -o /tmp/indexnow_resp.txt -w "%{http_code}" \
+            -X POST "https://api.indexnow.org/indexnow" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            -d "$PAYLOAD")
+          echo "IndexNow HTTP status: $HTTP_CODE"
+          cat /tmp/indexnow_resp.txt || true
+          if [ "$HTTP_CODE" != "200" ] && [ "$HTTP_CODE" != "202" ]; then
+            echo "IndexNow returned non-2xx: $HTTP_CODE"
+            exit 1
+          fi
+
+      - name: Optional Google Indexing API (if GSC_SERVICE_ACCOUNT_JSON secret is set)
+        env:
+          GSC_KEY: ${{ secrets.GSC_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$GSC_KEY" ]; then
+            echo "GSC_SERVICE_ACCOUNT_JSON not configured; skipping optional Google Indexing API step (sitemap.xml & GSC handle Google)."
+          else
+            echo "GSC service account detected; ready for Indexing API hook."
+          fi

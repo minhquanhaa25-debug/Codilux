@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Codilux — Ứng dụng đọc sách Liquid Glass mã nguồn mở</title>
+    <link>https://minhquanhaa25-debug.github.io/Codilux/</link>
+    <description>Cập nhật phát hành, tính năng mới và tài liệu chính thức của Codilux (Android, iOS &amp; Windows).</description>
+    <language>vi</language>
+    <lastBuildDate>Thu, 17 Dec 2026 13:45:00 +0700</lastBuildDate>
+    <atom:link href="https://minhquanhaa25-debug.github.io/Codilux/rss.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Codilux 1.9.5 (Android) — Icon Editorial Ink mới, Liquid Glass &amp; TTS</title>
+      <link>https://minhquanhaa25-debug.github.io/Codilux/download.html</link>
+      <guid>https://github.com/minhquanhaa25-debug/Codilux/releases/tag/v1.9.5</guid>
+      <pubDate>Thu, 17 Dec 2026 13:20:00 +0700</pubDate>
+      <description>Phát hành Codilux v1.9.5 cho Android 14+ với icon Editorial Ink mới, tinh chỉnh Liquid Glass, TTS và đồng bộ thư viện.</description>
+    </item>
+    <item>
+      <title>Codilux for iOS 1.0 beta (SwiftUI + Simulator)</title>
+      <link>https://minhquanhaa25-debug.github.io/Codilux/download.html</link>
+      <guid>https://github.com/minhquanhaa25-debug/Codilux/releases/tag/ios-v1.0-beta</guid>
+      <pubDate>Thu, 17 Dec 2026 13:10:00 +0700</pubDate>
+      <description>Bản port SwiftUI cho iPhone (iOS 16+) kèm ad-hoc IPA và bản Simulator cho Appetize.io.</description>
+    </item>
+    <item>
+      <title>Kiến trúc 14 nguồn sách mở, 9 công cụ MCP &amp; TTS Offline</title>
+      <link>https://minhquanhaa25-debug.github.io/Codilux/features.html</link>
+      <guid>https://minhquanhaa25-debug.github.io/Codilux/features.html</guid>
+      <pubDate>Thu, 17 Dec 2026 13:45:00 +0700</pubDate>
+      <description>Chi tiết 14 nguồn tìm kiếm sách, Readium 3.4.0, PDF 3D page curl, 9 công cụ MCP và 4 engine TTS tiếng Việt offline.</description>
+    </item>
+  </channel>
+</rss>
