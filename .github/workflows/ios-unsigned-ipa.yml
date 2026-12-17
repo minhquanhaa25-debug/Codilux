@@ -65,3 +65,37 @@ jobs:
           path: CodiluxiOS/Codilux-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
+
+      - name: Build iOS Simulator app (for Appetize.io)
+        working-directory: CodiluxiOS
+        run: |
+          xcodebuild \
+            -project Codilux.xcodeproj \
+            -scheme Codilux \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-sim \
+            ARCHS="x86_64 arm64" \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            build
+
+      - name: Package Simulator zip
+        working-directory: CodiluxiOS
+        run: |
+          SIM_APP="build-sim/Build/Products/Release-iphonesimulator/Codilux.app"
+          test -d "$SIM_APP"
+          (cd "build-sim/Build/Products/Release-iphonesimulator" && zip -qry "$OLDPWD/Codilux-simulator.zip" Codilux.app)
+          ls -lh Codilux-simulator.zip
+
+      - name: Upload Simulator artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Codilux-simulator-zip
+          path: CodiluxiOS/Codilux-simulator.zip
+          if-no-files-found: error
+          retention-days: 30
