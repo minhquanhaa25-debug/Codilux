@@ -52,7 +52,7 @@
   // Segmented pill tabs
   document.querySelectorAll('[data-tabs]').forEach((group) => {
     const tabs = group.querySelectorAll('[role="tab"]');
-    const rootScope = group.parentElement || document;
+    const rootScope = group.closest('section') || document;
     const panels = rootScope.querySelectorAll('[data-tab-panel]');
     tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
