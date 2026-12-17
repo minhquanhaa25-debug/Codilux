@@ -21,7 +21,7 @@ struct SettingsView: View {
     private var settings: AppSettings { settingsStore.settings }
 
     private var version: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
     }
 
     var body: some View {
@@ -354,7 +354,7 @@ struct SettingsView: View {
                     Text("Codilux for iOS")
                         .font(EditorialFont.serif(16, weight: .medium))
                         .foregroundColor(palette.ink)
-                    Text("Phiên bản \(version) · port từ Codilux 1.9.0")
+                    Text("Phiên bản \(version) beta · port từ Codilux 1.9.5")
                         .font(.system(size: 10.5))
                         .foregroundColor(palette.inkMuted)
                 }
