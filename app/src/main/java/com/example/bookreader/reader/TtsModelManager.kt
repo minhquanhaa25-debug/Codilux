@@ -252,6 +252,7 @@ object TtsModelManager {
     private fun downloadFile(url: String, dst: File, onBytes: (Long) -> Unit) {
         dst.parentFile?.mkdirs()
         val part = File(dst.parentFile, "${dst.name}.part")
+        part.delete()
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "CodiluxReader-Android/1.8")
@@ -262,15 +263,25 @@ object TtsModelManager {
                 error("Không thể tải ${dst.name} (HTTP ${resp.code})")
             }
             val body = resp.body ?: error("Phản hồi rỗng từ $url")
+            val expected = body.contentLength()
+            var written = 0L
             body.byteStream().use { input ->
                 FileOutputStream(part).use { fos ->
                     val buf = ByteArray(64 * 1024)
                     var read: Int
                     while (input.read(buf).also { read = it } != -1) {
                         fos.write(buf, 0, read)
+                        written += read
                         onBytes(read.toLong())
                     }
                 }
+            }
+            // Tải cụt (mạng rớt, server đóng sớm) không được lưu thành file
+            // "hợp lệ": nếu không, lần sau thấy file > 0 byte sẽ bỏ qua và model
+            // ONNX luôn lỗi mà không bao giờ được tải lại.
+            if (expected >= 0L && written != expected) {
+                part.delete()
+                error("Tải ${dst.name} không đầy đủ ($written/$expected byte)")
             }
         }
         if (dst.exists()) dst.delete()

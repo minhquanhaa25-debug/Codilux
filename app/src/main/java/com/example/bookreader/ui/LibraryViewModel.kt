@@ -806,6 +806,14 @@ class LibraryViewModel(
         viewModelScope.launch {
             container.downloadManager.deleteBook(book).fold(
                 onSuccess = {
+                    // Dọn toàn bộ dữ liệu phụ thuộc để không còn bookmark/ghi chú,
+                    // thẻ bộ sưu tập, trạng thái đọc hay tiến độ "mồ côi" của sách
+                    // đã xoá (nếu không, nhập lại sách cùng nội dung sẽ hồi sinh
+                    // highlight/tiến độ cũ và thống kê giờ đọc vẫn đếm sách đã xoá).
+                    runCatching { container.annotationDao.deleteForBook(book.id) }
+                    runCatching { container.collectionDao.deleteRefsForBook(book.id) }
+                    runCatching { container.readingMetaDao.deleteForBook(book.id) }
+                    container.progressStore.remove(book.id)
                     _state.update { it.copy(error = "Đã xóa “${book.title}”.") }
                 },
                 onFailure = {

@@ -98,7 +98,10 @@ class SearchManager(
         WikibooksProvider(searchClient, language = "en", displayName = "Wikibooks (EN)"),
         WikibooksProvider(searchClient, language = "vi", displayName = "Wikibooks (VI)"),
         NcbiBookshelfProvider(searchClient),
-        OpenTextbookLibraryProvider(searchClient)
+        OpenTextbookLibraryProvider(searchClient),
+        // Manga / light novel: bộ lọc "Manga/Manhwa/Light novel" ở Khám phá
+        // trước đây không bao giờ có kết quả vì nguồn này chưa được nối vào.
+        AniListProvider(searchClient)
     )
 
     private fun currentProviders(): List<BookSearchProvider> {

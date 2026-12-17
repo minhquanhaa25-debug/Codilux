@@ -423,16 +423,24 @@ fun Modifier.paperGlassSurface(
                 spotColor = palette.shadow.copy(alpha = if (dark) 0.34f else 0.12f)
             )
             .clip(shape)
-            .background(palette.surface.copy(alpha = if (dark) 0.90f else 0.94f))
+            // Không có backdrop/haze: thay vì một ô Material phẳng, dùng hai lớp
+            // gradient (nền kính + vệt sáng chéo) để vẫn ra chất liệu kính.
             .background(
                 Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = if (dark) 0.07f else 0.18f),
-                    0.42f to Color.Transparent,
-                    1f to if (dark) {
-                        Color.Black.copy(alpha = 0.10f)
-                    } else {
-                        Color.Black.copy(alpha = 0.025f)
-                    }
+                    colors = listOf(
+                        palette.surface.copy(alpha = if (dark) 0.94f else 0.97f),
+                        palette.surface.copy(alpha = if (dark) 0.82f else 0.88f)
+                    )
+                )
+            )
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (dark) 0.10f else 0.34f),
+                        Color.Transparent
+                    ),
+                    start = Offset.Zero,
+                    end = Offset(520f, 260f)
                 )
             )
             .liquidGlassRim(

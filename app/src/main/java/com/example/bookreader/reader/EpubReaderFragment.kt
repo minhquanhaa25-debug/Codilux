@@ -1349,7 +1349,9 @@ class EpubReaderFragment : Fragment(), EpubNavigatorFragment.Listener {
             val elapsedSec = ((SystemClock.elapsedRealtime() - started) / 1000L).coerceAtLeast(0L)
             val app = context?.applicationContext as? BookReaderApp
             if (elapsedSec >= 1L && app != null) {
-                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                // Scope sống cùng tiến trình: đóng màn hình/rotate vẫn ghi xong
+                // giờ đọc, không bị cancel như scope tạm tạo tại chỗ.
+                app.container.ioScope.launch {
                     runCatching { app.container.recordReadingSeconds(bookId, elapsedSec) }
                 }
             }

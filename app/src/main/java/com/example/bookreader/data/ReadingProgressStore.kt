@@ -62,6 +62,16 @@ class ReadingProgressStore(context: Context) {
 
     private fun pageKey(key: String): String = "$PAGE_PREFIX$key"
 
+    /** Xoá mọi dữ liệu tiến độ của một sách (dùng khi xoá sách khỏi thư viện). */
+    fun remove(key: String) {
+        if (key.isBlank()) return
+        prefs.edit()
+            .remove(key)
+            .remove(locatorKey(key))
+            .remove(pageKey(key))
+            .apply()
+    }
+
     private companion object {
         const val LOCATOR_PREFIX = "locator:"
         const val PAGE_PREFIX = "page:"

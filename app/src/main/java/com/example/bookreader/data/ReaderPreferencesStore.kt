@@ -39,10 +39,16 @@ class ReaderPreferencesStore(context: Context) {
 
     fun read(): ReaderPreferences = _preferences.value
 
+    private val writeLock = Any()
+
     fun update(transform: (ReaderPreferences) -> ReaderPreferences) {
-        val next = sanitize(transform(_preferences.value))
-        save(next)
-        _preferences.value = next
+        // Đọc-sửa-ghi phải khoá: nhiều luồng cùng đổi tuỳ chọn (slider cỡ chữ,
+        // màn Cài đặt, trình đọc) nếu không sẽ ghi đè mất thay đổi của nhau.
+        synchronized(writeLock) {
+            val next = sanitize(transform(_preferences.value))
+            save(next)
+            _preferences.value = next
+        }
     }
 
     fun setFontIndex(value: Int) = update { it.copy(fontIndex = value) }

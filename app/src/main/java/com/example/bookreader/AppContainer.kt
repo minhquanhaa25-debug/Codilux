@@ -2,6 +2,7 @@ package com.example.bookreader
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import com.example.bookreader.ai.AiQueryIntelligence
 import com.example.bookreader.data.AnnotationDao
 import com.example.bookreader.data.AppDatabase
@@ -25,12 +26,22 @@ import com.example.bookreader.settings.CustomOpenSourceStore
 import com.example.bookreader.sync.BookDownloadManager
 import com.example.bookreader.sync.LibraryBackup
 import com.example.bookreader.sync.RemoteBookStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 class AppContainer(context: Context) {
 
     val appContext: Context = context.applicationContext
+
+    /**
+     * Scope sống cùng tiến trình cho các thao tác ghi "bắn xong quên" (thời gian
+     * đọc, vị trí đọc). Không gắn với Activity/Compose nên khi màn hình đóng
+     * phép ghi vẫn hoàn tất, và chỉ chết khi tiến trình bị kill.
+     */
+    val ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val database: AppDatabase by lazy {
         Room.databaseBuilder(appContext, AppDatabase::class.java, "books.db")
@@ -98,57 +109,67 @@ class AppContainer(context: Context) {
 
     suspend fun markBookOpened(bookId: String) {
         val now = System.currentTimeMillis()
-        val existing = readingMetaDao.getForBook(bookId)
-        val nextStatus = when (existing?.status) {
-            null, "NONE", "WANT_TO_READ" -> "READING"
-            else -> existing.status
-        }
-        readingMetaDao.upsert(
-            BookReadingMetaEntity(
-                bookId = bookId,
-                status = nextStatus,
-                lastOpenedAt = now,
-                totalReadingSeconds = existing?.totalReadingSeconds ?: 0L
+        // Transaction: đọc-trạng-thái-rồi-ghi phải nguyên tử, nếu không hai lần
+        // mở sách đồng thời sẽ ghi đè lẫn nhau (mất giờ đọc/trạng thái).
+        database.withTransaction {
+            val existing = readingMetaDao.getForBook(bookId)
+            val nextStatus = when (existing?.status) {
+                null, "NONE", "WANT_TO_READ" -> "READING"
+                else -> existing.status
+            }
+            readingMetaDao.upsert(
+                BookReadingMetaEntity(
+                    bookId = bookId,
+                    status = nextStatus,
+                    lastOpenedAt = now,
+                    totalReadingSeconds = existing?.totalReadingSeconds ?: 0L
+                )
             )
-        )
+        }
     }
 
     suspend fun setBookStatus(bookId: String, status: String) {
-        val existing = readingMetaDao.getForBook(bookId)
-        readingMetaDao.upsert(
-            BookReadingMetaEntity(
-                bookId = bookId,
-                status = status,
-                lastOpenedAt = existing?.lastOpenedAt ?: System.currentTimeMillis(),
-                totalReadingSeconds = existing?.totalReadingSeconds ?: 0L
+        database.withTransaction {
+            val existing = readingMetaDao.getForBook(bookId)
+            readingMetaDao.upsert(
+                BookReadingMetaEntity(
+                    bookId = bookId,
+                    status = status,
+                    lastOpenedAt = existing?.lastOpenedAt ?: System.currentTimeMillis(),
+                    totalReadingSeconds = existing?.totalReadingSeconds ?: 0L
+                )
             )
-        )
+        }
     }
 
     suspend fun recordReadingSeconds(bookId: String, seconds: Long) {
         if (seconds <= 0L) return
         val now = System.currentTimeMillis()
-        val existing = readingMetaDao.getForBook(bookId)
-        val status = when (existing?.status) {
-            null, "NONE", "WANT_TO_READ" -> "READING"
-            else -> existing.status
-        }
-        readingMetaDao.upsert(
-            BookReadingMetaEntity(
-                bookId = bookId,
-                status = status,
-                lastOpenedAt = now,
-                totalReadingSeconds = (existing?.totalReadingSeconds ?: 0L) + seconds
-            )
-        )
         val dateKey = LocalDate.now().toString()
-        val session = readingSessionDao.getForDate(dateKey)
-        readingSessionDao.upsert(
-            ReadingSessionEntity(
-                dateKey = dateKey,
-                secondsRead = (session?.secondsRead ?: 0L) + seconds
+        // Cộng dồn trong một transaction để hai luồng (onResume/onPause, hai
+        // trình đọc) không ghi đè mất phần giờ đọc của nhau.
+        database.withTransaction {
+            val existing = readingMetaDao.getForBook(bookId)
+            val status = when (existing?.status) {
+                null, "NONE", "WANT_TO_READ" -> "READING"
+                else -> existing.status
+            }
+            readingMetaDao.upsert(
+                BookReadingMetaEntity(
+                    bookId = bookId,
+                    status = status,
+                    lastOpenedAt = now,
+                    totalReadingSeconds = (existing?.totalReadingSeconds ?: 0L) + seconds
+                )
             )
-        )
+            val session = readingSessionDao.getForDate(dateKey)
+            readingSessionDao.upsert(
+                ReadingSessionEntity(
+                    dateKey = dateKey,
+                    secondsRead = (session?.secondsRead ?: 0L) + seconds
+                )
+            )
+        }
     }
 
     val aiSettings: AiSettingsStore by lazy {

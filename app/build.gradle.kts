@@ -28,8 +28,8 @@ android {
     productFlavors {
         create("full") {
             dimension = "edition"
-            versionCode = 191
-            versionName = "1.9.0"
+            versionCode = 195
+            versionName = "1.9.5"
             ndk { abiFilters += "arm64-v8a" }
             buildConfigField("boolean", "LITE_EDITION", "false")
         }

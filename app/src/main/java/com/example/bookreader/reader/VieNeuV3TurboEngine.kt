@@ -518,26 +518,40 @@ class VieNeuV3TurboEngine private constructor(
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
             }
 
-            val prefill = makeOpts().use { env.createSession(File(dir, "vieneu_prefill.onnx").absolutePath, it) }
-            val decodeStep = makeOpts().use { env.createSession(File(dir, "vieneu_decode_step.onnx").absolutePath, it) }
-            val acoustic = makeOpts().use { env.createSession(File(dir, "vieneu_acoustic_cached.onnx").absolutePath, it) }
-            val moss = makeOpts().use { env.createSession(File(dir, "moss_audio_tokenizer_decode_full.onnx").absolutePath, it) }
+            // Tạo session có bảo vệ: nếu một file ONNX hỏng giữa chừng, các
+            // session đã tạo phải được đóng, tránh rò rỉ native memory mỗi lần thử lại.
+            var prefill: OrtSession? = null
+            var decodeStep: OrtSession? = null
+            var acoustic: OrtSession? = null
+            var moss: OrtSession? = null
+            try {
+                prefill = makeOpts().use { env.createSession(File(dir, "vieneu_prefill.onnx").absolutePath, it) }
+                decodeStep = makeOpts().use { env.createSession(File(dir, "vieneu_decode_step.onnx").absolutePath, it) }
+                acoustic = makeOpts().use { env.createSession(File(dir, "vieneu_acoustic_cached.onnx").absolutePath, it) }
+                moss = makeOpts().use { env.createSession(File(dir, "moss_audio_tokenizer_decode_full.onnx").absolutePath, it) }
 
-            Log.i(TAG, "Loaded VieNeu-TTS v3 Turbo + MOSS codec from ${dir.absolutePath} (refRows=$refRows, threads=$threads)")
-            return VieNeuV3TurboEngine(
-                env = env,
-                prefillSession = prefill,
-                decodeStepSession = decodeStep,
-                acousticSession = acoustic,
-                mossDecodeSession = moss,
-                phonemizer = phonemizer,
-                tokenizer = tokenizer,
-                heads = heads,
-                speakerCond = spkCond,
-                refRowEmbeds = refRowEmbeds,
-                refRows = refRows,
-                config = config,
-            )
+                Log.i(TAG, "Loaded VieNeu-TTS v3 Turbo + MOSS codec from ${dir.absolutePath} (refRows=$refRows, threads=$threads)")
+                return VieNeuV3TurboEngine(
+                    env = env,
+                    prefillSession = prefill ?: error("prefill session"),
+                    decodeStepSession = decodeStep ?: error("decode session"),
+                    acousticSession = acoustic ?: error("acoustic session"),
+                    mossDecodeSession = moss ?: error("moss session"),
+                    phonemizer = phonemizer,
+                    tokenizer = tokenizer,
+                    heads = heads,
+                    speakerCond = spkCond,
+                    refRowEmbeds = refRowEmbeds,
+                    refRows = refRows,
+                    config = config,
+                )
+            } catch (e: Exception) {
+                runCatching { prefill?.close() }
+                runCatching { decodeStep?.close() }
+                runCatching { acoustic?.close() }
+                runCatching { moss?.close() }
+                throw e
+            }
         }
 
         private fun loadSpeakerEmbedding(file: File): FloatArray {

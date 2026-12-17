@@ -50,11 +50,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -432,6 +429,9 @@ fun CollectionsAndSortBar(
             modifier = Modifier
                 .weight(1f)
                 .height(34.dp)
+                // Trước đây dùng Offscreen + DstIn để làm mờ mép: mỗi khung hình
+                // cuộn buộc render cả layer sang bitmap phụ → giật khi cuộn chip.
+                // Vẽ đè gradient màu nền lên mép cho hiệu ứng tương đương mà rẻ hơn.
                 .drawWithContent {
                     drawContent()
                     val fadePx = 28.dp.toPx().coerceAtMost(size.width * 0.28f)

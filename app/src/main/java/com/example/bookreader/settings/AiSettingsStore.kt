@@ -143,16 +143,19 @@ data class AiConfig(
             url = url.removeSuffixIgnoreCase("/chat/completions").trimEnd('/')
             if (url.isBlank() || url == "https:" || url == "http:") return ""
 
+            val host = AiProvider.extractHost(url)
+            val isLocalHost = host == "localhost" || host == "127.0.0.1" || host == "::1" ||
+                host.startsWith("10.") || host.startsWith("192.168.") || LOCAL_172.containsMatchIn(host)
+            // Nâng http -> https TRƯỚC khi tính đường dẫn: đổi scheme thêm 1 ký
+            // tự, nếu tính path trước sẽ lệch chỉ số và ghép sai endpoint.
+            if (url.startsWith("http://", ignoreCase = true) && !isLocalHost) {
+                url = "https://" + url.substring("http://".length)
+            }
+
             val authorityStart = url.indexOf("://").let { if (it >= 0) it + 3 else 0 }
             val pathStart = url.indexOf('/', authorityStart)
             val authority = if (pathStart >= 0) url.substring(authorityStart, pathStart) else url.substring(authorityStart)
             if (authority.isBlank()) return ""
-            val host = AiProvider.extractHost(url)
-            val isLocalHost = host == "localhost" || host == "127.0.0.1" || host == "::1" ||
-                host.startsWith("10.") || host.startsWith("192.168.") || LOCAL_172.containsMatchIn(host)
-            if (url.startsWith("http://", ignoreCase = true) && !isLocalHost) {
-                url = "https://" + url.substring("http://".length)
-            }
             val path = if (pathStart >= 0) url.substring(pathStart).trimEnd('/') else ""
 
             // Host Google luôn dùng đúng endpoint OpenAI-compatible, kể cả khi

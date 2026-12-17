@@ -64,10 +64,13 @@ class BookDownloadManager(
     /** Xoá sách khỏi thư viện: file EPUB/PDF, ảnh bìa và bản ghi trong Room. */
     suspend fun deleteBook(book: BookEntity): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            runCatching { File(book.filePath).delete() }
-            book.coverPath?.let { path -> runCatching { File(path).delete() } }
+            // Xoá bản ghi trước: nếu bước này lỗi thì thư viện vẫn nhất quán
+            // (file còn nhưng vẫn mở được). Xoá file trước mà DB lỗi sẽ để lại
+            // một dòng sách trỏ tới file đã mất.
             bookDao.deleteBook(book.id)
             indexer?.remove(book.id)
+            runCatching { File(book.filePath).delete() }
+            book.coverPath?.let { path -> runCatching { File(path).delete() } }
             Result.success(Unit)
         } catch (e: Exception) {
             Log.w("BRDL", "deleteBook failed: ${e.message}")
@@ -98,11 +101,17 @@ class BookDownloadManager(
                 }
 
                 // Các định dạng văn bản / tài liệu / Kindle không DRM chuyển sang EPUB để mở thống nhất qua Readium.
-                var format = detected
+                val format = if (detected.shouldConvertToEpub()) BookFormat.EPUB else detected
+                // Id dựa trên NỘI DUNG, không phải tên file: hai sách khác nhau
+                // cùng tên (Download/Truyện.epub và Documents/Truyện.epub) không
+                // còn ghi đè lẫn nhau, còn nhập lại đúng một tệp vẫn idempotent.
+                val contentKey = sha256File(temp)
+                val id = sha256Id(format.name, contentKey)
+                val base = safe.substringBeforeLast('.', safe)
+                // Tên lưu có hậu tố hash để hai file cùng tên không đè nhau.
+                val finalFile = File(booksDir, "${base}__${id.take(8)}.${format.extension}")
                 val stored: File
-                var displayName = safe
                 if (detected.shouldConvertToEpub()) {
-                    val base = safe.substringBeforeLast('.', safe)
                     val tempEpub = File(booksDir, ".import_${System.nanoTime()}_$base.epub")
                     if (!BookConverter.convertToEpub(temp, detected, tempEpub)) {
                         temp.delete()
@@ -113,27 +122,20 @@ class BookDownloadManager(
                         continue
                     }
                     temp.delete()
-                    val finalEpub = File(booksDir, "$base.epub")
-                    if (finalEpub.exists()) finalEpub.delete()
-                    if (!tempEpub.renameTo(finalEpub)) {
-                        tempEpub.copyTo(finalEpub, overwrite = true)
+                    if (!moveIntoPlace(tempEpub, finalFile)) {
                         tempEpub.delete()
+                        continue
                     }
-                    stored = finalEpub
-                    format = BookFormat.EPUB
-                    displayName = finalEpub.name
+                    stored = finalFile
                 } else {
-                    val finalFile = File(booksDir, safe)
-                    if (finalFile.exists()) finalFile.delete()
-                    if (!temp.renameTo(finalFile)) {
-                        temp.copyTo(finalFile, overwrite = true)
+                    if (!moveIntoPlace(temp, finalFile)) {
                         temp.delete()
+                        continue
                     }
                     stored = finalFile
                 }
 
-                val id = sha256Id(format.name, displayName)
-                val meta = extractMetadata(format, stored, displayName)
+                val meta = extractMetadata(format, stored, safe)
                 val coverPath = saveCover(id, meta.cover)
                 val entity = BookEntity(
                     id = id,
@@ -490,17 +492,9 @@ class BookDownloadManager(
 
             val finalExt = detectedFormat.extension
             val finalFile = File(booksDir, "${baseName}.${finalExt}")
-            if (finalFile.exists()) {
-                finalFile.delete()
-            }
-            if (!tempFile.renameTo(finalFile)) {
-                try {
-                    tempFile.copyTo(finalFile, overwrite = true)
-                    tempFile.delete()
-                } catch (e: Exception) {
-                    tempFile.delete()
-                    return@withContext Result.failure(IOException("Không thể lưu file sách"))
-                }
+            if (!moveIntoPlace(tempFile, finalFile)) {
+                tempFile.delete()
+                return@withContext Result.failure(IOException("Không thể lưu file sách"))
             }
 
             Result.success(Pair(finalFile, detectedFormat))
@@ -793,6 +787,46 @@ class BookDownloadManager(
         val digest = MessageDigest.getInstance("SHA-256")
             .digest("$format|$fileName".toByteArray())
         return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    /** Băm nội dung tệp theo luồng — không nạp cả sách vào RAM. */
+    private fun sha256File(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Chuyển tệp vào vị trí cuối một cách an toàn: ưu tiên move nguyên tử
+     * (REPLACE_EXISTING) để không bao giờ có khoảng trống "đã xoá bản cũ nhưng
+     * chưa có bản mới". Nếu hệ thống tệp không hỗ trợ thì mới copy rồi xoá.
+     */
+    private fun moveIntoPlace(src: File, dst: File): Boolean {
+        return try {
+            java.nio.file.Files.move(
+                src.toPath(),
+                dst.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE
+            )
+            true
+        } catch (e: Exception) {
+            try {
+                src.copyTo(dst, overwrite = true)
+                src.delete()
+                true
+            } catch (e2: Exception) {
+                Log.w("BRDL", "moveIntoPlace failed: ${e2.message}")
+                false
+            }
+        }
     }
 
     private fun sanitize(name: String): String? {

@@ -20,7 +20,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -67,10 +66,7 @@ class LibraryBackup(
         }
 
     suspend fun backupNow(): Result<BackupInfo> = withContext(Dispatchers.IO) {
-        val temp = File(context.cacheDir, TEMP_ZIP)
         try {
-            temp.delete()
-
             // Room ghi vào WAL; TRUNCATE checkpoint để dữ liệu dồn hẳn vào books.db.
             runCatching {
                 database.openHelper.writableDatabase
@@ -79,9 +75,9 @@ class LibraryBackup(
             }
 
             val books = bookDao.getAllBooks()
-            val bytes = zipLibrary(temp, books)
-
-            val uri = writeToDownloads(temp)
+            // Nén thẳng vào tệp đích trong Download: không còn bản zip tạm trong
+            // cache, nên thư viện lớn không cần gấp đôi dung lượng trống.
+            val (uri, bytes) = writeBackupToDownloads(books)
             val info = BackupInfo(
                 name = FILE_NAME,
                 sizeBytes = bytes,
@@ -98,8 +94,6 @@ class LibraryBackup(
         } catch (e: Exception) {
             Log.w(TAG, "backup failed: ${e.javaClass.simpleName}")
             Result.failure(e)
-        } finally {
-            temp.delete()
         }
     }
 
@@ -165,8 +159,8 @@ class LibraryBackup(
 
     // ------------------------------------------------------------- ghi zip
 
-    private fun zipLibrary(target: File, books: List<BookEntity>): Long {
-        ZipOutputStream(FileOutputStream(target).buffered()).use { zip ->
+    private fun zipLibrary(target: java.io.OutputStream, books: List<BookEntity>) {
+        ZipOutputStream(target.buffered()).use { zip ->
             val manifest = JSONObject().apply {
                 put("version", 2)
                 put("createdAt", System.currentTimeMillis())
@@ -191,7 +185,6 @@ class LibraryBackup(
                 }
             }
         }
-        return target.length()
     }
 
     private fun ZipOutputStream.putText(path: String, text: String) {
@@ -252,7 +245,7 @@ class LibraryBackup(
 
     // --------------------------------------------------------- MediaStore
 
-    private fun writeToDownloads(temp: File): Uri {
+    private fun writeBackupToDownloads(books: List<BookEntity>): Pair<Uri, Long> {
         val resolver = context.contentResolver
         val collection =
             MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -289,17 +282,35 @@ class LibraryBackup(
         val uri = resolver.insert(collection, values)
             ?: error("Không tạo được tệp trong Download/$FOLDER")
         try {
-            resolver.openOutputStream(uri)?.use { output ->
-                temp.inputStream().buffered().use { it.copyTo(output) }
+            val bytes = resolver.openOutputStream(uri)?.use { output ->
+                val counting = CountingOutputStream(output)
+                zipLibrary(counting, books)
+                counting.count
             } ?: error("Không ghi được bản sao lưu")
 
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
-            return uri
+            return uri to bytes
         } catch (e: Exception) {
             runCatching { resolver.delete(uri, null, null) }
             throw e
+        }
+    }
+
+    /** Đếm byte đã ghi để biết kích thước bản sao lưu mà không cần tệp tạm. */
+    private class CountingOutputStream(out: java.io.OutputStream) : java.io.FilterOutputStream(out) {
+        var count: Long = 0L
+            private set
+
+        override fun write(b: Int) {
+            out.write(b)
+            count++
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            out.write(b, off, len)
+            count += len
         }
     }
 
@@ -612,7 +623,6 @@ class LibraryBackup(
         const val TAG = "BRSYNC"
         const val FOLDER = "BookReader"
         const val FILE_NAME = "BookReader-backup.zip"
-        const val TEMP_ZIP = "bookreader-backup-tmp.zip"
         const val PREFS = "library_backup"
         const val KEY_AUTO = "auto"
         const val KEY_LAST_TIME = "last_time"

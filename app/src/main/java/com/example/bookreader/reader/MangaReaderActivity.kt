@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
@@ -68,9 +69,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -229,7 +228,9 @@ private fun MangaCardReader(
     val progressStore = container?.progressStore
     val prefsStore = container?.readerPreferencesStore
     val initialPrefs = remember(prefsStore) { prefsStore?.read() }
-    val ioScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+    // Scope của tiến trình (không tạo scope mới mỗi lần mở truyện và không bao
+    // giờ cancel → giữ job sống mãi). Ghi giờ đọc vẫn hoàn tất khi đóng màn hình.
+    val ioScope = container?.ioScope
 
     var currentPage by rememberSaveable {
         mutableIntStateOf(progressKey?.let { progressStore?.getPage(it) } ?: 0)
@@ -307,24 +308,24 @@ private fun MangaCardReader(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, progressKey, progressStore, container) {
         var resumedAtMs = if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            System.currentTimeMillis()
+            SystemClock.elapsedRealtime()
         } else {
             0L
         }
 
         fun flushReadingTime() {
             if (resumedAtMs <= 0L || container == null || progressKey.isNullOrBlank()) return
-            val now = System.currentTimeMillis()
+            val now = SystemClock.elapsedRealtime()
             val secs = (now - resumedAtMs) / 1000L
             resumedAtMs = now
             if (secs > 0L) {
-                ioScope.launch { container.recordReadingSeconds(progressKey, secs) }
+                ioScope?.launch { container.recordReadingSeconds(progressKey, secs) }
             }
         }
 
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> resumedAtMs = System.currentTimeMillis()
+                Lifecycle.Event.ON_RESUME -> resumedAtMs = SystemClock.elapsedRealtime()
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
                     flushReadingTime()
                     resumedAtMs = 0L
